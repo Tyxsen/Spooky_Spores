@@ -790,9 +790,10 @@ void FBaseInventorySpec::Define()
 			FieldPlotTest::ExpectState(*this, TEXT("after the player harvest"), Field, EFieldState::Empty);
 		});
 
-		// Mutation: the direct credit takes what fits (Seed 10 instead of 9) -> red; the credit is attempted without a room check -> red.
-		// GAP of the spec: what happens to the entry that does not fit (lost, or the harvest refused) is not specified: not asserted.
-		It("Player harvest does not credit a direct entry that does not fit", [this]()
+		// Mutation: the class entries are spawned (or the field emptied) before the room check of the direct entry -> drop count / state red;
+		//           the direct credit keeps what fits (Seed 10 instead of 9) -> red; a signal on the refusal -> red;
+		//           the harvest stays refused once room exists (no positive path) -> the final lines red.
+		It("Player harvest is refused whole when a direct entry does not fit and passes once there is room", [this]()
 		{
 			if (!RequireWorld() || !UseInventory(1, 10)) { return; }
 			TestTrue(TEXT("harness: Seed 9 in the only slot (room 1)"), Inventory->TryAddResource(EResourceType::Seed, 9));
@@ -800,12 +801,25 @@ void FBaseInventorySpec::Define()
 			AFieldPlot* Field = FieldPlotTest::SpawnField(World, TEXT("PlayerNoRoomField"), FVector::ZeroVector, EFieldState::Grown);
 			AActor* Player = FieldPlotTest::SpawnPlainActor(World, TEXT("NoRoomInteractor"));
 			if (!TestTrue(TEXT("harness: field and interactor"), Field != nullptr && Player != nullptr)) { return; }
-			FieldPlotTest::SetDrops(Field, TArray<FResourceDropEntry>{ FieldPlotTest::MakeEntry(nullptr, EResourceType::Seed, 1, 2) });
+			TArray<FResourceDropEntry> Table;
+			Table.Add(FieldPlotTest::MakeEntry(AResourceDrop::StaticClass(), EResourceType::Wheat, 2, 3));
+			Table.Add(FieldPlotTest::MakeEntry(nullptr, EResourceType::Seed, 1, 2));
+			FieldPlotTest::SetDrops(Field, Table);
 
 			IInteractable::Execute_OnInteract(Field, Player);
-			TestEqual(TEXT("Seed 9: a credit of 2 with room for 1 is all or nothing"), Inventory->GetResourceCount(EResourceType::Seed), 9);
-			ExpectNoSignal(TEXT("refused credit"));
+			FieldPlotTest::ExpectState(*this, TEXT("refused: the field stays ripe"), Field, EFieldState::Grown);
+			TestTrue(TEXT("still harvestable"), Field->IsReadyToHarvest());
+			TestEqual(TEXT("no drop created"), FieldPlotTest::CountDrops(World), 0);
+			TestEqual(TEXT("Seed unchanged (a credit of 2 with room for 1 is all or nothing)"), Inventory->GetResourceCount(EResourceType::Seed), 9);
+			ExpectNoSignal(TEXT("refused harvest"));
+
+			TestTrue(TEXT("make room: spend 1 Seed"), Inventory->TrySpendResource(EResourceType::Seed, 1));
+			IInteractable::Execute_OnInteract(Field, Player);
+			FieldPlotTest::ExpectState(*this, TEXT("with room the harvest passes"), Field, EFieldState::Empty);
+			TestEqual(TEXT("Seed 8 + 2"), Inventory->GetResourceCount(EResourceType::Seed), 10);
+			TestEqual(TEXT("the class entry dropped its 3 drops"), FieldPlotTest::CountDrops(World), 3);
 		});
+	});
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
@@ -945,6 +959,186 @@ void FBaseInventorySpec::Define()
 			SimulateOverlap(Drop, PlayerPawn);
 			TestFalse(TEXT("control: the player picks it up"), Weak.IsValid());
 			TestEqual(TEXT("control: credited 4"), Inventory->GetResourceCount(EResourceType::Wheat), 4);
+		});
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
+	// Decision of the designer: a refused drop stays under the player's feet and is picked up as soon as room is made, WITHOUT a new overlap.
+	// Overlaps are simulated by broadcasting the mesh delegates (the test drops have no mesh asset, hence no real contact): a drop that
+	// tracks the player through GetOverlappingActors instead of the overlap events would not see the simulated overlap (see the report).
+	Describe("Refused drops are retried while the player stands on them (criterion 10 bis)", [this]()
+	{
+		// Full inventory (one slot, Wheat 10), a player pawn, listener cleared. Returns the player pawn.
+		auto SetupFull = [this]() -> AActor*
+		{
+			if (!UseInventory(1, 10)) { return nullptr; }
+			TestTrue(TEXT("harness: Wheat 10 (inventory full)"), Inventory->TryAddResource(EResourceType::Wheat, 10));
+			SFT::SpawnPlayer(World, false, 0, 0);
+			AActor* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+			TestNotNull(TEXT("harness: player pawn"), Pawn);
+			ClearHeard();
+			return Pawn;
+		};
+		auto EndOverlap = [this](AResourceDrop* Drop, AActor* Other)
+		{
+			UStaticMeshComponent* Mesh = BaseInventorySpecPrivate::ReadDropMesh(Drop);
+			if (TestNotNull(TEXT("harness: mesh readable"), Mesh) && Other != nullptr)
+			{
+				Mesh->OnComponentEndOverlap.Broadcast(Mesh, Other, Cast<UPrimitiveComponent>(Other->GetRootComponent()), 0);
+			}
+		};
+
+		// Mutation: no retry on inventory changes (the drop waits for a new overlap) -> still on the ground after the spend: red;
+		//           the retry credits what fits (Wheat 8 after a spend of 2) or credits before the whole drop fits -> red;
+		//           the drop is credited twice (retry plus a later one) or not destroyed -> the later counts / valid lines red.
+		It("A refused drop under a standing player is picked up whole once room is spent and only once", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			AActor* Pawn = SetupFull();
+			if (Pawn == nullptr) { return; }
+			AResourceDrop* Drop = SpawnTestDrop(EResourceType::Wheat, 4);
+			if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
+			const TWeakObjectPtr<AResourceDrop> Weak(Drop);
+			SFT::TickFor(*Wrapper, 0.8); // PickupDelay elapsed
+			SimulateOverlap(Drop, Pawn);
+			SFT::TickFor(*Wrapper, 0.3);
+			TestTrue(TEXT("refused: the drop stays"), Weak.IsValid());
+			TestEqual(TEXT("nothing credited"), Inventory->GetResourceCount(EResourceType::Wheat), 10);
+			ExpectNoSignal(TEXT("refused pickup"));
+
+			TestTrue(TEXT("spend 2: room 2 < 4"), Inventory->TrySpendResource(EResourceType::Wheat, 2));
+			SFT::TickFor(*Wrapper, 0.3);
+			TestTrue(TEXT("not enough room: the drop stays"), Weak.IsValid());
+			TestEqual(TEXT("Wheat 8: no partial credit"), Inventory->GetResourceCount(EResourceType::Wheat), 8);
+
+			TestTrue(TEXT("spend 2 more: room 4"), Inventory->TrySpendResource(EResourceType::Wheat, 2));
+			SFT::TickFor(*Wrapper, 0.3); // no new overlap is simulated
+			TestFalse(TEXT("room made: the drop was picked up without a new overlap"), Weak.IsValid());
+			TestEqual(TEXT("credited in full: 6 + 4"), Inventory->GetResourceCount(EResourceType::Wheat), 10);
+
+			TestTrue(TEXT("spend 4 again"), Inventory->TrySpendResource(EResourceType::Wheat, 4));
+			SFT::TickFor(*Wrapper, 0.5);
+			TestEqual(TEXT("picked up once only: no second credit"), Inventory->GetResourceCount(EResourceType::Wheat), 6);
+		});
+
+		// Mutation: the retry only listens to spends, not to slot removals (hotbar extraction) -> still on the ground: red.
+		It("A refused drop is also picked up when room comes from TryRemoveFromSlot", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			AActor* Pawn = SetupFull();
+			if (Pawn == nullptr) { return; }
+			AResourceDrop* Drop = SpawnTestDrop(EResourceType::Wheat, 4);
+			if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
+			const TWeakObjectPtr<AResourceDrop> Weak(Drop);
+			SFT::TickFor(*Wrapper, 0.8);
+			SimulateOverlap(Drop, Pawn);
+			TestTrue(TEXT("refused: the drop stays"), Weak.IsValid());
+
+			FInventorySlot Out;
+			TestTrue(TEXT("remove 4 from slot 0"), Inventory->TryRemoveFromSlot(0, 4, Out));
+			SFT::TickFor(*Wrapper, 0.3);
+			TestFalse(TEXT("picked up after the removal"), Weak.IsValid());
+			TestEqual(TEXT("credited in full"), Inventory->GetResourceCount(EResourceType::Wheat), 10);
+		});
+
+		// Mutation: the retry hands the drop to any overlapping pawn (the pickup rule is not re-applied) -> the enemy takes it: red.
+		It("A non-player pawn standing on a refused drop never picks it up even when room is made", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			if (SetupFull() == nullptr) { return; }
+			FActorSpawnParameters Params;
+			Params.Name = FName(TEXT("StandingEnemyStandIn"));
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ADefaultPawn* Enemy = World->SpawnActor<ADefaultPawn>(ADefaultPawn::StaticClass(), FTransform(FVector(0.0, 0.0, 5000.0)), Params);
+			if (!TestNotNull(TEXT("harness: enemy stand-in"), Enemy)) { return; }
+			AResourceDrop* Drop = SpawnTestDrop(EResourceType::Wheat, 4);
+			if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
+			const TWeakObjectPtr<AResourceDrop> Weak(Drop);
+			SFT::TickFor(*Wrapper, 0.8);
+			SimulateOverlap(Drop, Enemy);
+			TestTrue(TEXT("harness: it is not credited while full"), Weak.IsValid());
+
+			TestTrue(TEXT("make room"), Inventory->TrySpendResource(EResourceType::Wheat, 10));
+			SFT::TickFor(*Wrapper, 0.5);
+			TestTrue(TEXT("the enemy did not pick the drop up"), Weak.IsValid());
+			TestEqual(TEXT("nothing credited: the inventory is empty"), Inventory->GetResourceCount(EResourceType::Wheat), 0);
+		});
+
+		// Mutation: the pawn that left is still remembered (no EndOverlap handling) -> the drop is picked up from afar: red;
+		//           a new contact no longer works after leaving -> the control line red.
+		It("A player who left the drop does not pick it up when room is made but can on a new contact", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			AActor* Pawn = SetupFull();
+			if (Pawn == nullptr) { return; }
+			AResourceDrop* Drop = SpawnTestDrop(EResourceType::Wheat, 4);
+			if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
+			const TWeakObjectPtr<AResourceDrop> Weak(Drop);
+			SFT::TickFor(*Wrapper, 0.8);
+			SimulateOverlap(Drop, Pawn);
+			EndOverlap(Drop, Pawn);
+
+			TestTrue(TEXT("make room"), Inventory->TrySpendResource(EResourceType::Wheat, 4));
+			SFT::TickFor(*Wrapper, 0.5);
+			TestTrue(TEXT("the player left: the drop stays"), Weak.IsValid());
+			TestEqual(TEXT("nothing credited"), Inventory->GetResourceCount(EResourceType::Wheat), 6);
+
+			SimulateOverlap(Drop, Pawn);
+			TestFalse(TEXT("control: a new contact picks it up"), Weak.IsValid());
+			TestEqual(TEXT("credited 6 + 4"), Inventory->GetResourceCount(EResourceType::Wheat), 10);
+		});
+
+		// Mutation: the destroyed pawn is dereferenced or still served -> crash / the drop is credited: red.
+		It("A destroyed player pawn does not pick up a refused drop", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			AActor* Pawn = SetupFull();
+			if (Pawn == nullptr) { return; }
+			AResourceDrop* Drop = SpawnTestDrop(EResourceType::Wheat, 4);
+			if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
+			const TWeakObjectPtr<AResourceDrop> Weak(Drop);
+			SFT::TickFor(*Wrapper, 0.8);
+			SimulateOverlap(Drop, Pawn);
+			Pawn->Destroy();
+			SFT::TickFor(*Wrapper, 0.1);
+
+			TestTrue(TEXT("make room"), Inventory->TrySpendResource(EResourceType::Wheat, 4));
+			SFT::TickFor(*Wrapper, 0.5);
+			TestTrue(TEXT("no pawn left: the drop stays"), Weak.IsValid());
+			TestEqual(TEXT("nothing credited"), Inventory->GetResourceCount(EResourceType::Wheat), 6);
+		});
+
+		// Mutation: each waiting drop checks the room against the stock BEFORE the others are credited (all three served: Wheat 22) -> the
+		//           capacity line red; a drop is lost or credited partially -> the counts / remaining-drop lines red.
+		It("Several waiting drops are served without ever exceeding the capacity", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			AActor* Pawn = SetupFull();
+			if (Pawn == nullptr) { return; }
+			TArray<TWeakObjectPtr<AResourceDrop>> Drops;
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				AResourceDrop* Drop = SpawnTestDrop(EResourceType::Wheat, 4);
+				if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
+				Drops.Add(Drop);
+			}
+			SFT::TickFor(*Wrapper, 0.8);
+			for (const TWeakObjectPtr<AResourceDrop>& Drop : Drops) { SimulateOverlap(Drop.Get(), Pawn); }
+			TestEqual(TEXT("all three refused: nothing credited"), Inventory->GetResourceCount(EResourceType::Wheat), 10);
+
+			TestTrue(TEXT("empty the inventory (room 10)"), Inventory->TrySpendResource(EResourceType::Wheat, 10));
+			SFT::TickFor(*Wrapper, 0.5);
+			int32 Remaining = 0;
+			for (const TWeakObjectPtr<AResourceDrop>& Drop : Drops) { Remaining += Drop.IsValid() ? 1 : 0; }
+			TestEqual(TEXT("two drops fit (4 + 4) and one stays"), Remaining, 1);
+			TestEqual(TEXT("credited 8 and never above the capacity 10"), Inventory->GetResourceCount(EResourceType::Wheat), 8);
+
+			TestTrue(TEXT("spend 8"), Inventory->TrySpendResource(EResourceType::Wheat, 8));
+			SFT::TickFor(*Wrapper, 0.5);
+			Remaining = 0;
+			for (const TWeakObjectPtr<AResourceDrop>& Drop : Drops) { Remaining += Drop.IsValid() ? 1 : 0; }
+			TestEqual(TEXT("the last one is served"), Remaining, 0);
+			TestEqual(TEXT("credited 4"), Inventory->GetResourceCount(EResourceType::Wheat), 4);
 		});
 	});
 
