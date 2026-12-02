@@ -37,6 +37,11 @@ READ = {
     "control_actor.get_transform": ("control_actor", "get_transform"),
     "blueprint.get_blueprint": ("manage_blueprint", "get_blueprint"),
     "blueprint.get_widget_info": ("manage_blueprint", "get_widget_info"),
+    # Reads the wiring and pin values of a graph (get_blueprint only lists nodes).
+    # TODO(verify at next editor start): the contract was not read when this was
+    # added. `describe` it: if it has a parameter that writes a file (like
+    # query_object's outputPath), add it to FORBIDDEN_PARAMS below and a test.
+    "blueprint.inspect_graph": ("manage_blueprint", "inspect_graph"),
 }
 
 WRITE = {

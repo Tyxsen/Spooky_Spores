@@ -20,7 +20,7 @@ Uniquement pour lire : `git status`, `git diff`, `git log`, `git show`, `git bra
 Il s'utilise en trois temps : `search` (2 à 4 mots simples) → `describe` (contrat exact, ou saute-le si la première ligne du `search` donne une `signature` et un `executeCall`) → `execute` avec les seuls paramètres listés. Ne devine jamais un nom de capacité ou de paramètre.
 Un hook refuse tout appel hors de cette liste de capacités **en lecture** (le champ `effect` du serveur n'est pas fiable, ne t'y fie pas) :
 - projet et éditeur : `system_control.get_project_settings`, `inspect.get_editor_state`, `system_control.screenshot` ;
-- assets : `asset.query_asset`, `asset.inspect_asset`, `material.get_material_info`, `blueprint.get_blueprint`, `blueprint.get_widget_info` ;
+- assets : `asset.query_asset`, `asset.inspect_asset`, `material.get_material_info`, `blueprint.get_blueprint`, `blueprint.get_widget_info` ; `blueprint.inspect_graph` (câblages et valeurs des pins d'un graphe : à utiliser pour confirmer les liaisons et les valeurs que `get_blueprint` ne montre pas) ;
 - acteurs : `control_actor.list`, `find`, `find_by_tag`, `get_components`, `get_transform` ; `inspect.query_object` (jamais avec `outputPath`), `inspect.get_components`, `inspect.find_by_class`.
 Une capacité qui manque pour vérifier un point : dis-le (**non vérifié**), n'essaie pas de la remplacer par une autre.
 
