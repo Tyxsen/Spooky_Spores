@@ -13,7 +13,7 @@
 //     empty slot a new type lands in;
 //   - Configure REPLACES the stack overrides (it does not merge them with the previous ones);
 //   - OnResourceChanged is broadcast after the slots are fully updated (a listener reading the inventory sees the final state).
-// Not covered here (see the report): DoPlaceServant (abstract character), the credit-time failure of the second servant (needs a trip, hence
+// Not covered here: DoPlaceServant (abstract character), the credit-time failure of the second servant (needs a trip, hence
 // a NavMesh), the save/load of the slots (item 5b, not written yet).
 
 #include "CoreMinimal.h"
@@ -820,7 +820,6 @@ void FBaseInventorySpec::Define()
 			TestEqual(TEXT("the class entry dropped its 3 drops"), FieldPlotTest::CountDrops(World), 3);
 		});
 	});
-	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
 	Describe("Servant harvest needs room for the whole yield (criterion 9)", [this]()
@@ -965,7 +964,7 @@ void FBaseInventorySpec::Define()
 	// ------------------------------------------------------------------------------------------------------------------------------
 	// Decision of the designer: a refused drop stays under the player's feet and is picked up as soon as room is made, WITHOUT a new overlap.
 	// Overlaps are simulated by broadcasting the mesh delegates (the test drops have no mesh asset, hence no real contact): a drop that
-	// tracks the player through GetOverlappingActors instead of the overlap events would not see the simulated overlap (see the report).
+	// tracks the player through GetOverlappingActors instead of the overlap events would not see the simulated overlap (a real contact would need a mesh asset with collision, which a test world lacks).
 	Describe("Refused drops are retried while the player stands on them (criterion 10 bis)", [this]()
 	{
 		// Full inventory (one slot, Wheat 10), a player pawn, listener cleared. Returns the player pawn.
