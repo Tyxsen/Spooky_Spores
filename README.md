@@ -63,9 +63,8 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 | Regarder autour de soi | Souris |
 | Panneau de contrôles (met le jeu en pause) | Entrée |
 | Menu des paramètres (met le jeu en pause ; touche provisoire) | O |
-| Menu d'assignation des serviteurs (met le jeu en pause) | Tab |
-| Ouvrir l'inventaire | Touche à définir |
-| Interagir avec l'environnement / les objets | E |
+| Écran inventaire / gestion des serviteurs (deux onglets changés à la souris ; met le jeu en pause) | Tab |
+| Interagir avec l'environnement / les objets (dont la télécommande de l'inventaire, posée dans la cabane, qui ouvre le même écran) | E |
 | Poser une Necrospore (fait apparaître un serviteur) | L |
 | Attaquer (sort sélectionné) | Clic gauche |
 | Lancer un objet actuellement grab | Clic droit |
