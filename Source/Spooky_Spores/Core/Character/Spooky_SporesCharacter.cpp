@@ -13,8 +13,8 @@
 #include "Interaction/InteractionComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Movement/StaminaComponent.h"
-#include "Resources/ResourceCounterComponent.h"
 #include "Servants/Servant.h"
 #include "Settings/SettingsCatalog.h"
 #include "Settings/SettingsSubsystem.h"
@@ -250,15 +250,15 @@ void ASpooky_SporesCharacter::DoPlaceServant()
 	}
 
 	UInteractionComponent* Interaction = FindComponentByClass<UInteractionComponent>();
-	UResourceCounterComponent* Counter = FindComponentByClass<UResourceCounterComponent>();
-	if (!Interaction || !Counter) return;
+	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
+	if (!Interaction || !Inventory) return;
 
 	// 1. Find a valid ground point first, so aiming at the sky or a wall never costs a Necrospore
 	FVector PlacementPoint;
 	if (!Interaction->GetPlacementPoint(PlacementPoint)) return;
 
-	// 2. Single access point to the resurrection item storage: to replace here once the real inventory exists
-	if (!Counter->TrySpendResource(EResourceType::Necrospore, 1)) return;
+	// 2. The Necrospore comes out of the shared base inventory
+	if (!Inventory->TrySpendResource(EResourceType::Necrospore, 1)) return;
 
 	// 3. A Character's origin is the centre of its capsule: raise it by the half height so its feet touch the ground
 	const ACharacter* ServantDefaults = ServantClass->GetDefaultObject<ACharacter>();

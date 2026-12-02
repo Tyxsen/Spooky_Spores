@@ -20,12 +20,13 @@
 #include "Tests/FieldPlotTestHelpers.h"
 #include "Tests/ServantWanderTestHelpers.h"
 #include "Resources/ResourceDrop.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/ResourceTypes.h"
 #include "Interaction/Grabbable.h"
 #include "CollisionChannels.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "Engine/EngineTypes.h"
 #include "UObject/UnrealType.h"
@@ -225,7 +226,7 @@ void FResourceDropLifetimeSpec::Define()
 	It("Criterion 5: an expired drop credits nothing to a counter-equipped player pawn", [this]()
 	{
 		if (!RequireWorld()) { return; }
-		UResourceCounterComponent* Counter = ServantFieldTest::SpawnPlayer(World, true, 3, 2);
+		UBaseInventorySubsystem* Counter = ServantFieldTest::SpawnPlayer(World, true, 3, 2);
 		if (!TestNotNull(TEXT("harness: player with counter"), Counter)) { return; }
 		AResourceDrop* Drop = SpawnDrop(TEXT("DropNoCredit"), 1.0, EResourceType::Wheat, 5);
 		if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
@@ -246,8 +247,8 @@ void FResourceDropLifetimeSpec::Define()
 	It("Criterion 6: a drop picked up before expiry credits exactly once, and nothing changes after D", [this]()
 	{
 		if (!RequireWorld()) { return; }
-		UResourceCounterComponent* Counter = ServantFieldTest::SpawnPlayer(World, true, 3, 2);
-		AActor* Pawn = Counter != nullptr ? Counter->GetOwner() : nullptr;
+		UBaseInventorySubsystem* Counter = ServantFieldTest::SpawnPlayer(World, true, 3, 2);
+		AActor* Pawn = Counter != nullptr ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
 		if (!TestTrue(TEXT("harness: player pawn with counter"), Pawn != nullptr)) { return; }
 		AResourceDrop* Drop = SpawnDrop(TEXT("DropPickedUp"), 5.0, EResourceType::Wheat, 4);
 		if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }
@@ -267,7 +268,7 @@ void FResourceDropLifetimeSpec::Define()
 	It("Criterion 7: DropLifetime shorter than PickupDelay destroys the drop at expiry, with no late pickup", [this]()
 	{
 		if (!RequireWorld()) { return; }
-		UResourceCounterComponent* Counter = ServantFieldTest::SpawnPlayer(World, true, 3, 2);
+		UBaseInventorySubsystem* Counter = ServantFieldTest::SpawnPlayer(World, true, 3, 2);
 		if (!TestNotNull(TEXT("harness: player with counter"), Counter)) { return; }
 		AResourceDrop* Drop = SpawnDrop(TEXT("DropShortLived"), 0.2, EResourceType::Wheat, 5); // PickupDelay default is 0.5 s
 		if (!TestNotNull(TEXT("drop spawned"), Drop)) { return; }

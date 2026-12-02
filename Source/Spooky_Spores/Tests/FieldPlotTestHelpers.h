@@ -16,7 +16,7 @@
 #include "Engine/EngineTypes.h"
 #include "EngineUtils.h"
 #include "UObject/UnrealType.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Tests/ServantWanderTestHelpers.h"
 
 namespace FieldPlotTest
@@ -32,24 +32,49 @@ namespace FieldPlotTest
 		return ServantWanderTest::WriteNumber(Field, TEXT("SeedCost"), static_cast<double>(Cost));
 	}
 
-	// Counter registered on a plain actor with the given stock (amounts <= 0 are not added).
-	inline UResourceCounterComponent* MakeCounter(AActor* Owner, int32 Wheat, int32 Seed)
+	// Sets the stock of one type of the inventory to exactly Target (not an addition). Test setup only.
+	inline void SetStock(UBaseInventorySubsystem* Inventory, EResourceType Type, int32 Target)
 	{
-		if (Owner == nullptr)
+		const int32 Current = Inventory->GetResourceCount(Type);
+		if (Current > 0)
+		{
+			Inventory->TrySpendResource(Type, Current);
+		}
+		if (Target > 0)
+		{
+			Inventory->TryAddResource(Type, Target);
+		}
+	}
+
+	// The inventory is now shared (one per world): there is no counter on an actor any more. Owner only gives the world.
+	// Sets the Wheat and Seed stock of the world's inventory to exactly the given amounts (<= 0 means none); other types are untouched.
+	inline UBaseInventorySubsystem* MakeCounter(AActor* Owner, int32 Wheat, int32 Seed)
+	{
+		UWorld* World = Owner != nullptr ? Owner->GetWorld() : nullptr;
+		UBaseInventorySubsystem* Inventory = World != nullptr ? World->GetSubsystem<UBaseInventorySubsystem>() : nullptr;
+		if (Inventory == nullptr)
 		{
 			return nullptr;
 		}
-		UResourceCounterComponent* Counter = NewObject<UResourceCounterComponent>(Owner);
-		Counter->RegisterComponent();
-		if (Wheat > 0)
+		SetStock(Inventory, EResourceType::Wheat, Wheat);
+		SetStock(Inventory, EResourceType::Seed, Seed);
+		return Inventory;
+	}
+
+	// Plants Field with seeds that are added and spent in one go, WITHOUT the inventory listeners (the servants) hearing it:
+	// the old tests used a separate stock for this, so that the servants' stock stayed 0 and no seed signal reached them.
+	// The inventory ends with the same stock as before.
+	inline bool PlantWithSilentSeeds(AFieldPlot* Field, UBaseInventorySubsystem* Inventory)
+	{
+		if (Field == nullptr || Inventory == nullptr)
 		{
-			Counter->AddResource(EResourceType::Wheat, Wheat);
+			return false;
 		}
-		if (Seed > 0)
-		{
-			Counter->AddResource(EResourceType::Seed, Seed);
-		}
-		return Counter;
+		const FOnResourceChanged Listeners = Inventory->OnResourceChanged;
+		Inventory->OnResourceChanged.Clear();
+		const bool bPlanted = Inventory->TryAddResource(EResourceType::Seed, Field->GetSeedCost()) && Field->TryPlant(Inventory);
+		Inventory->OnResourceChanged = Listeners;
+		return bPlanted;
 	}
 
 	// Writes the private CurrentState (test setup only). Returns false if the property is not found.

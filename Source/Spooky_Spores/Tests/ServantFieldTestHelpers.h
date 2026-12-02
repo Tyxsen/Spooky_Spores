@@ -18,11 +18,12 @@
 #include "Servants/ServantSubsystem.h"
 #include "Servants/ServantTask.h"
 #include "Base/BaseZone.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/ResourceTypes.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "Engine/World.h"
 #include "Engine/EngineTypes.h"
 #include "Templates/Function.h"
@@ -61,10 +62,11 @@ namespace ServantFieldTest
 		return Servant;
 	}
 
-	// Player 0: a player controller registered in the world with a pawn set through SetPawn (enough for GetPlayerPawn(World, 0)).
-	// Returns the pawn's counter (stock Wheat / Seed, amounts <= 0 not added), or nullptr when bWithCounter is false
-	// (the pawn still exists) or on a harness failure.
-	inline UResourceCounterComponent* SpawnPlayer(UWorld* World, bool bWithCounter, int32 Wheat, int32 Seed)
+	// Player 0: a player controller registered in the world with a pawn set through SetPawn (enough for GetPlayerPawn(World, 0)),
+	// and a player state on the pawn (APawn::IsPlayerControlled, used by the drop pickup, needs one: the test world has no game mode).
+	// Sets the Wheat / Seed stock of the world's shared inventory (exactly, amounts <= 0 mean none) and returns it, or nullptr when
+	// bWithCounter is false (the pawn still exists, the stock is left alone) or on a harness failure.
+	inline UBaseInventorySubsystem* SpawnPlayer(UWorld* World, bool bWithCounter, int32 Wheat, int32 Seed)
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -77,6 +79,8 @@ namespace ServantFieldTest
 			return nullptr;
 		}
 		Controller->SetPawn(Pawn);
+		Params.Name = FName(TEXT("TestPlayerState"));
+		Pawn->SetPlayerState(World->SpawnActor<APlayerState>(APlayerState::StaticClass(), FTransform::Identity, Params));
 		return bWithCounter ? FieldPlotTest::MakeCounter(Pawn, Wheat, Seed) : nullptr;
 	}
 
@@ -123,8 +127,18 @@ namespace ServantFieldTest
 		              Actual == Expected);
 	}
 
+	// Tiny inventory: 2 slots of 10. With Wheat 10 and Seed 5 in stock it is full for a field yield (Wheat 7, Seed 2): the Wheat
+	// stack is full and no slot is free. EMPTIES the inventory: call it before setting the stock.
+	inline void ConfigureTinyInventory(UWorld* World)
+	{
+		if (UBaseInventorySubsystem* Inventory = World->GetSubsystem<UBaseInventorySubsystem>())
+		{
+			Inventory->Configure(2, 10, TMap<EResourceType, int32>());
+		}
+	}
+
 	// Wheat and Seed as given; the types a field never yields must never move.
-	inline void ExpectCounters(FAutomationTestBase& Test, const FString& What, const UResourceCounterComponent* Counter, int32 Wheat, int32 Seed)
+	inline void ExpectCounters(FAutomationTestBase& Test, const FString& What, const UBaseInventorySubsystem* Counter, int32 Wheat, int32 Seed)
 	{
 		Test.TestEqual(FString::Printf(TEXT("%s: Wheat"), *What), Counter->GetResourceCount(EResourceType::Wheat), Wheat);
 		Test.TestEqual(FString::Printf(TEXT("%s: Seed"), *What), Counter->GetResourceCount(EResourceType::Seed), Seed);

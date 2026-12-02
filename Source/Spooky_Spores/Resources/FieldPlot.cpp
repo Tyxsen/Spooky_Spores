@@ -3,11 +3,12 @@
 
 #include "Resources/FieldPlot.h"
 #include "Engine/World.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/FieldPlotSubsystem.h"
-#include "Resources/ResourceCounterComponent.h"
 #include "Resources/ResourceDrop.h"
 #include "TimerManager.h"
 #include "DrawDebugHelpers.h"
+#include "Spooky_Spores.h"
 
 // Sets default values
 AFieldPlot::AFieldPlot()
@@ -25,7 +26,7 @@ void AFieldPlot::OnInteract_Implementation(AActor* InteractingActor)
 	switch (CurrentState)
 	{
 		case EFieldState::Empty:
-			TryPlant(InteractingActor->FindComponentByClass<UResourceCounterComponent>());
+			TryPlant(GetWorld()->GetSubsystem<UBaseInventorySubsystem>());
 			break;
 		case EFieldState::Growing:
 			// Rien pour le moment
@@ -49,7 +50,7 @@ bool AFieldPlot::TryHarvestYield(TMap<EResourceType, int32>& OutYield)
 		return false;
 	}
 
-	OutYield = ComputeHarvestYield();
+	OutYield = GetHarvestYield();
 	SetState(EFieldState::Empty);
 	return true;
 }
@@ -64,7 +65,7 @@ int32 AFieldPlot::GetSeedCost() const
 	return SeedCost;
 }
 
-bool AFieldPlot::TryPlant(UResourceCounterComponent* SeedSource)
+bool AFieldPlot::TryPlant(UBaseInventorySubsystem* SeedSource)
 {
 	if (!IsReadyToPlant() || !SeedSource || !SeedSource->TrySpendResource(EResourceType::Seed, SeedCost))
 	{
@@ -135,6 +136,25 @@ void AFieldPlot::OnGrowthComplete()
 
 void AFieldPlot::Harvest(AActor* HarvestingActor)
 {
+	// Entries with a DropClass become drops on the ground (the player picks them up); entries without one are credited at once
+	TMap<EResourceType, int32> DirectCredit;
+	for (const FResourceDropEntry& Entry : HarvestDrops)
+	{
+		if (!Entry.DropClass)
+		{
+			DirectCredit.FindOrAdd(Entry.Type) += Entry.Amount * Entry.SpawnCount;
+		}
+	}
+
+	if (DirectCredit.Num() > 0)
+	{
+		UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
+		if (!Inventory || !Inventory->TryAddResources(DirectCredit))
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s': the harvest entries without a DropClass do not fit in the inventory and are lost"), *GetNameSafe(this));
+		}
+	}
+
 	AResourceDrop::SpawnDrops(GetWorld(), HarvestDrops, GetActorLocation(), DropSpawnRadius);
 
 	SetState(EFieldState::Empty);
@@ -150,7 +170,7 @@ void AFieldPlot::SetState(EFieldState NewState)
 	}
 }
 
-TMap<EResourceType, int32> AFieldPlot::ComputeHarvestYield() const
+TMap<EResourceType, int32> AFieldPlot::GetHarvestYield() const
 {
 	TMap<EResourceType, int32> Yield;
 	for (const FResourceDropEntry& Entry : HarvestDrops)

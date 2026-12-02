@@ -5,8 +5,8 @@
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 #include "Components/StaticMeshComponent.h"
-#include "Resources/ResourceCounterComponent.h"
 #include "Engine/World.h"
+#include "Inventory/BaseInventorySubsystem.h"
 
 // Sets default values
 AResourceDrop::AResourceDrop()
@@ -121,13 +121,14 @@ void AResourceDrop::EnablePickup()
 
 bool AResourceDrop::TryCollect(AActor* Actor)
 {
-	APawn* PlayerPawn = Cast<APawn>(Actor);
-	if (!PlayerPawn) return false;
-	
-	UResourceCounterComponent* Resource = PlayerPawn->FindComponentByClass<UResourceCounterComponent>();
-	if (!Resource) return false;
+	// Only the player picks drops up (enemies and servants have no player state)
+	const APawn* PlayerPawn = Cast<APawn>(Actor);
+	if (!PlayerPawn || !PlayerPawn->IsPlayerControlled()) return false;
 
-	Resource->AddResource(DropType, Amount);
+	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
+	// Atomic: if the whole drop does not fit, it stays on the ground (until it expires), nothing is credited
+	if (!Inventory || !Inventory->TryAddResource(DropType, Amount)) return false;
+
 	Destroy();
 	return true;
 }

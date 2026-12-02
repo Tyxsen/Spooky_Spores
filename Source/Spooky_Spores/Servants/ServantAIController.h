@@ -12,7 +12,7 @@ class ABaseZone;
 class AEnemySoldier;
 class AFieldPlot;
 class AServant;
-class UResourceCounterComponent;
+class UBaseInventorySubsystem;
 struct FPathFollowingResult;
 
 // What the servant decided to do at its last decision.
@@ -33,10 +33,11 @@ enum class EServantWanderAction : uint8
  * Makes an idle servant wander inside the base zone. Placed outside the zone, it walks back,
  * and is teleported in after MaxFailedReturnAttempts failed returns.
  * An assigned FieldHarvest servant leaves the wander for a Grown field of the zone (harvest), then wanders again
- * when none is left. It also replants (on the spot after a harvest, or an Empty field) while the player's seeds allow it.
+ * when none is left. It also replants (on the spot after a harvest, or an Empty field) while the shared inventory's seeds allow it.
+ * It only harvests when the whole yield fits in the shared inventory (CanFit); it credits the inventory directly, no drop.
  * An assigned AttackDefense servant leaves the wander for the nearest (2D) living enemy whose origin is in the zone, chases it and
  * strikes it every AttackInterval until it dies or leaves the zone, then wanders again (no reservation: several servants may share an enemy).
- * Field and seed changes wake an idle servant early (OnFieldChanged, OnResourceChanged); the decision timer stays the safety net.
+ * Field and inventory changes wake an idle servant early (OnFieldChanged, OnResourceChanged: space freed, seeds added); the decision timer stays the safety net.
  * A signal received while the servant walks does not turn it around: it is remembered (bWakePending) and shortens the pause that follows the move.
  * No Tick, no Behavior Tree: one decision timer, rescheduled after each move by OnMoveCompleted.
  */
@@ -114,21 +115,16 @@ private:
 	// Task of the controlled servant, Unassigned if none or not registered.
 	EServantTask GetAssignedTask() const;
 
-	// PROVISIONAL (until the shared base inventory, TODO item 7): storage is resolved in FindHarvestStorage, credited
-	// in HarvestAndDeposit, spent in TryPlantOnField and watched in WatchStorage; these functions are the only ones to change.
-	// Here: player 0's counter. nullptr when there is no player or no counter.
-	UResourceCounterComponent* FindHarvestStorage() const;
-
-	// Subscribes to the seed changes of Storage (once; leaves the previous storage if it changed).
-	void WatchStorage(UResourceCounterComponent* Storage);
+	// The shared base inventory of the world (credited in HarvestAndDeposit, spent in TryPlantOnField). nullptr only if the world has none.
+	UBaseInventorySubsystem* GetInventory() const;
 
 	// Starts a field job if the servant is assigned and an eligible field exists: the nearest Grown field first (harvest),
 	// else the nearest Empty one the available seeds can pay (plant). True if the decision is a Harvest or a Plant
 	// (the follow-up is then scheduled by the job itself).
 	bool TryStartFieldWork(const ABaseZone& Zone);
 
-	// Seeds of Storage not already promised to another servant.
-	int32 GetAvailableSeeds(const UResourceCounterComponent& Storage) const;
+	// Seeds of Inventory not already promised to another servant.
+	int32 GetAvailableSeeds(const UBaseInventorySubsystem& Inventory) const;
 
 	// Nearest (2D) field of Fields inside the zone, nullptr if none. OutDistanceSq is valid only when non null.
 	AFieldPlot* FindNearestFieldInZone(const TArray<AFieldPlot*>& Fields, const ABaseZone& Zone, double& OutDistanceSq) const;
@@ -141,12 +137,11 @@ private:
 	void ResolveHarvest(bool bReachedTarget);
 	void ResolvePlant(bool bReachedTarget);
 
-	// PROVISIONAL (until the shared base inventory, TODO item 7): credits the harvest (storage comes from
-	// FindHarvestStorage); see the list above.
-	// False if the field was not harvested (no storage: the field stays Grown).
+	// Credits the whole yield of Field to the inventory. False if it was not harvested (no inventory, or the yield does not
+	// fit: the field stays Grown, nothing is credited). Checked here too because space is not reserved between servants.
 	bool HarvestAndDeposit(AFieldPlot& Field);
 
-	// PROVISIONAL (until the shared base inventory, TODO item 7): plants Field if the available seeds pay for it.
+	// Plants Field if the available seeds pay for it.
 	bool TryPlantOnField(AFieldPlot& Field);
 
 	// Releases the reservation and forgets the target. Safe when no field job is running.
@@ -164,6 +159,7 @@ private:
 	// Cancels our job if its field changed (no longer Grown / Empty as expected, or removed), else wakes the servant.
 	void OnFieldChanged(AFieldPlot* Field, bool bRemoved);
 
+	// Any inventory change may matter (space freed, seeds added), but not the ones we cause ourselves (bIsResolving).
 	UFUNCTION()
 	void OnStorageResourceChanged(EResourceType Type, int32 NewCount);
 
@@ -320,8 +316,6 @@ private:
 
 	// Target of the current field job (bIsHarvesting or bIsPlanting)
 	TWeakObjectPtr<AFieldPlot> FieldTarget;
-
-	TWeakObjectPtr<UResourceCounterComponent> WatchedStorage;
 
 	FTimerHandle DecisionTimer;
 

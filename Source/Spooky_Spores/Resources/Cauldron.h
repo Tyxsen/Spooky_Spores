@@ -8,7 +8,7 @@
 #include "Interaction/Interactable.h"
 #include "Cauldron.generated.h"
 
-class UResourceCounterComponent;
+class UBaseInventorySubsystem;
 
 UENUM()
 enum class ECauldronState : uint8
@@ -58,13 +58,14 @@ protected:
 private:
 	void DrawDebugState() const;
 	void OnBrewComplete();
-	void TryStartBrewing(AActor* InteractingActor);
-	void CollectOutput(AActor* InteractingActor);
+	void TryStartBrewing();
+	// Moves the finished brew to the shared inventory. If it does not fit, the cauldron stays Ready and nothing is lost.
+	void CollectOutput();
 
-	bool CanAfford(const FCauldronRecipe& Recipe, const UResourceCounterComponent& Counter) const;
+	bool CanAfford(const FCauldronRecipe& Recipe, const UBaseInventorySubsystem& Inventory) const;
 
 	// Returns the index of the first affordable recipe in array order, INDEX_NONE if none.
-	int32 FindFirstAffordableRecipe(const UResourceCounterComponent& Counter) const;
+	int32 FindFirstAffordableRecipe(const UBaseInventorySubsystem& Inventory) const;
 
 // -----------PROPERTIES-----------
 protected:

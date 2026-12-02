@@ -31,7 +31,7 @@
 #include "Servants/ServantTask.h"
 #include "Resources/FieldPlot.h"
 #include "Resources/FieldPlotSubsystem.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/ResourceTypes.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Engine/World.h"
@@ -209,7 +209,7 @@ void FServantWakeWalkWorldSpec::RunWalkCase(const FWalkCase& Case)
 	// at the next decision, whatever woke or did not wake the servant.
 	const bool bSeedSignal = Case.bSignal && Case.SignalType == EResourceType::Seed;
 	const int32 Stock = bSeedSignal ? 0 : 1;
-	UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, Stock);
+	UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, Stock);
 	AFieldPlot* Field = SpawnField(TEXT("FieldWalk"), NearField, bSeedSignal ? EFieldState::Empty : EFieldState::Growing);
 	AServant* Servant = nullptr;
 	AServantAIController* Controller = SetupServant(TEXT("ServantWalk"), Servant, EServantTask::FieldHarvest);
@@ -225,7 +225,7 @@ void FServantWakeWalkWorldSpec::RunWalkCase(const FWalkCase& Case)
 	}
 	if (Case.bSignal)
 	{
-		Counter->AddResource(Case.SignalType, 1);
+		Counter->TryAddResource(Case.SignalType, 1);
 	}
 	const int32 SeedWhileWalking = Counter->GetResourceCount(EResourceType::Seed);
 
@@ -263,7 +263,7 @@ void FServantWakeWalkWorldSpec::RunResetCase(bool bUnpossess)
 {
 	if (!RequireWorld()) { return; }
 	SFT::SpawnZone(World, TEXT("ZoneReset"));
-	UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+	UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 	AFieldPlot* Field = SpawnField(TEXT("FieldReset"), NearField, EFieldState::Empty);
 	AServant* Servant = nullptr;
 	AServantAIController* Controller = SetupServant(TEXT("ServantReset"), Servant, EServantTask::FieldHarvest);
@@ -271,7 +271,7 @@ void FServantWakeWalkWorldSpec::RunResetCase(bool bUnpossess)
 	if (!CheckWindows() || !StartResting(Controller)) { return; }
 
 	StartWalking(Controller);
-	Counter->AddResource(EResourceType::Seed, 1);
+	Counter->TryAddResource(EResourceType::Seed, 1);
 	if (!TestTrue(TEXT("harness: the flag is raised before the reset"), IsWakePending(Controller))) { return; }
 
 	if (bUnpossess)
@@ -285,7 +285,7 @@ void FServantWakeWalkWorldSpec::RunResetCase(bool bUnpossess)
 	TestFalse(TEXT("the flag is reset"), IsWakePending(Controller));
 
 	// Not wandering any more: a new signal neither raises the flag nor schedules a decision.
-	Counter->AddResource(EResourceType::Seed, 1);
+	Counter->TryAddResource(EResourceType::Seed, 1);
 	TestFalse(TEXT("outside the wander a seed signal does not raise the flag"), IsWakePending(Controller));
 	TickFor(MaxWakeDelay + TimerSlack);
 	FieldPlotTest::ExpectState(*this, TEXT("no decision after the stop: the Empty field is untouched"), Field, EFieldState::Empty);
@@ -295,7 +295,7 @@ void FServantWakeWalkWorldSpec::RunNotHarvestCase(EServantTask Task)
 {
 	if (!RequireWorld()) { return; }
 	SFT::SpawnZone(World, TEXT("ZoneNotHarvest"));
-	UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+	UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 	AFieldPlot* Field = SpawnField(TEXT("FieldNotHarvest"), NearField, EFieldState::Empty);
 	AActor* Planter = FieldPlotTest::SpawnPlainActor(World, TEXT("NotHarvestPlanter"));
 	AServant* Subject = nullptr;
@@ -304,16 +304,15 @@ void FServantWakeWalkWorldSpec::RunNotHarvestCase(EServantTask Task)
 	AServantAIController* ControlController = SetupServant(TEXT("ServantControl"), Control, EServantTask::FieldHarvest);
 	if (SubjectController == nullptr || ControlController == nullptr || !Field || !Planter || !TestNotNull(TEXT("harness: counter"), Counter)) { return; }
 	if (!CheckWindows() || !TestTrue(TEXT("harness: GrowthDuration written"), FieldPlotTest::SetGrowthDuration(Field, WakeGrowth))) { return; }
-	UResourceCounterComponent* PlanterStock = FieldPlotTest::MakeCounter(Planter, 0, PlantCost);
-
 	// Both servants rest (real Wander decision), then both "walk". The control is on FieldHarvest: it proves that the signal below
 	// really reaches a controller's wake handler; without it a "flag stays false" assertion on the subject could pass for nothing.
 	if (!StartResting(SubjectController) || !StartResting(ControlController)) { return; }
 	StartWalking(SubjectController);
 	StartWalking(ControlController);
 
-	// Signal received by every servant from OnPossess: the field notification (Growing -> Grown). The player's stock stays 0.
-	TestTrue(TEXT("harness: the test plants the field"), Field->TryPlant(PlanterStock));
+	// Signal received by every servant from OnPossess: the field notification (Growing -> Grown). The shared stock stays 0
+	// (the test plants with seeds added and spent silently).
+	TestTrue(TEXT("harness: the test plants the field"), FieldPlotTest::PlantWithSilentSeeds(Field, Counter));
 	const bool bGrown = TickUntil([this, Field]() { return IsInState(Field, EFieldState::Grown); }, WakeGrowth + TimerSlack);
 	if (!TestTrue(TEXT("harness: the field finished growing during the walk"), bGrown)) { return; }
 	if (!TestTrue(TEXT("precondition: the same signal DID raise the flag of the FieldHarvest control servant"), IsWakePending(ControlController))) { return; }
@@ -372,14 +371,16 @@ void FServantWakeWalkWorldSpec::Define()
 			Row.Arrival = EPathFollowingResult::Invalid;
 			Cases.Add(Row);
 		}
-		// Mutation: the flag is raised for any resource type -> the flag line turns red (and the pause is not normal any more);
-		//   the flag is raised for any signal even without one (e.g. at every move) -> "no flag" rows turn red;
+		// Mutation: the flag is raised for any signal even without one (e.g. at every move) -> "no flag" rows turn red;
 		//   the flag survives the arrival without a signal being needed (never consumed) -> same rows turn red on a later arrival (see F below).
+		// Item 7a CHANGED RULE (spec: "reveille sur tout changement"): every inventory change wakes (space freed, seeds added), no
+		// more Seed-only filter. The former row "Wood signal: flag stays false" is therefore inverted: a Wood change raises the flag.
+		// Mutation of the inverted row: the handler filters on Seed again -> the flag line turns red.
 		{
 			FWalkCase Row;
-			Row.Name = TEXT("Wood signal (not a Seed): flag stays false, normal pause kept");
+			Row.Name = TEXT("Wood signal (any inventory change wakes): flag raised, the plant comes within MaxWakeDelay");
 			Row.SignalType = EResourceType::Wood;
-			Row.bExpectWake = false;
+			Row.bExpectWake = true;
 			Cases.Add(Row);
 		}
 		{
@@ -397,9 +398,9 @@ void FServantWakeWalkWorldSpec::Define()
 			Row.bExpectWake = false;
 			Cases.Add(Row);
 		}
-		// Note: the "not on FieldHarvest" cases are NOT here. A servant that is not on FieldHarvest never subscribes to the seed counter
-		// (WatchStorage is only called by TryStartFieldWork), so a Seed signal never reaches it: such a row could not fail. They use the
-		// field notification, which every servant receives from OnPossess (see "Field signal while walking").
+		// Note: the "not on FieldHarvest" cases are NOT here. They use the field notification, which every servant receives from
+		// OnPossess (see "Field signal while walking"). (Since item 7a the servant also listens to the inventory from OnPossess, and
+		// WakeIfIdle filters on the task; such a row would now be possible, it just is not what these tests were built around.)
 		for (const FWalkCase& Case : Cases)
 		{
 			It(*Case.Name, [this, Case]()
@@ -417,19 +418,18 @@ void FServantWakeWalkWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneWalkGrown"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 			AFieldPlot* Field = SpawnField(TEXT("FieldWalkGrown"), NearField, EFieldState::Empty);
 			AActor* Planter = FieldPlotTest::SpawnPlainActor(World, TEXT("WalkGrownPlanter"));
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantWalkGrown"), Servant, EServantTask::FieldHarvest);
 			if (Controller == nullptr || !Field || !Planter || !TestNotNull(TEXT("harness: counter"), Counter)) { return; }
 			if (!CheckWindows() || !TestTrue(TEXT("harness: GrowthDuration written"), FieldPlotTest::SetGrowthDuration(Field, WakeGrowth))) { return; }
-			// The test plants with its own seed: the player's stock stays 0, so the servant cannot plant the Empty field itself.
-			UResourceCounterComponent* PlanterStock = FieldPlotTest::MakeCounter(Planter, 0, PlantCost);
+			// The test plants with seeds added and spent silently: the shared stock stays 0, so the servant cannot plant the Empty field itself.
 
 			if (!StartResting(Controller)) { return; }
 			StartWalking(Controller);
-			TestTrue(TEXT("harness: the test plants the field"), Field->TryPlant(PlanterStock));
+			TestTrue(TEXT("harness: the test plants the field"), FieldPlotTest::PlantWithSilentSeeds(Field, Counter));
 			const bool bGrown = TickUntil([this, Field]() { return IsInState(Field, EFieldState::Grown); }, WakeGrowth + TimerSlack);
 			if (!TestTrue(TEXT("harness: the field finished growing during the walk"), bGrown)) { return; }
 			TestTrue(TEXT("the growth end raised the flag"), IsWakePending(Controller));
@@ -464,7 +464,7 @@ void FServantWakeWalkWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneWalkEmpty"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 3);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 3);
 			AFieldPlot* Field = SpawnField(TEXT("FieldWalkEmpty"), NearField, EFieldState::Grown);
 			AActor* Holder = FieldPlotTest::SpawnPlainActor(World, TEXT("WalkEmptyHolder"));
 			UFieldPlotSubsystem* Fields = World->GetSubsystem<UFieldPlotSubsystem>();
@@ -503,7 +503,7 @@ void FServantWakeWalkWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneConsume"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 			AFieldPlot* Field = SpawnField(TEXT("FieldConsume"), NearField, EFieldState::Empty);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantConsume"), Servant, EServantTask::FieldHarvest);
@@ -511,7 +511,7 @@ void FServantWakeWalkWorldSpec::Define()
 			if (!CheckWindows() || !StartResting(Controller)) { return; }
 
 			StartWalking(Controller);
-			Counter->AddResource(EResourceType::Seed, 2);
+			Counter->TryAddResource(EResourceType::Seed, 2);
 			TestTrue(TEXT("harness: the flag is raised"), IsWakePending(Controller));
 			Arrive(Controller, EPathFollowingResult::Success);
 			const bool bFirst = TickUntil([this, Field]() { return IsInState(Field, EFieldState::Growing); }, MaxWakeDelay + TimerSlack);

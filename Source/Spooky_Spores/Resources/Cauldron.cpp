@@ -4,7 +4,7 @@
 #include "Resources/Cauldron.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "UObject/Class.h"
 
@@ -21,17 +21,15 @@ ACauldron::ACauldron()
 
 void ACauldron::OnInteract_Implementation(AActor* InteractingActor)
 {
-	if (!InteractingActor) return;
-
 	switch (CurrentState)
 	{
 		case ECauldronState::Idle:
-			TryStartBrewing(InteractingActor);
+			TryStartBrewing();
 			break;
 		case ECauldronState::Brewing:
 			break;
 		case ECauldronState::Ready:
-			CollectOutput(InteractingActor);
+			CollectOutput();
 			break;
 	}
 }
@@ -79,39 +77,39 @@ void ACauldron::OnBrewComplete()
 	CurrentState = ECauldronState::Ready;
 }
 
-bool ACauldron::CanAfford(const FCauldronRecipe& Recipe, const UResourceCounterComponent& Counter) const
+bool ACauldron::CanAfford(const FCauldronRecipe& Recipe, const UBaseInventorySubsystem& Inventory) const
 {
 	for (const TPair<EResourceType, int32>& Ingredient : Recipe.Ingredients)
 	{
-		if (Counter.GetResourceCount(Ingredient.Key) < Ingredient.Value) return false;
+		if (Inventory.GetResourceCount(Ingredient.Key) < Ingredient.Value) return false;
 	}
 	return true;
 }
 
-int32 ACauldron::FindFirstAffordableRecipe(const UResourceCounterComponent& Counter) const
+int32 ACauldron::FindFirstAffordableRecipe(const UBaseInventorySubsystem& Inventory) const
 {
 	for (int32 Index = 0; Index < Recipes.Num(); ++Index)
 	{
 		// An empty recipe would be free: treat it as a configuration mistake, not a valid recipe.
 		if (Recipes[Index].Ingredients.Num() == 0) continue;
 
-		if (CanAfford(Recipes[Index], Counter)) return Index;
+		if (CanAfford(Recipes[Index], Inventory)) return Index;
 	}
 	return INDEX_NONE;
 }
 
-void ACauldron::TryStartBrewing(AActor* InteractingActor)
+void ACauldron::TryStartBrewing()
 {
-	UResourceCounterComponent* Counter = InteractingActor->FindComponentByClass<UResourceCounterComponent>();
-	if (!Counter) return;
+	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
+	if (!Inventory) return;
 
-	const int32 RecipeIndex = FindFirstAffordableRecipe(*Counter);
+	const int32 RecipeIndex = FindFirstAffordableRecipe(*Inventory);
 	if (RecipeIndex == INDEX_NONE) return;
 
 	const FCauldronRecipe& Recipe = Recipes[RecipeIndex];
 	for (const TPair<EResourceType, int32>& Ingredient : Recipe.Ingredients)
 	{
-		Counter->TrySpendResource(Ingredient.Key, Ingredient.Value);
+		Inventory->TrySpendResource(Ingredient.Key, Ingredient.Value);
 	}
 
 	ActiveRecipeIndex = RecipeIndex;
@@ -127,15 +125,16 @@ void ACauldron::TryStartBrewing(AActor* InteractingActor)
 	GetWorldTimerManager().SetTimer(BrewTimerHandle, this, &ACauldron::OnBrewComplete, Recipe.BrewDuration, false);
 }
 
-void ACauldron::CollectOutput(AActor* InteractingActor)
+void ACauldron::CollectOutput()
 {
-	UResourceCounterComponent* Counter = InteractingActor->FindComponentByClass<UResourceCounterComponent>();
-	if (!Counter) return;
+	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
+	if (!Inventory) return;
 
 	if (Recipes.IsValidIndex(ActiveRecipeIndex))
 	{
 		const FCauldronRecipe& Recipe = Recipes[ActiveRecipeIndex];
-		Counter->AddResource(Recipe.OutputType, Recipe.OutputAmount);
+		// Does not fit: stay Ready, the player can come back once there is room (nothing is lost)
+		if (!Inventory->TryAddResource(Recipe.OutputType, Recipe.OutputAmount)) return;
 	}
 
 	ActiveRecipeIndex = INDEX_NONE;

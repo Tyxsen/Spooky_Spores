@@ -9,8 +9,8 @@
 // What cannot be built here is a servant walking to a field with a held reservation: criterion 10 is NOT covered, see the report.
 // Likewise, reservation-based exclusion between two servants on their way is not covered; criterion 9 here only detects a double credit
 // (field not emptied), and the reservation read by the controller is covered by the "reserved by another owner" test.
-// Player 0: an APlayerController registered in the world, with a pawn assigned through SetPawn (no possession logic needed),
-// because the spec resolves the storage with UGameplayStatics::GetPlayerPawn(this, 0).
+// Storage: the shared base inventory of the world (UBaseInventorySubsystem, item 7a), no longer the counter of player 0. SpawnPlayer still
+// creates a player controller and pawn (the stock helper keeps its name), but the servants do not need them any more.
 // Item 2.2b (docs/specs/servant-replant.md): after the credit the servant REPLANTS the field on the spot, so a harvest at reach leaves the
 // field Growing (not Empty) and costs PlantCost seeds out of the stock. Fields here get a huge GrowthDuration so that a replanted field
 // never becomes Grown again during a test (that would make the servant harvest a second time and blur the counters).
@@ -33,7 +33,7 @@
 #include "Base/BaseZone.h"
 #include "Resources/FieldPlot.h"
 #include "Resources/FieldPlotSubsystem.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/ResourceDrop.h"
 #include "Resources/ResourceTypes.h"
 #include "Components/CapsuleComponent.h"
@@ -82,7 +82,7 @@ BEGIN_DEFINE_SPEC(FServantHarvestWorldSpec, "SpookySpores.Servants.Harvest.World
 	ABaseZone* SpawnZone(const TCHAR* Name, bool bIgnoreHeight = true);
 	AServant* SpawnServant(const TCHAR* Name, const FVector& Location);
 	AFieldPlot* SpawnGrownField(const TCHAR* Name, const FVector& Location, EFieldState State = EFieldState::Grown);
-	UResourceCounterComponent* SpawnPlayer(bool bWithCounter, int32 Seed = BaseSeed);
+	UBaseInventorySubsystem* SpawnPlayer(bool bWithCounter, int32 Seed = BaseSeed);
 	AServantAIController* RequireController(AServant* Servant);
 	bool ReadSettings(const AServantAIController* Controller);
 	bool Assign(AServant* Servant, EServantTask Task);
@@ -91,7 +91,7 @@ BEGIN_DEFINE_SPEC(FServantHarvestWorldSpec, "SpookySpores.Servants.Harvest.World
 	void TickWatching(double Seconds, TFunctionRef<void()> Observer);
 	bool IsReservedNow(const AFieldPlot* Field) const;
 	void ExpectAction(const FString& What, EServantWanderAction Actual, EServantWanderAction Expected);
-	void ExpectCounters(const FString& What, const UResourceCounterComponent* Counter, int32 Wheat, int32 Seed);
+	void ExpectCounters(const FString& What, const UBaseInventorySubsystem* Counter, int32 Wheat, int32 Seed);
 
 	// Scenario "nothing to do" (criterion 8), one row per sub-case.
 	struct FIdleCase
@@ -103,9 +103,8 @@ BEGIN_DEFINE_SPEC(FServantHarvestWorldSpec, "SpookySpores.Servants.Harvest.World
 		EFieldState FieldState = EFieldState::Grown;
 		FVector FieldLocation = FVector(60.0, 0.0, 0.0);
 		bool bDestroyField = false;
-		bool bPlayer = true;
-		bool bCounter = true;
-		int32 Seed = BaseSeed; // stock of the player counter
+		bool bFullInventory = false; // 2 slots of 10, Wheat 10 + Seed 5: the whole yield (Wheat 7, Seed 2) does not fit
+		int32 Seed = BaseSeed; // stock of the shared inventory
 		EServantWanderAction ExpectedAction = EServantWanderAction::Wander;
 		double DecisionsToWait = 3.0; // in RetryDelay units, after InitialDecisionDelay
 	};
@@ -145,7 +144,7 @@ AFieldPlot* FServantHarvestWorldSpec::SpawnGrownField(const TCHAR* Name, const F
 	return Field;
 }
 
-UResourceCounterComponent* FServantHarvestWorldSpec::SpawnPlayer(bool bWithCounter, int32 Seed)
+UBaseInventorySubsystem* FServantHarvestWorldSpec::SpawnPlayer(bool bWithCounter, int32 Seed)
 {
 	return ServantFieldTest::SpawnPlayer(World, bWithCounter, BaseWheat, Seed);
 }
@@ -210,7 +209,7 @@ void FServantHarvestWorldSpec::ExpectAction(const FString& What, EServantWanderA
 	ServantFieldTest::ExpectAction(*this, What, Actual, Expected);
 }
 
-void FServantHarvestWorldSpec::ExpectCounters(const FString& What, const UResourceCounterComponent* Counter, int32 Wheat, int32 Seed)
+void FServantHarvestWorldSpec::ExpectCounters(const FString& What, const UBaseInventorySubsystem* Counter, int32 Wheat, int32 Seed)
 {
 	// Types absent from the yield must never move (checked by the shared helper).
 	ServantFieldTest::ExpectCounters(*this, What, Counter, Wheat, Seed);
@@ -220,14 +219,14 @@ void FServantHarvestWorldSpec::RunIdleCase(const FIdleCase& Case)
 {
 	if (!RequireWorld()) { return; }
 	if (Case.bZone) { SpawnZone(TEXT("IdleZone")); }
-	UResourceCounterComponent* Counter = Case.bPlayer ? SpawnPlayer(Case.bCounter, Case.Seed) : nullptr;
+	if (Case.bFullInventory) { ServantFieldTest::ConfigureTinyInventory(World); }
+	UBaseInventorySubsystem* Counter = SpawnPlayer(true, Case.Seed);
 	AFieldPlot* Field = Case.bHasField ? SpawnGrownField(TEXT("IdleField"), Case.FieldLocation, Case.FieldState) : nullptr;
 	AServant* Servant = SpawnServant(TEXT("IdleServant"), Case.bServantInZone ? ServantLocation : OutsideLocation);
 	AServantAIController* Controller = RequireController(Servant);
 	if (Controller == nullptr) { return; }
 	if (!TestTrue(TEXT("harness: servant assigned to FieldHarvest"), Assign(Servant, EServantTask::FieldHarvest))) { return; }
-	if (Case.bPlayer && Case.bCounter && !TestNotNull(TEXT("harness: player counter"), Counter)) { return; }
-	if (Case.bPlayer && !TestNotNull(TEXT("harness: GetPlayerPawn(0) resolves"), UGameplayStatics::GetPlayerPawn(World, 0))) { return; }
+	if (!TestNotNull(TEXT("harness: shared inventory"), Counter)) { return; }
 	if (Case.bHasField && !TestNotNull(TEXT("harness: field spawned"), Field)) { return; }
 	if (Case.bDestroyField) { Field->Destroy(); }
 
@@ -252,10 +251,7 @@ void FServantHarvestWorldSpec::RunIdleCase(const FIdleCase& Case)
 		TestTrue(TEXT("harness: state readable"), FieldPlotTest::GetState(WatchedField, State));
 		TestTrue(FString::Printf(TEXT("the field is untouched (state %s)"), *UEnum::GetValueAsString(State)), State == Case.FieldState);
 	}
-	if (Counter != nullptr)
-	{
-		ExpectCounters(TEXT("counter unchanged"), Counter, BaseWheat, Case.Seed);
-	}
+	ExpectCounters(TEXT("counter unchanged"), Counter, BaseWheat, Case.Seed);
 }
 
 void FServantHarvestWorldSpec::Define()
@@ -298,7 +294,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneHarvest"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AFieldPlot* Field = SpawnGrownField(TEXT("FieldHarvest"), NearField);
 			AServant* Servant = SpawnServant(TEXT("ServantHarvest"), ServantLocation);
 			AServantAIController* Controller = RequireController(Servant);
@@ -340,7 +336,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneHarvest2D"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AFieldPlot* Field = SpawnGrownField(TEXT("Field2D"), NearField);
 			AServant* Servant = SpawnServant(TEXT("Servant2D"), FVector(0.0, 0.0, 400.0)); // 400 cm above the field, 60 cm away in 2D
 			AServantAIController* Controller = RequireController(Servant);
@@ -360,7 +356,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneReachIn"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AServant* Servant = SpawnServant(TEXT("ServantReachIn"), ServantLocation);
 			AServantAIController* Controller = RequireController(Servant);
 			if (Controller == nullptr || !TestNotNull(TEXT("harness: counter"), Counter) || !TestNotNull(TEXT("harness: capsule"), Servant->GetCapsuleComponent())) { return; }
@@ -385,7 +381,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneReachOut"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AServant* Servant = SpawnServant(TEXT("ServantReachOut"), ServantLocation);
 			AServantAIController* Controller = RequireController(Servant);
 			if (Controller == nullptr || !TestNotNull(TEXT("harness: counter"), Counter) || !TestNotNull(TEXT("harness: capsule"), Servant->GetCapsuleComponent())) { return; }
@@ -426,7 +422,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneTask"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AFieldPlot* Field = SpawnGrownField(TEXT("FieldTask"), NearField);
 			AServant* Servant = SpawnServant(TEXT("ServantTask"), ServantLocation);
 			AServantAIController* Controller = RequireController(Servant);
@@ -473,8 +469,8 @@ void FServantHarvestWorldSpec::Define()
 	{
 		// Mutation (one per row, all of the form "the controller harvests / reserves although the rule says not to"):
 		//   no field -> a null target is dereferenced or Harvest decided; Empty/Growing -> the eligibility test ignores the state;
-		//   Grown outside the zone -> IsPointInZone(field) is not checked; no player / no counter -> the storage is not checked
-		//   before reserving (reservation observed, or Harvest decided and the field loses its yield);
+		//   Grown outside the zone -> IsPointInZone(field) is not checked; inventory full for the yield -> the space is not checked
+		//   before reserving (reservation observed, or Harvest decided and the field is lost / left half credited);
 		//   destroyed field -> a stale registry entry is still chosen; no zone -> Wait becomes Harvest;
 		//   servant outside the zone -> the harvest takes priority over Return.
 		TArray<FIdleCase> Cases;
@@ -506,15 +502,11 @@ void FServantHarvestWorldSpec::Define()
 			Cases.Add(Row);
 		}
 		{
+			// Replaces the rows "no player" and "pawn without counter" (item 7a): the storage is the shared inventory, which always exists,
+			// so the missing-storage rows do not exist any more. The new way to have no storage: no room for the whole yield.
 			FIdleCase Row;
-			Row.Name = TEXT("no player at all");
-			Row.bPlayer = false;
-			Cases.Add(Row);
-		}
-		{
-			FIdleCase Row;
-			Row.Name = TEXT("a player pawn without a resource counter");
-			Row.bCounter = false;
+			Row.Name = TEXT("the inventory is full for the yield (Wheat stack full, no free slot)");
+			Row.bFullInventory = true;
 			Cases.Add(Row);
 		}
 		{
@@ -558,7 +550,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneNearest"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AServant* Servant = SpawnServant(TEXT("ServantNearest"), ServantLocation);
 			AServantAIController* Controller = RequireController(Servant);
 			if (Controller == nullptr || !TestNotNull(TEXT("harness: counter"), Counter) || !TestNotNull(TEXT("harness: capsule"), Servant->GetCapsuleComponent())) { return; }
@@ -605,7 +597,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneTwo"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AFieldPlot* Field = SpawnGrownField(TEXT("FieldTwo"), NearField);
 			AServant* ServantA = SpawnServant(TEXT("ServantTwoA"), ServantLocation);
 			AServant* ServantB = SpawnServant(TEXT("ServantTwoB"), ServantLocation + FVector(0.0, 40.0, 0.0));
@@ -635,7 +627,7 @@ void FServantHarvestWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SpawnZone(TEXT("ZoneReserved"));
-			UResourceCounterComponent* Counter = SpawnPlayer(true);
+			UBaseInventorySubsystem* Counter = SpawnPlayer(true);
 			AFieldPlot* Field = SpawnGrownField(TEXT("FieldReserved"), NearField);
 			AServant* Servant = SpawnServant(TEXT("ServantReserved"), ServantLocation);
 			AServantAIController* Controller = RequireController(Servant);

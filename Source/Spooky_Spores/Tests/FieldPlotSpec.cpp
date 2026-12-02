@@ -21,7 +21,7 @@
 #include "Tests/FieldPlotTestHelpers.h"
 #include "Resources/FieldPlot.h"
 #include "Resources/FieldPlotSubsystem.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/ResourceDrop.h"
 #include "Resources/ResourceTypes.h"
 #include "Interaction/Interactable.h"
@@ -253,12 +253,11 @@ void FFieldPlotSpec::Define()
 			Table.Add(FieldPlotTest::MakeEntry(AResourceDrop::StaticClass(), EResourceType::Seed, 1, 2));
 			FieldPlotTest::SetDrops(Field, Table);
 
-			// The interacting actor carries a counter: the player path must leave it untouched (drops are picked up later, on the ground).
+			// The shared inventory holds some Wheat: the player path must leave it untouched (drops are picked up later, on the ground).
 			AActor* Interactor = FieldPlotTest::SpawnPlainActor(World, TEXT("InteractorWithCounter"));
 			if (!TestNotNull(TEXT("interactor spawned"), Interactor)) { return; }
-			UResourceCounterComponent* Counter = NewObject<UResourceCounterComponent>(Interactor);
-			Counter->RegisterComponent();
-			Counter->AddResource(EResourceType::Wheat, 10);
+			UBaseInventorySubsystem* Counter = FieldPlotTest::MakeCounter(Interactor, 10, 0);
+			if (!TestNotNull(TEXT("shared inventory"), Counter)) { return; }
 
 			TestTrue(TEXT("precondition: the field implements IInteractable"), Field->Implements<UInteractable>());
 			IInteractable::Execute_OnInteract(Field, Interactor);
@@ -453,7 +452,7 @@ void FFieldPlotSpec::Define()
 			AActor* Owner = FieldPlotTest::SpawnPlainActor(World, TEXT("PlantOkOwner"));
 			if (!TestTrue(TEXT("spawned"), Field && Owner)) { return; }
 			if (!TestTrue(TEXT("harness: tunables written"), FieldPlotTest::SetSeedCost(Field, 3) && FieldPlotTest::SetGrowthDuration(Field, ShortGrowth))) { return; }
-			UResourceCounterComponent* Counter = FieldPlotTest::MakeCounter(Owner, 7, 5);
+			UBaseInventorySubsystem* Counter = FieldPlotTest::MakeCounter(Owner, 7, 5);
 
 			TestTrue(TEXT("TryPlant succeeds"), Field->TryPlant(Counter));
 			TestEqual(TEXT("Seed spent: exactly SeedCost"), Counter->GetResourceCount(EResourceType::Seed), 5 - 3);
@@ -479,7 +478,7 @@ void FFieldPlotSpec::Define()
 			AActor* Owner = FieldPlotTest::SpawnPlainActor(World, TEXT("PlantExactOwner"));
 			if (!TestTrue(TEXT("spawned"), Field && Owner)) { return; }
 			if (!TestTrue(TEXT("harness: SeedCost written"), FieldPlotTest::SetSeedCost(Field, 3))) { return; }
-			UResourceCounterComponent* Counter = FieldPlotTest::MakeCounter(Owner, 0, 3);
+			UBaseInventorySubsystem* Counter = FieldPlotTest::MakeCounter(Owner, 0, 3);
 
 			TestTrue(TEXT("TryPlant succeeds with Seed == SeedCost"), Field->TryPlant(Counter));
 			TestEqual(TEXT("Seed is now 0"), Counter->GetResourceCount(EResourceType::Seed), 0);
@@ -510,7 +509,7 @@ void FFieldPlotSpec::Define()
 				++Index;
 				if (!TestTrue(TEXT("spawned"), Field && Owner)) { return; }
 				if (!TestTrue(TEXT("harness: SeedCost written"), FieldPlotTest::SetSeedCost(Field, 3))) { return; }
-				UResourceCounterComponent* Counter = FieldPlotTest::MakeCounter(Owner, 7, Row.Seed);
+				UBaseInventorySubsystem* Counter = FieldPlotTest::MakeCounter(Owner, 7, Row.Seed);
 
 				TestFalse(FString::Printf(TEXT("%s: TryPlant returns false"), Row.Name), Field->TryPlant(Row.bNullSource ? nullptr : Counter));
 				ExpectState(Row.Name, Field, Row.State);
@@ -523,8 +522,8 @@ void FFieldPlotSpec::Define()
 		// Mutation: OnInteract on an Empty field still does nothing (old behaviour) -> the Growing line turns red;
 		//           the player's plant does not spend the seeds (or spends 1) -> the Seed amount turns red;
 		//           it plants without checking the stock -> the "stock 2 < 3" part turns red.
-		// ASSUMPTION (spec gap): the spec does not say where OnInteract takes the seeds from; the test assumes the
-		// UResourceCounterComponent of the interacting actor (the player pawn), as for the servant path with the player's counter.
+		// OnInteract takes the seeds from the shared inventory of the world (one stock for everybody, no counter on the actor any more):
+		// the "rich" and the "poor" situations are therefore played one after the other on that single stock.
 		It("OnInteract by the player on Empty gives the same result as TryPlant, and does nothing without enough seeds", [this]()
 		{
 			if (!RequireWorld()) { return; }
@@ -534,8 +533,8 @@ void FFieldPlotSpec::Define()
 			AActor* Poor = FieldPlotTest::SpawnPlainActor(World, TEXT("PoorPlayer"));
 			if (!TestTrue(TEXT("spawned"), Field && PoorField && Rich && Poor)) { return; }
 			if (!TestTrue(TEXT("harness: SeedCost written"), FieldPlotTest::SetSeedCost(Field, 3) && FieldPlotTest::SetSeedCost(PoorField, 3))) { return; }
-			UResourceCounterComponent* RichCounter = FieldPlotTest::MakeCounter(Rich, 7, 5);
-			UResourceCounterComponent* PoorCounter = FieldPlotTest::MakeCounter(Poor, 7, 2);
+			UBaseInventorySubsystem* RichCounter = FieldPlotTest::MakeCounter(Rich, 7, 5);
+			if (!TestNotNull(TEXT("shared inventory"), RichCounter)) { return; }
 			TestTrue(TEXT("precondition: the field implements IInteractable"), Field->Implements<UInteractable>());
 
 			IInteractable::Execute_OnInteract(Field, Rich);
@@ -544,6 +543,7 @@ void FFieldPlotSpec::Define()
 			TestEqual(TEXT("Wheat untouched"), RichCounter->GetResourceCount(EResourceType::Wheat), 7);
 			TestEqual(TEXT("no drop is spawned by a plant"), FieldPlotTest::CountDrops(World), 0);
 
+			UBaseInventorySubsystem* PoorCounter = FieldPlotTest::MakeCounter(Poor, 7, 2); // the stock becomes 2 seeds for a cost of 3
 			IInteractable::Execute_OnInteract(PoorField, Poor);
 			ExpectState(TEXT("player interaction with 2 seeds for a cost of 3"), PoorField, EFieldState::Empty);
 			TestEqual(TEXT("Seed untouched"), PoorCounter->GetResourceCount(EResourceType::Seed), 2);
@@ -658,7 +658,7 @@ void FFieldPlotSpec::Define()
 			AActor* Owner = FieldPlotTest::SpawnPlainActor(World, TEXT("NotifyOwner"));
 			if (!TestTrue(TEXT("spawned"), Field && Owner)) { return; }
 			if (!TestTrue(TEXT("harness: tunables written"), FieldPlotTest::SetGrowthDuration(Field, ShortGrowth) && FieldPlotTest::SetDrops(Field, FieldPlotTest::MakeYieldTable()))) { return; }
-			UResourceCounterComponent* Counter = FieldPlotTest::MakeCounter(Owner, 0, 5);
+			UBaseInventorySubsystem* Counter = FieldPlotTest::MakeCounter(Owner, 0, 5);
 			StartRecording();
 
 			Field->TryPlant(Counter);                       // Empty -> Growing
