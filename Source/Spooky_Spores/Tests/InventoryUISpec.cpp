@@ -24,6 +24,7 @@
 
 #include "Tests/InventoryUITestHelpers.h"
 #include "Tests/PlayerUITestHelpers.h"
+#include "CollisionChannels.h"
 #include "Core/Controller/Spooky_SporesPlayerController.h"
 #include "Enemies/Destructible.h"
 #include "Health/HealthComponent.h"
@@ -349,8 +350,8 @@ void FInventoryUISpec::Define()
 		});
 
 		// Mutation: the grid also refreshes on an attempt (polling, or a refresh in a wrapper around the add) -> counter moves on a
-		//           refusal -> red; the refusal path leaves a partial state that the grid then mirrors (non atomic addition) -> a
-		//           mirrored slot differs from the full state -> red.
+		//           refusal -> red. (A non atomic addition in the inventory would NOT turn this test red: the grid mirrors the subsystem,
+		//           whatever its state; that is the job of BaseInventorySpec.)
 		It("Criterion 2: a refused addition on a full inventory triggers no refresh", [this]()
 		{
 			if (!RequireWorld()) { return; }
@@ -395,9 +396,10 @@ void FInventoryUISpec::Define()
 			}
 		});
 
-		// Mutation: InitializeForPlayer binds OnResourceChanged without unbinding the previous binding (AddDynamic twice is ignored by
-		//           the engine, but a binding on a new inventory / a counter incremented per init is not) -> the delta is 2 or more -> red;
-		//           InitializeForPlayer with Pawn = nullptr unbinds the grid and does not rebind -> delta 0 -> red.
+		// Mutation: InitializeForPlayer with Pawn = nullptr unbinds the grid and does not rebind (or returns early) -> delta 0 -> red;
+		//           InitializeForPlayer binds a second handler (a lambda or a distinct UFUNCTION, not AddUniqueDynamic) -> delta 2 -> red.
+		//           Not detected here: forgetting to unbind the previous inventory (same inventory both times, so AddUniqueDynamic hides
+		//           it); that one is covered by the re-initialisation test below.
 		It("Criterion 2: two successive InitializeForPlayer (the second with Pawn nullptr) do not double the refreshes", [this]()
 		{
 			if (!RequireWorld()) { return; }
@@ -440,7 +442,7 @@ void FInventoryUISpec::Define()
 			ExpectGridMirrorsInventory(Widget, TEXT("after possession changes"));
 		});
 
-		// Mutation: Cast to the project controller is replaced by a C-style / unchecked use -> crash -> red; the grid falls back to
+		// Mutation: the grid falls back to
 		//           the first inventory it finds in the world (GetSubsystem on its own world) -> GetInventory not null -> red;
 		//           the empty-inventory refresh is not sent (decision of the orchestrator: the BP must empty its cells) -> red.
 		It("Criterion 3: a controller of another type gives no inventory (count 0 and refresh sent so the BP empties its cells)", [this]()
@@ -553,7 +555,7 @@ void FInventoryUISpec::Define()
 			TestTrue(TEXT("the event carries Inventory"), Widget->TabChanges.Num() == 2 && Widget->TabChanges[1] == EInventoryTab::Inventory);
 		});
 
-		// Mutation: OpenUI / InitializeForPlayer (called again at every OnPossess) resets the tab to Inventory -> red;
+		// Mutation: InitializeForPlayer (called again at every OnPossess) or a visibility change resets the tab to Inventory -> red;
 		//           the screen emits OnTabChanged again when reopened -> event count 2 -> red.
 		It("Spec: the selected tab is kept between two openings and across a possession", [this]()
 		{
@@ -643,9 +645,11 @@ void FInventoryUISpec::Define()
 		});
 
 		// Mutation: the mesh is attached under a separate scene root -> GetRootComponent is not the mesh -> red;
-		//           preset left to the StaticMeshComponent default (BlockAll) instead of PhysicsInteractable -> the trace could not see it -> red;
-		//           ScreenId default changed or not exposed -> red.
-		It("Criterion 8: the root is the mesh with the PhysicsInteractable preset and the default ScreenId is Inventory", [this]()
+		//           collision profile left to the StaticMeshComponent default, or object type / collision enabled changed -> the interaction
+		//           trace could not see it -> red; ScreenId default changed or not exposed -> red.
+		//           The profile NAME is not compared: PhysicsInteractable is a redirect to PhysicsGrabbable in DefaultEngine.ini, the engine
+		//           stores the new name. The object type (Interactable channel) and Query and Physics are what the trace needs.
+		It("Criterion 8: the root is the mesh with the Interactable object type and the default ScreenId is Inventory", [this]()
 		{
 			if (!RequireWorld()) { return; }
 			AInventoryRemote* Remote = SpawnRemote();
@@ -656,7 +660,8 @@ void FInventoryUISpec::Define()
 			TestTrue(TEXT("GetRootComponent is the Mesh"), Remote->GetRootComponent() == MeshProperty);
 			const UStaticMeshComponent* RootMesh = Cast<UStaticMeshComponent>(Remote->GetRootComponent());
 			if (!TestNotNull(TEXT("the root is a UStaticMeshComponent"), RootMesh)) { return; }
-			TestTrue(TEXT("preset is PhysicsInteractable"), RootMesh->GetCollisionProfileName() == FName(TEXT("PhysicsInteractable")));
+			TestTrue(TEXT("object type is the Interactable channel (seen by the interaction trace)"), RootMesh->GetCollisionObjectType() == COLLISION_INTERACTABLE);
+			TestTrue(TEXT("collision is Query and Physics"), RootMesh->GetCollisionEnabled() == ECollisionEnabled::QueryAndPhysics);
 			TestTrue(TEXT("default ScreenId is Inventory"), GetNameProperty(Remote, TEXT("ScreenId")) == ScreenInventory);
 		});
 
@@ -707,8 +712,9 @@ void FInventoryUISpec::Define()
 		});
 
 		// Mutation: nullptr is dereferenced -> crash -> red; the remote takes the first player controller of the world instead of the
-		//           one of the interacting pawn -> the unpossessed pawn and the foreign actor open the screen -> red; a pawn controlled by a
-		//           plain APlayerController is cast with a non-checked static cast -> crash or opens -> red.
+		//           one of the interacting pawn -> the unpossessed pawn and the foreign actor open the screen -> red (only if the test world
+		//           registers the spawned controller as a player controller; otherwise this part cannot fail); the remote opens the screen
+		//           for a pawn whose controller is not the project controller (cast result not checked) -> red.
 		It("Criterion 7: OnInteract with nullptr or an actor without a project player controller opens nothing", [this]()
 		{
 			if (!RequireWorld()) { return; }
