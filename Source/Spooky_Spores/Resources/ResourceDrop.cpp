@@ -79,7 +79,8 @@ void AResourceDrop::OnInventoryChanged(EResourceType Type, int32 NewCount)
 	}
 
 	APawn* Pawn = WaitingPawn.Get();
-	if (!Pawn || !MeshComponent->IsOverlappingActor(Pawn))
+	// Overlap is tracked by events only: WaitingPawn is cleared by OnMeshEndOverlap, or becomes invalid if the pawn is destroyed
+	if (!Pawn)
 	{
 		StopWaitingForRoom();
 		return;
