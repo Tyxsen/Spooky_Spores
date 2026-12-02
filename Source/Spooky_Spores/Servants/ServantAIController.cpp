@@ -10,16 +10,15 @@
 #include "Components/PrimitiveComponent.h"
 #include "Enemies/EnemyRegistrySubsystem.h"
 #include "Enemies/EnemySoldier.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Kismet/GameplayStatics.h"
 #include "Templates/UnrealTemplate.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "Resources/FieldPlot.h"
 #include "Resources/FieldPlotSubsystem.h"
-#include "Resources/ResourceCounterComponent.h"
 #include "Servants/Servant.h"
 #include "Servants/ServantSubsystem.h"
 #include "Spooky_Spores.h"
@@ -192,6 +191,11 @@ void AServantAIController::OnPossess(APawn* InPawn)
 		ServantSubsystem->OnAssignmentsChanged.AddUniqueDynamic(this, &AServantAIController::OnServantAssignmentsChanged);
 	}
 
+	if (UBaseInventorySubsystem* Inventory = GetInventory())
+	{
+		Inventory->OnResourceChanged.AddUniqueDynamic(this, &AServantAIController::OnStorageResourceChanged);
+	}
+
 	if (UFieldPlotSubsystem* FieldSubsystem = GetWorld()->GetSubsystem<UFieldPlotSubsystem>())
 	{
 		// Native delegate (no AddUnique): remove first so a second possession never registers twice
@@ -219,11 +223,10 @@ void AServantAIController::OnUnPossess()
 		FieldSubsystem->OnFieldChanged.RemoveAll(this);
 	}
 
-	if (UResourceCounterComponent* Storage = WatchedStorage.Get())
+	if (UBaseInventorySubsystem* Inventory = GetInventory())
 	{
-		Storage->OnResourceChanged.RemoveDynamic(this, &AServantAIController::OnStorageResourceChanged);
+		Inventory->OnResourceChanged.RemoveDynamic(this, &AServantAIController::OnStorageResourceChanged);
 	}
-	WatchedStorage.Reset();
 
 	Super::OnUnPossess();
 }
@@ -346,50 +349,35 @@ EServantTask AServantAIController::GetAssignedTask() const
 	return ServantSubsystem ? ServantSubsystem->GetServantTask(Cast<AServant>(GetPawn())) : EServantTask::Unassigned;
 }
 
-UResourceCounterComponent* AServantAIController::FindHarvestStorage() const
+UBaseInventorySubsystem* AServantAIController::GetInventory() const
 {
-	// PROVISIONAL: player 0 until the shared base inventory exists (TODO item 7)
-	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
-	return PlayerPawn ? PlayerPawn->FindComponentByClass<UResourceCounterComponent>() : nullptr;
-}
-
-void AServantAIController::WatchStorage(UResourceCounterComponent* Storage)
-{
-	UResourceCounterComponent* Previous = WatchedStorage.Get();
-	if (Previous == Storage)
-	{
-		return;
-	}
-
-	if (Previous)
-	{
-		Previous->OnResourceChanged.RemoveDynamic(this, &AServantAIController::OnStorageResourceChanged);
-	}
-	Storage->OnResourceChanged.AddUniqueDynamic(this, &AServantAIController::OnStorageResourceChanged);
-	WatchedStorage = Storage;
+	return GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
 }
 
 bool AServantAIController::TryStartFieldWork(const ABaseZone& Zone)
 {
 	UFieldPlotSubsystem* FieldSubsystem = GetWorld()->GetSubsystem<UFieldPlotSubsystem>();
 	const APawn* ControlledPawn = GetPawn();
-	UResourceCounterComponent* Storage = FindHarvestStorage();
-	// Storage checked before reserving: without it neither the harvest nor the planting would be possible
-	if (!FieldSubsystem || !ControlledPawn || GetAssignedTask() != EServantTask::FieldHarvest || !Storage)
+	const UBaseInventorySubsystem* Inventory = GetInventory();
+	// Inventory checked before reserving: without it neither the harvest nor the planting would be possible
+	if (!FieldSubsystem || !ControlledPawn || GetAssignedTask() != EServantTask::FieldHarvest || !Inventory)
 	{
 		return false;
 	}
 
-	// Seeds arriving later wake an idle servant (PROVISIONAL, see FindHarvestStorage)
-	WatchStorage(Storage);
-
-	// Harvest first (the seed may come from the yield), then plant if the seeds not yet promised to others pay for it
+	// Harvest first (the seed may come from the yield), then plant if the seeds not yet promised to others pay for it.
+	// A Grown field whose whole yield does not fit in the inventory is not a candidate: it stays Grown, nothing is reserved.
+	TArray<AFieldPlot*> HarvestableFields = FieldSubsystem->GetUnreservedHarvestableFields();
+	HarvestableFields.RemoveAll([Inventory](const AFieldPlot* Field)
+	{
+		return !Inventory->CanFit(Field->GetHarvestYield());
+	});
 	double NearestDistanceSq = 0.0;
-	AFieldPlot* TargetField = FindNearestFieldInZone(FieldSubsystem->GetUnreservedHarvestableFields(), Zone, NearestDistanceSq);
+	AFieldPlot* TargetField = FindNearestFieldInZone(HarvestableFields, Zone, NearestDistanceSq);
 	const bool bHarvest = TargetField != nullptr;
 	if (!bHarvest)
 	{
-		const int32 AvailableSeeds = GetAvailableSeeds(*Storage);
+		const int32 AvailableSeeds = GetAvailableSeeds(*Inventory);
 		TArray<AFieldPlot*> PlantableFields = FieldSubsystem->GetUnreservedPlantableFields();
 		PlantableFields.RemoveAll([AvailableSeeds](const AFieldPlot* Field)
 		{
@@ -412,10 +400,10 @@ bool AServantAIController::TryStartFieldWork(const ABaseZone& Zone)
 	return true;
 }
 
-int32 AServantAIController::GetAvailableSeeds(const UResourceCounterComponent& Storage) const
+int32 AServantAIController::GetAvailableSeeds(const UBaseInventorySubsystem& Inventory) const
 {
 	const UFieldPlotSubsystem* FieldSubsystem = GetWorld()->GetSubsystem<UFieldPlotSubsystem>();
-	return Storage.GetResourceCount(EResourceType::Seed) - (FieldSubsystem ? FieldSubsystem->GetPromisedSeeds(this) : 0);
+	return Inventory.GetResourceCount(EResourceType::Seed) - (FieldSubsystem ? FieldSubsystem->GetPromisedSeeds(this) : 0);
 }
 
 AFieldPlot* AServantAIController::FindNearestFieldInZone(const TArray<AFieldPlot*>& Fields, const ABaseZone& Zone,
@@ -543,10 +531,9 @@ void AServantAIController::ResolvePlant(bool bReachedTarget)
 
 bool AServantAIController::HarvestAndDeposit(AFieldPlot& Field)
 {
-	// PROVISIONAL (until the shared base inventory, TODO item 7): credit happens here, storage is resolved in
-	// FindHarvestStorage; see the list in the header.
-	UResourceCounterComponent* Storage = FindHarvestStorage();
-	if (!Storage)
+	UBaseInventorySubsystem* Inventory = GetInventory();
+	// Space is not reserved between servants: another one may have filled it since TryStartFieldWork. The field is left Grown.
+	if (!Inventory || !Inventory->CanFit(Field.GetHarvestYield()))
 	{
 		return false;
 	}
@@ -557,24 +544,21 @@ bool AServantAIController::HarvestAndDeposit(AFieldPlot& Field)
 		return false;
 	}
 
-	for (const TPair<EResourceType, int32>& Pair : Yield)
-	{
-		Storage->AddResource(Pair.Key, Pair.Value);
-	}
+	// Cannot fail: the same yield just fitted and nothing else runs in between
+	Inventory->TryAddResources(Yield);
 	return true;
 }
 
 bool AServantAIController::TryPlantOnField(AFieldPlot& Field)
 {
-	// PROVISIONAL (until the shared base inventory, TODO item 7): seeds come from FindHarvestStorage; see the list in the header.
 	// The seeds promised to other servants stay theirs.
-	UResourceCounterComponent* Storage = FindHarvestStorage();
-	if (!Storage || GetAvailableSeeds(*Storage) < Field.GetSeedCost())
+	UBaseInventorySubsystem* Inventory = GetInventory();
+	if (!Inventory || GetAvailableSeeds(*Inventory) < Field.GetSeedCost())
 	{
 		return false;
 	}
 
-	return Field.TryPlant(Storage);
+	return Field.TryPlant(Inventory);
 }
 
 void AServantAIController::ReleaseFieldTarget()
@@ -660,10 +644,13 @@ void AServantAIController::OnFieldChanged(AFieldPlot* Field, bool bRemoved)
 
 void AServantAIController::OnStorageResourceChanged(EResourceType Type, int32 NewCount)
 {
-	if (Type == EResourceType::Seed && NewCount > 0)
+	// Our own harvest credit and replant also change the inventory: they must not wake (or cancel) the job in progress
+	if (bIsResolving)
 	{
-		WakeIfIdle();
+		return;
 	}
+
+	WakeIfIdle();
 }
 
 void AServantAIController::OnServantAssignmentsChanged()

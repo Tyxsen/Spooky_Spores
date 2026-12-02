@@ -7,6 +7,7 @@
 #include "UI/UIWidgetEntry.h"
 #include "Spooky_SporesPlayerController.generated.h"
 
+class UBaseInventorySubsystem;
 class UInputMappingContext;
 class UUserWidget;
 
@@ -47,6 +48,10 @@ public:
 	// Nullptr for an unknown Id (warning).
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UUserWidget* GetUIWidget(FName Id) const;
+
+	// The base inventory subsystem of the current world, for widgets that display it (they receive it, they do not look it up). Nullptr outside a world.
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UBaseInventorySubsystem* GetBaseInventory() const;
 
 protected:
 

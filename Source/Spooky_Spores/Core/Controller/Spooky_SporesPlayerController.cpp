@@ -8,7 +8,9 @@
 #include "InputMappingContext.h"
 #include "Core/Character/Spooky_SporesCameraManager.h"
 #include "Blueprint/UserWidget.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "UI/PlayerUIWidget.h"
 #include "Spooky_Spores.h"
 #include "Widgets/Input/SVirtualJoystick.h"
@@ -141,6 +143,12 @@ UUserWidget* ASpooky_SporesPlayerController::GetUIWidget(FName Id) const
 		return nullptr;
 	}
 	return *Widget;
+}
+
+UBaseInventorySubsystem* ASpooky_SporesPlayerController::GetBaseInventory() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetSubsystem<UBaseInventorySubsystem>() : nullptr;
 }
 
 UUserWidget* ASpooky_SporesPlayerController::CreateUIWidget(const FUIWidgetEntry& Entry)

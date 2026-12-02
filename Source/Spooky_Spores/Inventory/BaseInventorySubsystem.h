@@ -1,0 +1,102 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Resources/ResourceTypes.h"
+#include "BaseInventorySubsystem.generated.h"
+
+// Type, new total of that type in the shared inventory.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnResourceChanged, EResourceType, Type, int32, NewCount);
+
+// One slot of the inventory: a type and a quantity. Amount == 0 means the slot is empty (Type is then meaningless).
+USTRUCT(BlueprintType)
+struct FInventorySlot
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Inventory")
+	EResourceType Type = EResourceType::Seed;
+
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Inventory")
+	int32 Amount = 0;
+};
+
+/**
+ * The shared, limited inventory of the base (one per world: the subsystem IS the inventory). The player and the servants
+ * read and change it "remotely". A fixed number of slots (3 bars of 9), each holding one type up to a per-type stack size.
+ * Every addition is atomic: if the whole quantity does not fit, nothing is added and nothing is broadcast.
+ * The hotbar (4th bar) is a separate container and is not part of this class.
+ */
+UCLASS(Config = Game, BlueprintType)
+class SPOOKY_SPORES_API UBaseInventorySubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	UBaseInventorySubsystem();
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	// Adds Amount (> 0) of Type, or nothing at all if it does not fit (returns false).
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool TryAddResource(EResourceType Type, int32 Amount);
+
+	// Adds every entry or none (slots can be contested between types). Entries <= 0 are skipped with a warning.
+	bool TryAddResources(const TMap<EResourceType, int32>& Entries);
+
+	// True if TryAddResources(Entries) would succeed. Changes nothing.
+	bool CanFit(const TMap<EResourceType, int32>& Entries) const;
+
+	// Removes Amount (> 0) of Type, spread over the slots if needed, or nothing at all if the stock is too low (returns false).
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool TrySpendResource(EResourceType Type, int32 Amount);
+
+	// Takes at most Amount out of one slot (for the hotbar). False, and nothing changes, on an invalid index or an empty slot.
+	bool TryRemoveFromSlot(int32 SlotIndex, int32 Amount, FInventorySlot& OutRemoved);
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetResourceCount(EResourceType Type) const;
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetStackMax(EResourceType Type) const;
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetSlotCount() const;
+
+	const TArray<FInventorySlot>& GetSlots() const;
+
+	// Replaces the settings and EMPTIES the inventory. For tests: production values come from the config defaults.
+	void Configure(int32 InSlotCount, int32 InDefaultStackMax, const TMap<EResourceType, int32>& InOverrides);
+
+private:
+	// Puts Amount of Type into WorkSlots: not full stacks of the same type first, then empty slots, in index order.
+	// False if it did not all fit (WorkSlots is then partially filled: only use it as a scratch copy).
+	bool FitInto(TArray<FInventorySlot>& WorkSlots, EResourceType Type, int32 Amount) const;
+
+	// Fires OnResourceChanged once per type, with the new total, after the slots are fully updated.
+	void BroadcastChanged(const TSet<EResourceType>& TouchedTypes);
+
+// -----------PROPERTIES-----------
+public:
+	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	FOnResourceChanged OnResourceChanged;
+
+private:
+	// Number of slots (3 bars of 9).
+	UPROPERTY(Config)
+	int32 SlotCount = 27;
+
+	// Stack size of every type not listed in StackMaxOverrides.
+	UPROPERTY(Config)
+	int32 DefaultStackMax = 64;
+
+	UPROPERTY(Config)
+	TMap<EResourceType, int32> StackMaxOverrides;
+
+	// Always SlotCount entries, in a stable order; a slot with Amount 0 is empty.
+	UPROPERTY(VisibleInstanceOnly, Category = "Inventory")
+	TArray<FInventorySlot> Slots;
+};

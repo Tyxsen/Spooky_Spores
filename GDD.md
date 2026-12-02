@@ -47,14 +47,14 @@ La toute première vague attend que le joueur ait terminé le tutoriel. Ensuite,
 Le joueur est **invincible** : les ennemis n'attaquent jamais le joueur lui-même, seulement les serviteurs et les bâtiments de sa base. Pendant une vague, le joueur agit uniquement via ses sorts, pour protéger ce qui peut être détruit.
 
 - **Serviteurs** : peuvent être tués pendant une vague. Un serviteur tué disparaît définitivement — pas de restitution d'os à sa mort, pour éviter qu'un joueur puisse sacrifier des serviteurs à volonté afin d'en fabriquer d'autres sans coût réel.
-- **Bâtiments secondaires** (champs, clôtures...) : leur destruction n'est qu'une perte temporaire, il faut les reconstruire. Un champ détruit redonne une graine au joueur, pour qu'il ne perde jamais définitivement l'accès à une ressource.
+- **Bâtiments secondaires** (champs, clôtures...) : leur destruction n'est qu'une perte temporaire, il faut les reconstruire. Un champ détruit redonne une graine au joueur, pour qu'il ne perde jamais définitivement l'accès à une ressource. Si l'inventaire est plein, la graine apparaît au sol aux pieds du joueur, comme le drop d'un objet détruit (Timéo, 2026-12-02 : « Je voudrais que la graine spawne aux pieds du joueur comme si elle avait drop d'un objet détruit, comme l'inventaire est plein »).
 - **Le noyau** : objet unique du monde, lié à l'origine du joueur en tant que nécromancien (détail narratif : section 2). Sa destruction est la seule condition de défaite : la run s'arrête, le joueur recommence une nouvelle run depuis le début.
 
 ### Le recyclage des ressources (éviter les impasses)
 
 Principe : une ressource ne doit jamais devenir totalement inutile une fois son besoin initial comblé — mais chaque ressource règle ce problème à sa manière, plutôt que via un système générique unique :
 - **Bois / pierre** : la reconstruction des bâtiments détruits par les vagues est un puits de consommation continu — pas besoin de mécanique dédiée.
-- **Graines** : à revérifier une fois l'inventaire limité en place (vrai inventaire, voir `TODO.md`) — un surplus de graines ne coûte rien au joueur tant que l'inventaire reste illimité.
+- **Graines** : l'inventaire partagé est maintenant limité (27 slots, voir section 4) : un surplus de graines occupe des slots, il n'est plus gratuit. Reste à revérifier, par playtest, si cette limite suffit à régler le cas du surplus ou si une règle propre aux graines est nécessaire (non tranché).
 - **Os** : les ennemis plus forts (plus rares) donnent des os de meilleure qualité, qui servent à ressusciter des serviteurs plus efficaces — c'est la voie principale. En complément, un surplus de petits os peut être converti vers l'équivalent d'un os de meilleure qualité, mais à un taux volontairement défavorable : cette conversion est un pis-aller pour qu'un stock de petits os ne devienne jamais un pur déchet, pas un substitut à la chasse aux ennemis forts (sinon la rareté des bons os perdrait tout son sens). Chaque conversion produit un **nouveau serviteur indépendant** (pas une amélioration rétroactive d'un serviteur existant). **Détail d'implémentation restant (lieu de la conversion — chaudron ou mécanique séparée) à trancher en section 4, voir dépendance avec l'UI de sélection de recette.**
   **Sacrifice volontaire d'un serviteur** : en complément, le joueur peut aussi sacrifier de son plein gré un serviteur existant (hors combat, à son initiative) contre un remboursement partiel en os — toujours inférieur au coût de création initial. Objectif : pouvoir se débarrasser d'un serviteur jugé trop faible sans que ce soit gratuit, sans pour autant être aussi punitif qu'une mort au combat (qui ne redonne jamais rien). Les deux règles coexistent volontairement, avec deux intentions différentes : empêcher un farming d'os sans coût (mort au combat) d'un côté, permettre un vrai choix de gestion de son armée à un coût réel (sacrifice volontaire) de l'autre.
 
@@ -124,7 +124,7 @@ Liste des mécaniques déjà en place et à venir, et comment elles dépendent l
 
 ### Déjà en place (détail complet : `documentation-technique.md`)
 
-Interaction et manipulation physique (grab/lancer), récolte de ressources (nœuds → drops), plantation (`AFieldPlot`), chaudron (deux recettes : ressources → potion, os + potion → Necrospore), composant de santé générique, mana et premier sort, panneau de contrôles, environnement de base (colline, cabane, clôture délimitant le territoire), soldat ennemi (suit un chemin, attaque, laisse des os), résurrection (chaudron → Necrospore, pose d'un serviteur avec la touche L), zone de base, errance des serviteurs, menu d'assignation des tâches, récolte de champ par les serviteurs assignés (le serviteur crédite directement le compteur du joueur), combat des serviteurs assignés « attaque/défense » (ils poursuivent et frappent les ennemis de la base ; les soldats peuvent les cibler, un serviteur tué disparaît sans os).
+Interaction et manipulation physique (grab/lancer), récolte de ressources (nœuds → drops), plantation (`AFieldPlot`), chaudron (deux recettes : ressources → potion, os + potion → Necrospore), composant de santé générique, mana et premier sort, panneau de contrôles, environnement de base (colline, cabane, clôture délimitant le territoire), soldat ennemi (suit un chemin, attaque, laisse des os), résurrection (chaudron → Necrospore, pose d'un serviteur avec la touche L), zone de base, errance des serviteurs, menu d'assignation des tâches, récolte de champ par les serviteurs assignés (le serviteur crédite directement l'inventaire partagé de la base et ne récolte que si tout le rendement y rentre), inventaire partagé de la base limité (voir plus bas), combat des serviteurs assignés « attaque/défense » (ils poursuivent et frappent les ennemis de la base ; les soldats peuvent les cibler, un serviteur tué disparaît sans os).
 
 ### De la mort du soldat au serviteur assigné
 
@@ -132,7 +132,7 @@ Interaction et manipulation physique (grab/lancer), récolte de ressources (nœu
 
 1. Un soldat ennemi vaincu (soldat ennemi, déjà en place) laisse tomber des **os** au sol : une nouvelle entrée dans `EResourceType` (aux côtés de Seed, Wood, Stone), qui réutilise telle quelle l'architecture de récolte déjà en place (`AResourceDrop`) — aucun nouveau système, juste un type de plus.
 2. Au chaudron, une **recette dédiée** transforme des os + une potion en un objet de résurrection. Le palier exact de serviteur obtenu selon la quantité/qualité des os utilisés est un détail d'équilibrage à définir au moment de l'implémentation, pas maintenant.
-3. Le résultat de la recette est un **objet ajouté à l'inventaire du joueur** (comme un œuf de monstre dans Minecraft) — pas un serviteur qui apparaît directement dans le monde.
+3. Le résultat de la recette est un **objet ajouté à l'inventaire partagé de la base** (comme un œuf de monstre dans Minecraft) — pas un serviteur qui apparaît directement dans le monde.
 4. Le joueur le pose librement, n'importe où, directement depuis le personnage — pas via la grille de construction des bâtiments (vue top-down, voir plus bas) : un serviteur se déplace tout seul une fois posé, une grille rigide n'a pas de sens pour lui.
 5. À la pose, le serviteur apparaît et erre sans tâche dans la zone de la base, jusqu'à être assigné (voir ci-dessous). S'il est posé en dehors de cette zone, il y retourne automatiquement.
 
@@ -145,6 +145,16 @@ Menu dédié (touche à définir), deux colonnes : à gauche les serviteurs non 
 **Conséquence** : la récolte automatique découle de l'assignation à la catégorie « récolte de champ », pas d'un comportement indépendant sans supervision du joueur.
 
 **Errance de fond** : l'assignation n'enlève pas l'errance. Un serviteur assigné ne la quitte que s'il y a quelque chose à faire (un champ à gérer, un ennemi à tuer) et y revient dès qu'il n'y a plus rien, en attendant de nouvelles choses à faire.
+
+### Inventaire partagé de la base
+
+L'inventaire est un **inventaire partagé en remote**, à distance : celui du joueur et celui des serviteurs, qui y piochent (pour replanter) et y déposent leur récolte.
+
+- **Forme** : un inventaire de type Minecraft, 3 barres de 9 slots, plus une 4ᵉ barre de 9 slots qui est la **barre de raccourcis du joueur**. Les serviteurs n'ont accès qu'à l'inventaire partagé, jamais à la barre de raccourcis : le joueur y met à l'abri ce qu'il ne veut pas leur laisser. Les ressources se rangent par piles, avec une taille de pile propre à chaque type (les valeurs sont des placeholders, `TODO.md`).
+- **L'objet « télécommande »** : l'accès à l'inventaire est un objet spécifique, présent dans la barre de raccourcis (au slot 9 par défaut, déplaçable dans la barre, jamais jetable ni rangeable dans l'inventaire) pour y accéder à distance, et qui existe aussi posé dans la base, avec lequel on peut interagir. Il ne peut **jamais être détruit par les ennemis**, contrairement au noyau du joueur dont la destruction fait perdre la partie.
+- **Récolte** : quand c'est un serviteur qui récolte, rien n'apparaît au sol : le rendement s'ajoute directement à l'inventaire, et il ne récolte que si tout le rendement y rentre. Quand c'est le joueur, les drops tombent au sol comme avant ; s'il n'a pas la place, ils restent sous ses pieds, sans être récoltés, tant qu'il ne fait pas de la place. Le joueur peut encore planter avec les graines de sa barre de raccourcis ; ça ne change que pour le serviteur.
+- **Sortie du chaudron** : si elle ne rentre pas dans l'inventaire, le chaudron reste prêt (`Ready`) jusqu'à ce qu'il y ait de la place.
+- **Champ détruit, inventaire plein** : tranché (section 1, « Bâtiments secondaires ») : la graine tombe au sol aux pieds du joueur. Aucune autre règle de la section 1 n'est connue pour être affectée par la limite ; à revérifier au playtest.
 
 ### Vue de gestion top-down et construction de base
 

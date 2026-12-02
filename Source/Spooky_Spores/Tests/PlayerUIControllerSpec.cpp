@@ -22,6 +22,8 @@
 #include "Core/Controller/Spooky_SporesPlayerController.h"
 #include "UI/PlayerUIWidget.h"
 #include "UI/UIWidgetEntry.h"
+#include "Inventory/BaseInventorySubsystem.h"
+#include "Resources/ResourceTypes.h"
 #include "Servants/ServantSubsystem.h"
 #include "Servants/ServantTaskMenuWidget.h"
 #include "Blueprint/UserWidget.h"
@@ -588,6 +590,36 @@ void FPlayerUIControllerSpec::Define()
 			Bindings += (Bound == Menu.Get()) ? 1 : 0;
 		}
 		TestEqual(TEXT("after three InitializeForPlayer calls the menu listens to OnAssignmentsChanged exactly once"), Bindings, 1);
+	});
+
+	// Contract (inventory spec): the HUD receives the shared inventory through the PlayerController.
+	// Mutation: the getter returns a new object (NewObject) or a cached/other instance -> the pointer comparison and the shared-write line red;
+	//           it returns nullptr -> the NotNull line red; it returns the subsystem of another world (GetWorlds()[0], a static) -> the
+	//           pointer comparison is red as soon as that world is not the controller's (the test world is not the first engine world).
+	It("GetBaseInventory returns the shared inventory subsystem of the controller world", [this]()
+	{
+		if (!RequireWorld()) { return; }
+		if (!TestNotNull(TEXT("controller spawned"), SpawnController({}))) { return; }
+		UBaseInventorySubsystem* Expected = World->GetSubsystem<UBaseInventorySubsystem>();
+		if (!TestNotNull(TEXT("harness: the world has an inventory subsystem"), Expected)) { return; }
+
+		UBaseInventorySubsystem* FromController = Controller->GetBaseInventory();
+		if (!TestNotNull(TEXT("the getter returns an inventory"), FromController)) { return; }
+		TestTrue(TEXT("it is exactly the world's subsystem instance"), FromController == Expected);
+
+		// Write through the getter, read through the world's subsystem: proves it is the shared stock and not a copy.
+		Expected->Configure(2, 10, TMap<EResourceType, int32>());
+		TestTrue(TEXT("add through the getter"), FromController->TryAddResource(EResourceType::Wheat, 4));
+		TestEqual(TEXT("visible through the world's subsystem"), Expected->GetResourceCount(EResourceType::Wheat), 4);
+		TestEqual(TEXT("and through a second call of the getter"), Controller->GetBaseInventory()->GetResourceCount(EResourceType::Wheat), 4);
+	});
+
+	// Mutation: the getter dereferences GetWorld() without a check (crash) or creates an inventory outside a world -> the null line red.
+	It("GetBaseInventory returns nullptr outside a world", [this]()
+	{
+		const ATestUIPlayerController* Cdo = GetDefault<ATestUIPlayerController>();
+		if (!TestNotNull(TEXT("harness: CDO available"), Cdo)) { return; }
+		TestNull(TEXT("the CDO has no world: no inventory"), Cdo->GetBaseInventory());
 	});
 }
 

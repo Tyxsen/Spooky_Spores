@@ -31,7 +31,7 @@
 #include "Servants/ServantTask.h"
 #include "Resources/FieldPlot.h"
 #include "Resources/FieldPlotSubsystem.h"
-#include "Resources/ResourceCounterComponent.h"
+#include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/ResourceTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -85,7 +85,7 @@ BEGIN_DEFINE_SPEC(FServantReplantWorldSpec, "SpookySpores.Servants.Replant.World
 	void TickWatching(double Seconds, TFunctionRef<void()> Observer);
 	bool IsReservedNow(const AFieldPlot* Field) const;
 	bool IsInState(const AFieldPlot* Field, EFieldState State) const;
-	void ExpectCounters(const FString& What, const UResourceCounterComponent* Counter, int32 Wheat, int32 Seed);
+	void ExpectCounters(const FString& What, const UBaseInventorySubsystem* Counter, int32 Wheat, int32 Seed);
 
 	// Boundary of the replant after a harvest (SeedCost 3, yield Seed 2).
 	struct FBoundaryCase
@@ -104,8 +104,6 @@ BEGIN_DEFINE_SPEC(FServantReplantWorldSpec, "SpookySpores.Servants.Replant.World
 		EServantTask Task = EServantTask::FieldHarvest;
 		EFieldState FieldState = EFieldState::Empty;
 		FVector FieldLocation = FVector(60.0, 0.0, 0.0);
-		bool bPlayer = true;
-		bool bCounter = true;
 		int32 Seed = BaseSeed;
 		bool bReservedByOther = false;
 	};
@@ -219,7 +217,7 @@ bool FServantReplantWorldSpec::IsInState(const AFieldPlot* Field, EFieldState St
 	return FieldPlotTest::GetState(Field, Actual) && Actual == State;
 }
 
-void FServantReplantWorldSpec::ExpectCounters(const FString& What, const UResourceCounterComponent* Counter, int32 Wheat, int32 Seed)
+void FServantReplantWorldSpec::ExpectCounters(const FString& What, const UBaseInventorySubsystem* Counter, int32 Wheat, int32 Seed)
 {
 	// Wood, Stone and Bone must never move (checked by the shared helper).
 	SFT::ExpectCounters(*this, What, Counter, Wheat, Seed);
@@ -229,7 +227,7 @@ void FServantReplantWorldSpec::RunBoundaryCase(const FBoundaryCase& Case)
 {
 	if (!RequireWorld()) { return; }
 	SFT::SpawnZone(World, TEXT("ZoneBoundary"));
-	UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, Case.Stock);
+	UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, Case.Stock);
 	AFieldPlot* Field = SpawnField(TEXT("FieldBoundary"), NearField, EFieldState::Grown);
 	AServant* Servant = nullptr;
 	AServantAIController* Controller = SetupServant(TEXT("ServantBoundary"), ServantLocation, Servant);
@@ -258,7 +256,7 @@ void FServantReplantWorldSpec::RunPlantIdleCase(const FPlantIdleCase& Case)
 {
 	if (!RequireWorld()) { return; }
 	if (Case.bZone) { SFT::SpawnZone(World, TEXT("IdleZone")); }
-	UResourceCounterComponent* Counter = Case.bPlayer ? SFT::SpawnPlayer(World, Case.bCounter, BaseWheat, Case.Seed) : nullptr;
+	UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, Case.Seed);
 	AFieldPlot* Field = SpawnField(TEXT("IdleField"), Case.FieldLocation, Case.FieldState);
 	AActor* Holder = FieldPlotTest::SpawnPlainActor(World, TEXT("IdleHolder"));
 	AActor* Other = FieldPlotTest::SpawnPlainActor(World, TEXT("IdleOther"));
@@ -268,8 +266,7 @@ void FServantReplantWorldSpec::RunPlantIdleCase(const FPlantIdleCase& Case)
 	AServant* Servant = nullptr;
 	AServantAIController* Controller = SetupServant(TEXT("IdleServant"), ServantLocation, Servant, Case.Task);
 	if (Controller == nullptr) { return; }
-	if (Case.bPlayer && !TestNotNull(TEXT("harness: GetPlayerPawn(0) resolves"), UGameplayStatics::GetPlayerPawn(World, 0))) { return; }
-	if (Case.bPlayer && Case.bCounter && !TestNotNull(TEXT("harness: player counter"), Counter)) { return; }
+	if (!TestNotNull(TEXT("harness: shared inventory"), Counter)) { return; }
 
 	bool bEverReserved = false;
 	bool bEverActive = false;
@@ -288,10 +285,7 @@ void FServantReplantWorldSpec::RunPlantIdleCase(const FPlantIdleCase& Case)
 	TestNull(TEXT("GetPlantTarget() is null"), Controller->GetPlantTarget());
 	TestEqual(TEXT("no AResourceDrop spawned"), FieldPlotTest::CountDrops(World), 0);
 	FieldPlotTest::ExpectState(*this, TEXT("the field is untouched"), Field, Case.FieldState);
-	if (Counter != nullptr)
-	{
-		ExpectCounters(TEXT("counter unchanged"), Counter, BaseWheat, Case.Seed);
-	}
+	ExpectCounters(TEXT("counter unchanged"), Counter, BaseWheat, Case.Seed);
 	if (Case.bReservedByOther)
 	{
 		TestTrue(TEXT("the foreign reservation is still held by its owner"), Fields->TryReserve(Field, Holder));
@@ -303,7 +297,7 @@ void FServantReplantWorldSpec::RunPromiseCase(const FPromiseCase& Case)
 {
 	if (!RequireWorld()) { return; }
 	SFT::SpawnZone(World, TEXT("ZonePromise"));
-	UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, Case.Stock);
+	UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, Case.Stock);
 	// Two Empty fields at the same distance from the servant: the "promised" one is held by a plain actor (stand-in for a servant on its way).
 	AFieldPlot* Promised = SpawnField(TEXT("FieldPromised"), FVector(-50.0, 0.0, 0.0), EFieldState::Empty);
 	AFieldPlot* Free = SpawnField(TEXT("FieldFree"), FVector(50.0, 0.0, 0.0), EFieldState::Empty);
@@ -389,7 +383,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneReplant"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, BaseSeed);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, BaseSeed);
 			AFieldPlot* Field = SpawnField(TEXT("FieldReplant"), NearField, EFieldState::Grown);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantReplant"), ServantLocation, Servant);
@@ -424,7 +418,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneSeedFromYield"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 			AFieldPlot* Field = SpawnField(TEXT("FieldSeedFromYield"), NearField, EFieldState::Grown);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantSeedFromYield"), ServantLocation, Servant);
@@ -446,7 +440,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneNoSeed"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 			AFieldPlot* Field = SpawnField(TEXT("FieldNoSeed"), NearField, EFieldState::Grown);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantNoSeed"), ServantLocation, Servant);
@@ -511,7 +505,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZonePlant"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, BaseSeed);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, BaseSeed);
 			AFieldPlot* Field = SpawnField(TEXT("FieldPlant"), NearField, EFieldState::Empty);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantPlant"), ServantLocation, Servant);
@@ -545,7 +539,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZonePriority"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, BaseSeed);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, BaseSeed);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantPriority"), ServantLocation, Servant);
 			if (Controller == nullptr || !TestNotNull(TEXT("harness: counter"), Counter) || !TestNotNull(TEXT("harness: capsule"), Servant->GetCapsuleComponent())) { return; }
@@ -579,7 +573,7 @@ void FServantReplantWorldSpec::Define()
 		// Mutation (one per row, all of the form "the controller reserves / plants although the rule says not to"):
 		//   Unassigned / AttackDefense -> the task is ignored for planting (or the reservation is taken before the task check);
 		//   stock 0 -> the stock is not checked before the reservation (a transient reservation or a Plant decision is seen);
-		//   no player / no counter -> the storage is not checked (crash, or a Plant decision with no seeds);
+		//   (item 7a: the "no player / no counter" rows are gone, see below);
 		//   field outside the zone -> IsPointInZone(field) is not checked for Empty fields;
 		//   Growing field -> the eligibility test ignores the state; reserved by another -> the reservation of others is ignored.
 		// Positive control: the same setup with FieldHarvest, stock 5 and a free Empty field in reach is the "plants an Empty field" test
@@ -603,18 +597,8 @@ void FServantReplantWorldSpec::Define()
 			Row.Seed = 0;
 			Cases.Add(Row);
 		}
-		{
-			FPlantIdleCase Row;
-			Row.Name = TEXT("no player at all");
-			Row.bPlayer = false;
-			Cases.Add(Row);
-		}
-		{
-			FPlantIdleCase Row;
-			Row.Name = TEXT("a player pawn without a resource counter");
-			Row.bCounter = false;
-			Cases.Add(Row);
-		}
+		// Item 7a: the rows "no player at all" and "a player pawn without a resource counter" are gone. The storage is the shared
+		// inventory, which always exists: a servant plants with or without a player, so those rows have no meaning any more.
 		{
 			FPlantIdleCase Row;
 			Row.Name = TEXT("an Empty field outside the zone");
@@ -653,7 +637,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneBudget"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, PlantCost);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, PlantCost);
 			AFieldPlot* FieldA = SpawnField(TEXT("BudgetFieldA"), FVector(50.0, 0.0, 0.0), EFieldState::Empty);
 			AFieldPlot* FieldB = SpawnField(TEXT("BudgetFieldB"), FVector(-70.0, 0.0, 0.0), EFieldState::Empty);
 			AServant* ServantA = nullptr;
@@ -727,7 +711,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneWakeGrown"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 			AFieldPlot* Field = SpawnField(TEXT("FieldWakeGrown"), NearField, EFieldState::Empty);
 			AActor* Planter = FieldPlotTest::SpawnPlainActor(World, TEXT("WakeGrownPlanter"));
 			AServant* Servant = nullptr;
@@ -735,13 +719,13 @@ void FServantReplantWorldSpec::Define()
 			if (Controller == nullptr || !Field || !Planter || !TestNotNull(TEXT("harness: counter"), Counter)) { return; }
 			if (!CheckWakeWindow(WakeGrowth)) { return; }
 			if (!TestTrue(TEXT("harness: GrowthDuration written"), FieldPlotTest::SetGrowthDuration(Field, WakeGrowth))) { return; }
-			// The test plants with its own seed so that the player's stock stays 0 (the Empty field is NOT plantable by the servant).
-			UResourceCounterComponent* PlanterStock = FieldPlotTest::MakeCounter(Planter, 0, PlantCost);
+			// The test plants with seeds that are added and spent silently, so that the shared stock stays 0 and no seed signal reaches
+			// the servant (the Empty field is NOT plantable by the servant).
 
 			if (!StartResting(Controller)) { return; }
 			ExpectCounters(TEXT("nothing happened during the first decision"), Counter, BaseWheat, 0);
 
-			TestTrue(TEXT("harness: the test plants the field"), Field->TryPlant(PlanterStock));
+			TestTrue(TEXT("harness: the test plants the field"), FieldPlotTest::PlantWithSilentSeeds(Field, Counter));
 			const bool bHarvested = TickUntil([Counter]() { return Counter->GetResourceCount(EResourceType::Wheat) > BaseWheat; },
 			                                  WakeGrowth + MaxWakeDelay + TimerSlack);
 			TestTrue(TEXT("harvested within growth + MaxWakeDelay + slack (the normal timer would need about RetryDelay)"), bHarvested);
@@ -756,7 +740,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneWakeEmpty"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 3);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 3);
 			AFieldPlot* Field = SpawnField(TEXT("FieldWakeEmpty"), NearField, EFieldState::Grown);
 			AActor* Holder = FieldPlotTest::SpawnPlainActor(World, TEXT("WakeEmptyHolder"));
 			UFieldPlotSubsystem* Fields = World->GetSubsystem<UFieldPlotSubsystem>();
@@ -788,7 +772,7 @@ void FServantReplantWorldSpec::Define()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneWakeSeed"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 0);
 			AFieldPlot* Field = SpawnField(TEXT("FieldWakeSeed"), NearField, EFieldState::Empty);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantWakeSeed"), ServantLocation, Servant);
@@ -798,23 +782,47 @@ void FServantReplantWorldSpec::Define()
 			if (!StartResting(Controller)) { return; }
 			FieldPlotTest::ExpectState(*this, TEXT("no seed: the Empty field was left alone"), Field, EFieldState::Empty);
 
-			Counter->AddResource(EResourceType::Seed, 1);
+			Counter->TryAddResource(EResourceType::Seed, 1);
 			const bool bPlanted = TickUntil([this, Field]() { return IsInState(Field, EFieldState::Growing); }, MaxWakeDelay + TimerSlack);
 			TestTrue(TEXT("planted within MaxWakeDelay + slack"), bPlanted);
 			ExpectCounters(TEXT("the arrived seed was spent"), Counter, BaseWheat, 1 - PlantCost);
 		});
 
-		// The state of the field is changed by reflection (SILENT: no notification) and a Wood arrives (NOT a seed): nothing must wake the
-		// servant. Then the polling safety net is checked: the normal timer does see the change at the next decision.
-		// Mutation: the controller wakes on any resource type -> the field is planted within the window: red;
+		// Item 7a CHANGED RULE (spec: "reveille sur tout changement"): the former test "a resource other than Seed does not wake the servant"
+		// is split in two. The state of the field is changed by reflection (SILENT: no notification) and a Wood arrives.
+		// Mutation: the handler filters on Seed again -> the field is not planted within the window: red.
+		It("any inventory change wakes the servant: a Wood arrival makes it plant the silently Empty field within MaxWakeDelay", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			SFT::SpawnZone(World, TEXT("ZoneWakeWood"));
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 1);
+			AFieldPlot* Field = SpawnField(TEXT("FieldWakeWood"), NearField, EFieldState::Growing);
+			AServant* Servant = nullptr;
+			AServantAIController* Controller = SetupServant(TEXT("ServantWakeWood"), ServantLocation, Servant);
+			if (Controller == nullptr || !Field || !TestNotNull(TEXT("harness: counter"), Counter)) { return; }
+			if (!CheckWakeWindow(0.0)) { return; }
+
+			if (!StartResting(Controller)) { return; }
+			TestTrue(TEXT("harness: silent state change to Empty"), FieldPlotTest::SetState(Field, EFieldState::Empty));
+			Counter->TryAddResource(EResourceType::Wood, 1);
+
+			const bool bPlanted = TickUntil([this, Field]() { return IsInState(Field, EFieldState::Growing); }, MaxWakeDelay + TimerSlack);
+			TestTrue(TEXT("a Wood arrival woke the servant: the Empty field is planted within MaxWakeDelay + slack"), bPlanted);
+			TestEqual(TEXT("the seed was spent"), Counter->GetResourceCount(EResourceType::Seed), 1 - PlantCost);
+			TestEqual(TEXT("Wood untouched"), Counter->GetResourceCount(EResourceType::Wood), 1);
+		});
+
+		// The polling safety net (the former second half of the test above), without any signal: the state of the field is changed by
+		// reflection (SILENT) and nothing is added: the servant is not woken, the normal timer sees the change at the next decision.
+		// Mutation: a wake-up on no signal at all -> the field is planted within the window: red;
 		//           the decision timer is removed / replaced by the wake-ups (no polling) -> the final TickUntil never sees the plant: red;
 		//           this test also proves that the windows of the other wake-up tests are shorter than the normal cycle (the same silent
 		//           change is NOT seen inside the window).
-		It("a resource other than Seed does not wake the servant; the normal timer still picks the change up later", [this]()
+		It("without any signal the servant is not woken; the normal timer still picks the change up later", [this]()
 		{
 			if (!RequireWorld()) { return; }
 			SFT::SpawnZone(World, TEXT("ZoneNoWake"));
-			UResourceCounterComponent* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 1);
+			UBaseInventorySubsystem* Counter = SFT::SpawnPlayer(World, true, BaseWheat, 1);
 			AFieldPlot* Field = SpawnField(TEXT("FieldNoWake"), NearField, EFieldState::Growing);
 			AServant* Servant = nullptr;
 			AServantAIController* Controller = SetupServant(TEXT("ServantNoWake"), ServantLocation, Servant);
@@ -823,17 +831,15 @@ void FServantReplantWorldSpec::Define()
 
 			if (!StartResting(Controller)) { return; }
 			TestTrue(TEXT("harness: silent state change to Empty"), FieldPlotTest::SetState(Field, EFieldState::Empty));
-			Counter->AddResource(EResourceType::Wood, 1);
 
 			TickFor(MaxWakeDelay + TimerSlack);
-			FieldPlotTest::ExpectState(*this, TEXT("a Wood arrival did not wake the servant: the Empty field is still not planted"), Field, EFieldState::Empty);
+			FieldPlotTest::ExpectState(*this, TEXT("no signal: the Empty field is still not planted"), Field, EFieldState::Empty);
 			TestEqual(TEXT("Seed untouched"), Counter->GetResourceCount(EResourceType::Seed), 1);
 			ServantFieldTest::ExpectAction(*this, TEXT("still resting"), Controller->GetLastAction(), EServantWanderAction::Wander);
 
 			const bool bPlanted = TickUntil([this, Field]() { return IsInState(Field, EFieldState::Growing); }, 2.0 * RetryDelay + MaxWanderPause + TimerSlack);
 			TestTrue(TEXT("control: the normal decision timer plants the field later (the polling remains a safety net)"), bPlanted);
 			TestEqual(TEXT("control: the seed was spent"), Counter->GetResourceCount(EResourceType::Seed), 1 - PlantCost);
-			TestEqual(TEXT("Wood untouched"), Counter->GetResourceCount(EResourceType::Wood), 1);
 		});
 	});
 }

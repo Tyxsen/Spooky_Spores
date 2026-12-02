@@ -7,6 +7,8 @@
 #include "Resources/ResourceTypes.h"
 #include "ResourceDrop.generated.h"
 
+class APawn;
+
 UCLASS()
 class SPOOKY_SPORES_API AResourceDrop : public AActor
 {
@@ -26,6 +28,7 @@ public:
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	UFUNCTION()
@@ -34,8 +37,22 @@ private:
 	UFUNCTION()
 	void OnMeshHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 	
+	// The waiting player left the drop: no more retry.
+	UFUNCTION()
+	void OnMeshEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex);
+
+	// The inventory changed while a player is waiting on this drop: tries again if he still overlaps it.
+	UFUNCTION()
+	void OnInventoryChanged(EResourceType Type, int32 NewCount);
+
 	void EnablePickup();
+
+	// Credits the whole drop to the inventory and destroys it, if Actor is a player pawn and everything fits.
+	// Otherwise the drop stays, and a player pawn is remembered to be retried when the inventory changes.
 	bool TryCollect(AActor* Actor);
+
+	// Forgets the waiting pawn and unsubscribes from the inventory (no effect if not waiting).
+	void StopWaitingForRoom();
 
 // -----------PROPERTIES-----------
 protected:
@@ -64,6 +81,12 @@ private:
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Resources", meta = (AllowPrivateAccess = "true"))
 	int32 Amount = 1;
+
+	// Player pawn whose pickup was refused for lack of room: retried on every inventory change while it overlaps the drop.
+	TWeakObjectPtr<APawn> WaitingPawn;
+
+	// True while TryCollect runs: the inventory broadcast of our own credit must not re-enter it.
+	bool bIsCollecting = false;
 
 	bool bCanBePickedUp = false;
 	bool bHasLanded = false;

@@ -8,7 +8,7 @@
 #include "Interaction/Interactable.h"
 #include "FieldPlot.generated.h"
 
-class UResourceCounterComponent;
+class UBaseInventorySubsystem;
 
 UENUM()
 enum class EFieldState : uint8
@@ -44,10 +44,14 @@ public:
 	int32 GetSeedCost() const;
 
 	// Plants on an Empty field: spends SeedCost seeds from SeedSource and starts the growth.
-	// Returns false (field and counter untouched) if the field is not Empty, SeedSource is null or holds too few seeds.
+	// Returns false (field and inventory untouched) if the field is not Empty, SeedSource is null or holds too few seeds.
 	// Shared by the player (OnInteract) and the servants.
 	UFUNCTION(BlueprintCallable, Category = "Farming")
-	bool TryPlant(UResourceCounterComponent* SeedSource);
+	bool TryPlant(UBaseInventorySubsystem* SeedSource);
+
+	// What a harvest yields, from HarvestDrops: Amount * SpawnCount per type, whether or not the entry has a DropClass.
+	// Lets a caller check that it fits somewhere before calling TryHarvestYield.
+	TMap<EResourceType, int32> GetHarvestYield() const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -60,9 +64,6 @@ private:
 
 	// Only place that changes CurrentState: tells the field subsystem so that servants react without polling.
 	void SetState(EFieldState NewState);
-
-	// Single computation of what a harvest yields, from HarvestDrops: Amount * SpawnCount per type.
-	TMap<EResourceType, int32> ComputeHarvestYield() const;
 
 // -----------PROPERTIES-----------
 protected:
