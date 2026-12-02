@@ -47,7 +47,7 @@ La toute première vague attend que le joueur ait terminé le tutoriel. Ensuite,
 Le joueur est **invincible** : les ennemis n'attaquent jamais le joueur lui-même, seulement les serviteurs et les bâtiments de sa base. Pendant une vague, le joueur agit uniquement via ses sorts, pour protéger ce qui peut être détruit.
 
 - **Serviteurs** : peuvent être tués pendant une vague. Un serviteur tué disparaît définitivement — pas de restitution d'os à sa mort, pour éviter qu'un joueur puisse sacrifier des serviteurs à volonté afin d'en fabriquer d'autres sans coût réel.
-- **Bâtiments secondaires** (champs, clôtures...) : leur destruction n'est qu'une perte temporaire, il faut les reconstruire. Un champ détruit redonne une graine au joueur, pour qu'il ne perde jamais définitivement l'accès à une ressource.
+- **Bâtiments secondaires** (champs, clôtures...) : leur destruction n'est qu'une perte temporaire, il faut les reconstruire. Un champ détruit redonne une graine au joueur, pour qu'il ne perde jamais définitivement l'accès à une ressource. Si l'inventaire est plein, la graine apparaît au sol aux pieds du joueur, comme le drop d'un objet détruit (Timéo, 2026-12-02 : « Je voudrais que la graine spawne aux pieds du joueur comme si elle avait drop d'un objet détruit, comme l'inventaire est plein »).
 - **Le noyau** : objet unique du monde, lié à l'origine du joueur en tant que nécromancien (détail narratif : section 2). Sa destruction est la seule condition de défaite : la run s'arrête, le joueur recommence une nouvelle run depuis le début.
 
 ### Le recyclage des ressources (éviter les impasses)
@@ -154,7 +154,7 @@ L'inventaire est un **inventaire partagé en remote**, à distance : celui du jo
 - **L'objet « télécommande »** : l'accès à l'inventaire est un objet spécifique, présent dans la barre de raccourcis (au slot 9 par défaut, déplaçable dans la barre, jamais jetable ni rangeable dans l'inventaire) pour y accéder à distance, et qui existe aussi posé dans la base, avec lequel on peut interagir. Il ne peut **jamais être détruit par les ennemis**, contrairement au noyau du joueur dont la destruction fait perdre la partie.
 - **Récolte** : quand c'est un serviteur qui récolte, rien n'apparaît au sol : le rendement s'ajoute directement à l'inventaire, et il ne récolte que si tout le rendement y rentre. Quand c'est le joueur, les drops tombent au sol comme avant ; s'il n'a pas la place, ils restent sous ses pieds, sans être récoltés, tant qu'il ne fait pas de la place. Le joueur peut encore planter avec les graines de sa barre de raccourcis ; ça ne change que pour le serviteur.
 - **Sortie du chaudron** : si elle ne rentre pas dans l'inventaire, le chaudron reste prêt (`Ready`) jusqu'à ce qu'il y ait de la place.
-- **Reste à trancher** : l'effet de la limite sur les autres règles de la section 1 (ex. « un champ détruit redonne une graine au joueur » quand l'inventaire est plein) n'est pas décidé.
+- **Champ détruit, inventaire plein** : tranché (section 1, « Bâtiments secondaires ») : la graine tombe au sol aux pieds du joueur. Aucune autre règle de la section 1 n'est connue pour être affectée par la limite ; à revérifier au playtest.
 
 ### Vue de gestion top-down et construction de base
 
