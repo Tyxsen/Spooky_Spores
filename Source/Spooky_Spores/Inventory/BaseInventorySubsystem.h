@@ -29,7 +29,7 @@ struct FInventorySlot
  * Every addition is atomic: if the whole quantity does not fit, nothing is added and nothing is broadcast.
  * The hotbar (4th bar) is a separate container and is not part of this class.
  */
-UCLASS(Config = Game)
+UCLASS(Config = Game, BlueprintType)
 class SPOOKY_SPORES_API UBaseInventorySubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
