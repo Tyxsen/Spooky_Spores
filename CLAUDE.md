@@ -65,12 +65,12 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 
 - Canaux custom : `Interactable` (Object Channel, Block par défaut), `ResourceDrop` (Object Channel, Block par défaut, pour que les drops s'ignorent entre eux), `Projectile` (template). `Interactable` est un **Object Channel** : trace via `LineTraceSingleByObjectType` + `FCollisionObjectQueryParams`. Un canal custom occupe un slot `ECC_GameTraceChannelN` (`Config/DefaultEngine.ini`) ; alias dans `CollisionChannels.h` seulement pour un canal utilisé en code.
 - La **réponse par défaut** d'un canal décrit comment **les autres presets** réagissent à lui (mettre `Ignore` sur `ResourceDrop` ferait tomber les drops à travers le sol).
-- Presets : `PhysicsInteractable` (Query and Physics, Object Type Interactable, Block partout ; **requis pour qu'un acteur soit vu par le trace**), `ResourceDrop`, `Trigger` (intégré, `AStoryTrigger`).
+- Presets : `PhysicsGrabbable` (Query and Physics, Object Type Interactable, Block partout ; **requis pour qu'un acteur soit vu par le trace**), `ResourceDrop`, `Trigger` (intégré, `AStoryTrigger`). `PhysicsInteractable` n'est qu'une redirection de `DefaultEngine.ini` vers `PhysicsGrabbable` (le code l'emploie encore) : `GetCollisionProfileName()` renvoie le nom redirigé, donc un test vérifie le type d'objet (`COLLISION_INTERACTABLE`) et non le nom du profil.
 - `Query` = traces et overlaps, `Physics` = simulation. Entre deux objets, la réponse la plus faible l'emporte. Overlap et hit exigent aussi `SetGenerateOverlapEvents(true)` / `SetNotifyRigidBodyCollision(true)`.
 
 ## 6. Contrôles
 
-ZQSD / souris / Espace : déplacement, regard, saut. **E** : saisir / relâcher / interagir (contextuel). **Clic droit** : lancer. **Clic gauche** : sort. **Maj gauche** : sprint. **L** : poser une Necrospore. **Entrée** : panneau de contrôles. **Tab** : menu d'assignation des serviteurs (met le jeu en pause ; provisoire, refonte des touches prévue). **O** : menu des paramètres (FOV aujourd'hui ; met le jeu en pause ; provisoire, refonte des touches prévue).
+ZQSD / souris / Espace : déplacement, regard, saut. **E** : saisir / relâcher / interagir (contextuel). **Clic droit** : lancer. **Clic gauche** : sort. **Maj gauche** : sprint. **L** : poser une Necrospore. **Entrée** : panneau de contrôles. **Tab** : écran inventaire / gestion des serviteurs, deux onglets changés à la souris (met le jeu en pause ; provisoire, refonte des touches prévue). **O** : menu des paramètres (FOV aujourd'hui ; met le jeu en pause ; provisoire, refonte des touches prévue).
 - Le clic droit est réservé à la roue des sorts par le 3C : n'ajoute pas de rôle sans en discuter.
 - **`²` (AZERTY) = console Unreal : ne jamais l'assigner.** Échap ferme le viewport en PIE : à éviter.
 - Refonte prévue avec les objets équipables (Input Mapping Contexts d'Enhanced Input).
@@ -122,6 +122,7 @@ Question systématique : **à quel moment cette ligne s'exécute-t-elle ?**
 - L'outil d'écriture de fichiers transforme parfois l'échappement de saut de ligne d'un littéral C++ en vrai saut de ligne (ligne cassée, ou réglages écrits sur une seule ligne) : utiliser `LINE_TERMINATOR` et relire les octets du fichier produit.
 - Un ajout multi-types sur un inventaire à slots doit être **atomique sur l'ensemble des entrées** : deux types peuvent se disputer le dernier slot vide, donc `TryAddResource` en boucle laisse un état partiel. Utiliser `TryAddResources` (calcul sur une copie des slots), et `CanFit` avant un effet de bord (drop, changement d'état).
 - Une classe de sous-système (`UWorldSubsystem`...) n'apparaît pas comme type de variable Blueprint sans `BlueprintType` : `USubsystem` et `UWorldSubsystem` sont `Abstract` sans ce spécificateur, et le sélecteur remonte la hiérarchie (`IsAllowableBlueprintVariableType`, `EdGraphSchema_K2.cpp`). Écrire `UCLASS(..., BlueprintType)` dès la création si un Blueprint doit en tenir une référence ; ce changement de spécificateur demande un Rebuild complet (éditeur fermé).
+- Un `Button` UMG focusable prend le focus clavier au clic et consomme la touche de fermeture de l'écran (Tab) : l'Input Action ne se déclenche plus et l'écran ne se referme pas. Décocher *Is Focusable* sur les boutons d'un écran qui se ferme par une touche (constaté sur les boutons d'onglet de `WBP_InventoryScreen`).
 
 ---
 
