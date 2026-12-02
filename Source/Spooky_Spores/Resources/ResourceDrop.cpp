@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Templates/UnrealTemplate.h"
 
 // Sets default values
 AResourceDrop::AResourceDrop()
@@ -28,6 +29,7 @@ void AResourceDrop::BeginPlay()
 	Super::BeginPlay();
 	
 	MeshComponent->OnComponentBeginOverlap.AddDynamic(this, &AResourceDrop::OnMeshOverlap);
+	MeshComponent->OnComponentEndOverlap.AddDynamic(this, &AResourceDrop::OnMeshEndOverlap);
 	MeshComponent->OnComponentHit.AddDynamic(this, &AResourceDrop::OnMeshHit);
 
 	FVector DropVector = FMath::VRandCone(FVector::UpVector, FMath::DegreesToRadians(PopConeHalfAngle));
@@ -49,6 +51,41 @@ void AResourceDrop::BeginPlay()
 	{
 		SetLifeSpan(DropLifetime);
 	}
+}
+
+void AResourceDrop::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Expiry, collection or world teardown: never stay subscribed to the inventory
+	StopWaitingForRoom();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AResourceDrop::OnMeshEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
+{
+	if (OtherActor && OtherActor == WaitingPawn.Get())
+	{
+		StopWaitingForRoom();
+	}
+}
+
+void AResourceDrop::OnInventoryChanged(EResourceType Type, int32 NewCount)
+{
+	// Our own credit broadcasts too (bIsCollecting); a drop being destroyed must not collect again
+	if (bIsCollecting || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	APawn* Pawn = WaitingPawn.Get();
+	if (!Pawn || !MeshComponent->IsOverlappingActor(Pawn))
+	{
+		StopWaitingForRoom();
+		return;
+	}
+
+	TryCollect(Pawn);
 }
 
 void AResourceDrop::OnMeshOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
@@ -122,14 +159,41 @@ void AResourceDrop::EnablePickup()
 bool AResourceDrop::TryCollect(AActor* Actor)
 {
 	// Only the player picks drops up (enemies and servants have no player state)
-	const APawn* PlayerPawn = Cast<APawn>(Actor);
+	APawn* PlayerPawn = Cast<APawn>(Actor);
 	if (!PlayerPawn || !PlayerPawn->IsPlayerControlled()) return false;
 
 	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
-	// Atomic: if the whole drop does not fit, it stays on the ground (until it expires), nothing is credited
-	if (!Inventory || !Inventory->TryAddResource(DropType, Amount)) return false;
+	if (!Inventory) return false;
 
+	// Collected at most once: the broadcast of our own credit below must not come back here
+	if (bIsCollecting) return false;
+	TGuardValue<bool> CollectingGuard(bIsCollecting, true);
+
+	// Atomic: if the whole drop does not fit, it stays on the ground (until it expires), nothing is credited.
+	// The player is remembered: the next inventory change retries while he still overlaps the drop (no polling).
+	if (!Inventory->TryAddResource(DropType, Amount))
+	{
+		WaitingPawn = PlayerPawn;
+		Inventory->OnResourceChanged.AddUniqueDynamic(this, &AResourceDrop::OnInventoryChanged);
+		return false;
+	}
+
+	StopWaitingForRoom();
 	Destroy();
 	return true;
+}
+
+void AResourceDrop::StopWaitingForRoom()
+{
+	WaitingPawn.Reset();
+
+	// The world can already be gone when the drop ends play with the world
+	if (const UWorld* World = GetWorld())
+	{
+		if (UBaseInventorySubsystem* Inventory = World->GetSubsystem<UBaseInventorySubsystem>())
+		{
+			Inventory->OnResourceChanged.RemoveDynamic(this, &AResourceDrop::OnInventoryChanged);
+		}
+	}
 }
 

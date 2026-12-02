@@ -8,7 +8,6 @@
 #include "Resources/ResourceDrop.h"
 #include "TimerManager.h"
 #include "DrawDebugHelpers.h"
-#include "Spooky_Spores.h"
 
 // Sets default values
 AFieldPlot::AFieldPlot()
@@ -146,16 +145,21 @@ void AFieldPlot::Harvest(AActor* HarvestingActor)
 		}
 	}
 
-	if (DirectCredit.Num() > 0)
+	// Atomic: checked before any drop or state change. If the entries without a DropClass do not fit, the harvest is refused
+	// (the field stays Grown, nothing is lost).
+	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
+	if (DirectCredit.Num() > 0 && (!Inventory || !Inventory->CanFit(DirectCredit)))
 	{
-		UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
-		if (!Inventory || !Inventory->TryAddResources(DirectCredit))
-		{
-			UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s': the harvest entries without a DropClass do not fit in the inventory and are lost"), *GetNameSafe(this));
-		}
+		return;
 	}
 
 	AResourceDrop::SpawnDrops(GetWorld(), HarvestDrops, GetActorLocation(), DropSpawnRadius);
+
+	if (DirectCredit.Num() > 0)
+	{
+		// Cannot fail: CanFit just passed and spawning drops credits nothing
+		Inventory->TryAddResources(DirectCredit);
+	}
 
 	SetState(EFieldState::Empty);
 }
