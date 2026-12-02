@@ -59,7 +59,7 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 - Tous les traces s'appuient sur l'override de `GetActorEyesViewPoint()` du Character (la caméra réelle, pas le défaut du moteur).
 - Les widgets **reçoivent** leurs dépendances, ils ne les cherchent pas.
 - **Le PlayerController possède l'UI** (`UIEntries` / `FUIWidgetEntry`) : ajouter une UI = ajouter une entrée dans le BP du contrôleur, sans C++ dans le Character. Un widget qui a besoin du pawn implémente `IPlayerUIWidget`, de façon idempotente (rappelé à chaque `OnPossess` / `OnUnPossess`).
-- Types de ressources : `EResourceType` (`Resources/ResourceTypes.h`). Ajouter un type = une valeur + une entrée dans `WBP_ResourceCounter`.
+- Types de ressources : `EResourceType` (`Resources/ResourceTypes.h`). Ajouter un type = une valeur + une entrée dans `WBP_ResourceCounter` ; si son stack max n'est pas 64, une entrée dans `StackMaxOverrides` de `UBaseInventorySubsystem` (sinon il prend 64, sans erreur).
 
 ## 5. Collisions
 
@@ -120,6 +120,8 @@ Question systématique : **à quel moment cette ligne s'exécute-t-elle ?**
 - Un nom d'Automation test contenant une virgule, une apostrophe, un `+` ou un point-virgule casse les relances par nom depuis Rider (`-ExecCmds` coupe sur la virgule).
 - `UGameplayStatics::LoadGameFromSlot` sur un `USaveGame` corrompu fait asserter le moteur (`LoadGameFromMemory`) : pour une donnée modifiable à la main, écrire un fichier texte (`Id=Valeur`) et traiter le chargement comme une frontière de confiance.
 - L'outil d'écriture de fichiers transforme parfois l'échappement de saut de ligne d'un littéral C++ en vrai saut de ligne (ligne cassée, ou réglages écrits sur une seule ligne) : utiliser `LINE_TERMINATOR` et relire les octets du fichier produit.
+- Un ajout multi-types sur un inventaire à slots doit être **atomique sur l'ensemble des entrées** : deux types peuvent se disputer le dernier slot vide, donc `TryAddResource` en boucle laisse un état partiel. Utiliser `TryAddResources` (calcul sur une copie des slots), et `CanFit` avant un effet de bord (drop, changement d'état).
+- Une classe de sous-système (`UWorldSubsystem`...) n'apparaît pas comme type de variable Blueprint sans `BlueprintType` : `USubsystem` et `UWorldSubsystem` sont `Abstract` sans ce spécificateur, et le sélecteur remonte la hiérarchie (`IsAllowableBlueprintVariableType`, `EdGraphSchema_K2.cpp`). Écrire `UCLASS(..., BlueprintType)` dès la création si un Blueprint doit en tenir une référence ; ce changement de spécificateur demande un Rebuild complet (éditeur fermé).
 
 ---
 
