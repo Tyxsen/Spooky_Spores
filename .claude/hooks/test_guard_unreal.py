@@ -6,6 +6,9 @@ def ex(cap, tool, action, params=None, with_cap=True):
     ti = {"operation": "execute", "tool": tool, "action": action, "params": params or {}}
     if with_cap: ti["capability"] = cap
     return {"tool_name": T, "tool_input": ti}
+G = "/Game/Spooky_Spores/"
+def GE(edit): return {"edit": edit, "blueprintPath": G + "UI/Widgets/WBP_X"}
+def GB(ops): return {"edit": "batch", "blueprintPath": G + "UI/Widgets/WBP_X", "operations": ops}
 CASES = [
  # (profile, event, expected exit code, label)
  ("read", {"tool_name": T, "tool_input": {"operation": "search", "query": "x"}}, 0, "search ok"),
@@ -34,6 +37,42 @@ CASES = [
  ("write", ex("control_editor.save_all", "control_editor", "save_all", {"assetPaths": []}), 2, "save_all empty denied"),
  ("write", ex("control_editor.save_all", "control_editor", "save_all", {"assetPaths": ["/Game/X"]}), 0, "save_all targeted ok"),
  ("write", ex("blueprint.edit_widget_blueprint", "manage_blueprint", "edit_widget_blueprint", {"edit": "create"}), 0, "widget structure ok"),
+ # new reads
+ ("read", ex("system_control.read_log", "system_control", "read_log", {"minVerbosity": "warning"}), 0, "read_log ok"),
+ ("read", ex("system_control.validate_assets", "system_control", "validate_assets", {"path": "/Game/Spooky_Spores"}), 0, "validate_assets ok"),
+ ("read", ex("inspect.get_blueprint_details", "inspect", "get_blueprint_details", {"blueprintPath": G + "X"}), 0, "get_blueprint_details ok"),
+ # compile: folder audit only
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile", {"folder": "/Game/Spooky_Spores"}), 0, "compile folder audit ok"),
+ ("write", ex("blueprint.compile", "manage_blueprint", "compile", {"folder": "/Game/Spooky_Spores/UI"}), 0, "compile folder ok under write"),
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile", {"blueprintPath": G + "BP_X"}), 2, "compile single blueprint denied"),
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile"), 2, "compile without folder denied"),
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile", {"folder": G, "saveAfterCompile": True}), 2, "compile saveAfterCompile denied"),
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile", {"folder": G, "blueprintPath": G + "BP_X"}), 2, "compile folder+blueprintPath denied"),
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile", {"folder": "/Game"}), 2, "compile whole /Game denied"),
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile", {"folder": "/Game/Spooky_SporesEvil"}), 2, "compile sibling folder with same prefix denied"),
+ ("read", ex("blueprint.compile", "manage_blueprint", "compile", {"folder": "/Game/Spooky_Spores/../Fab"}), 2, "compile path traversal denied"),
+ # edit_graph: wiring only, project Blueprints only
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GE("create_node")), 0, "edit_graph create_node ok"),
+ ("write", ex(None, "manage_blueprint", "edit_graph", GE("connect_pins"), with_cap=False), 0, "edit_graph via tool/action ok"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([{"edit": "add_function"}, {"edit": "create_node", "nodeType": "Branch"}, {"edit": "connect_pins"}])), 0, "edit_graph batch ok"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GE("add_construction_script")), 2, "edit_graph construction script denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GE("delete_node")), 2, "edit_graph delete_node denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"blueprintPath": G + "X"}), 2, "edit_graph without edit denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node"}), 2, "edit_graph without blueprintPath denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": "/Game/Other/BP_X"}), 2, "edit_graph outside project denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": G + "../Fab/BP_X"}), 2, "edit_graph path traversal denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": G + "Maps/Lvl_Principal"}), 2, "edit_graph level blueprint denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": G + "X", "actorName": "A"}), 2, "edit_graph actorName denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([])), 2, "edit_graph empty batch denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB("nope")), 2, "edit_graph batch operations not a list denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([{"edit": "create_node"}, {"edit": "delete_node"}])), 2, "edit_graph batch with a forbidden step denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([{"edit": "batch"}])), 2, "edit_graph nested batch denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB(["x"])), 2, "edit_graph batch step not an object denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([{"edit": "create_node", "blueprintPath": G + "Y"}])), 2, "edit_graph batch step retargeting denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([{"edit": "create_node", "actorName": "A"}])), 2, "edit_graph batch step actorName denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([{"edit": "create_node", "nodeType": "CallFunction", "memberName": "ExecuteConsoleCommand"}])), 2, "edit_graph console node in batch denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": G + "X", "functionName": "QuitGame"}), 2, "edit_graph quit node denied"),
+ ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": G + "X", "memberName": "PrintString"}), 0, "edit_graph ordinary node ok"),
 ] + [("write", ex(c, t, a), 2, c + " denied") for c, t, a in [
  ("system_control.execute_python", "system_control", "execute_python"),
  ("control_editor.console_command", "control_editor", "console_command"),
@@ -46,7 +85,6 @@ CASES = [
  ("asset.delete", "manage_asset", "delete"),
  ("control_actor.delete", "control_actor", "delete"),
  ("manage_effect.cleanup", "manage_effect", "cleanup"),
- ("blueprint.edit_graph", "manage_blueprint", "edit_graph"),
  ("blueprint.add_behaviour", "manage_blueprint", "add_behaviour"),
  ("blueprint.bind_widget", "manage_blueprint", "bind_widget"),
  ("blueprint.add_game_widget", "manage_blueprint", "add_game_widget"),

@@ -38,10 +38,16 @@ READ = {
     "blueprint.get_blueprint": ("manage_blueprint", "get_blueprint"),
     "blueprint.get_widget_info": ("manage_blueprint", "get_widget_info"),
     # Reads the wiring and pin values of a graph (get_blueprint only lists nodes).
-    # TODO(verify at next editor start): the contract was not read when this was
-    # added. `describe` it: if it has a parameter that writes a file (like
-    # query_object's outputPath), add it to FORBIDDEN_PARAMS below and a test.
+    # Contract read: no parameter writes a file.
     "blueprint.inspect_graph": ("manage_blueprint", "inspect_graph"),
+    # CDO defaults, variables, components, compile status, without spawning.
+    "inspect.get_blueprint_details": ("inspect", "get_blueprint_details"),
+    # Editor, build (UBT), Live Coding or previous-run log lines.
+    "system_control.read_log": ("system_control", "read_log"),
+    "system_control.validate_assets": ("system_control", "validate_assets"),
+    # Labelled "write" by the server, allowed here ONLY as a folder audit
+    # (see REQUIRED_PARAMS / FORBIDDEN_PARAMS): it leaves packages as they were.
+    "blueprint.compile": ("manage_blueprint", "compile"),
 }
 
 WRITE = {
@@ -51,6 +57,8 @@ WRITE = {
     "blueprint.create": ("manage_blueprint", "create"),
     "blueprint.edit_scs": ("manage_blueprint", "edit_scs"),
     "blueprint.edit_variable": ("manage_blueprint", "edit_variable"),
+    # Graph wiring (events, functions, nodes, pins). Constrained by check_edit_graph.
+    "blueprint.edit_graph": ("manage_blueprint", "edit_graph"),
     # Widget STRUCTURE only. bind_widget (creates functions) and add_game_widget
     # (prebuilt HUD pieces, content unknown) are deliberately absent.
     "blueprint.edit_widget_blueprint": ("manage_blueprint", "edit_widget_blueprint"),
@@ -85,12 +93,56 @@ REQUIRED_PARAMS = {
 # capability id -> params that must be absent (they make a read write a file).
 FORBIDDEN_PARAMS = {
     "inspect.query_object": ["outputPath"],
+    "blueprint.compile": ["blueprintPath", "saveAfterCompile"],
 }
+
+# Graph editing (blueprint.edit_graph). Only wiring-style edits; node deletion,
+# link breaking and the Construction Script are not in the list on purpose.
+GRAPH_PATH_PREFIX = "/Game/Spooky_Spores/"
+GRAPH_EDITS = {"batch", "create_node", "add_node", "connect_pins", "set_pin_default_value",
+               "set_node_property", "arrange_nodes", "create_reroute_node",
+               "create_struct_make_break_nodes"}
+BATCH_EDITS = (GRAPH_EDITS - {"batch"}) | {"add_variable", "add_function", "add_event",
+                                           "add_event_dispatcher"}
+# Nodes that would run a console command or quit the game when the graph runs.
+DENIED_MEMBERS = {"executeconsolecommand", "consolecommand", "quitgame"}
+# capability id -> param holding a /Game path that must stay under the prefix
+# (also makes it mandatory: compile needs `folder`, edit_graph needs `blueprintPath`).
+PATH_PARAMS = {"blueprint.edit_graph": "blueprintPath", "blueprint.compile": "folder"}
 
 
 def deny(reason):
     sys.stderr.write("guard_unreal: " + reason + "\n")
     sys.exit(2)
+
+
+def check_edit_graph(params):
+    """edit_graph is a wide capability: narrow it to graph wiring on project Blueprints."""
+    edit = params.get("edit")
+    if edit not in GRAPH_EDITS:
+        deny("blueprint.edit_graph: edit %r is not allowed (allowed: %s)" % (edit, sorted(GRAPH_EDITS)))
+    path = params.get("blueprintPath")
+    if "/Maps/" in str(path):
+        deny("blueprint.edit_graph: a level Blueprint (%r) is excluded" % path)
+    if "actorName" in params:
+        deny("blueprint.edit_graph: actorName targets a level Blueprint, which is excluded")
+    steps = [params]
+    if edit == "batch":
+        ops = params.get("operations")
+        if not isinstance(ops, list) or not ops:
+            deny("blueprint.edit_graph: batch needs a non-empty 'operations' list")
+        for i, op in enumerate(ops):
+            if not isinstance(op, dict) or op.get("edit") not in BATCH_EDITS:
+                deny("blueprint.edit_graph: batch step %d has an edit that is not allowed (allowed: %s)"
+                     % (i, sorted(BATCH_EDITS)))
+            for key in ("blueprintPath", "actorName"):
+                if key in op:
+                    deny("blueprint.edit_graph: batch step %d must not set %r" % (i, key))
+        steps += ops
+    for step in steps:
+        for key in ("memberName", "functionName"):
+            if str(step.get(key, "")).lower() in DENIED_MEMBERS:
+                deny("blueprint.edit_graph: node %r is excluded (console command or quit)" % step.get(key))
 
 
 def main():
@@ -152,6 +204,14 @@ def main():
     for name in FORBIDDEN_PARAMS.get(capability, []):
         if name in params:
             deny("%s must not be called with %r" % (capability, name))
+    if capability in PATH_PARAMS:
+        path = params.get(PATH_PARAMS[capability])
+        if (not isinstance(path, str) or ".." in path
+                or not (path == GRAPH_PATH_PREFIX.rstrip("/") or path.startswith(GRAPH_PATH_PREFIX))):
+            deny("%s: %r must be a path under %s (got %r)"
+                 % (capability, PATH_PARAMS[capability], GRAPH_PATH_PREFIX, path))
+    if capability == "blueprint.edit_graph":
+        check_edit_graph(params)
 
 
 if __name__ == "__main__":
