@@ -990,7 +990,7 @@ void FBaseInventorySpec::Define()
 		// Mutation: no retry on inventory changes (the drop waits for a new overlap) -> still on the ground after the spend: red;
 		//           the retry credits what fits (Wheat 8 after a spend of 2) or credits before the whole drop fits -> red;
 		//           the drop is credited twice (retry plus a later one) or not destroyed -> the later counts / valid lines red.
-		It("A refused drop under a standing player is picked up whole once room is spent and only once", [this]()
+		It("A refused drop under a standing player is picked up whole once room is spent and only once", [this, SetupFull]()
 		{
 			if (!RequireWorld()) { return; }
 			AActor* Pawn = SetupFull();
@@ -1021,7 +1021,7 @@ void FBaseInventorySpec::Define()
 		});
 
 		// Mutation: the retry only listens to spends, not to slot removals (hotbar extraction) -> still on the ground: red.
-		It("A refused drop is also picked up when room comes from TryRemoveFromSlot", [this]()
+		It("A refused drop is also picked up when room comes from TryRemoveFromSlot", [this, SetupFull]()
 		{
 			if (!RequireWorld()) { return; }
 			AActor* Pawn = SetupFull();
@@ -1041,7 +1041,7 @@ void FBaseInventorySpec::Define()
 		});
 
 		// Mutation: the retry hands the drop to any overlapping pawn (the pickup rule is not re-applied) -> the enemy takes it: red.
-		It("A non-player pawn standing on a refused drop never picks it up even when room is made", [this]()
+		It("A non-player pawn standing on a refused drop never picks it up even when room is made", [this, SetupFull]()
 		{
 			if (!RequireWorld()) { return; }
 			if (SetupFull() == nullptr) { return; }
@@ -1065,7 +1065,7 @@ void FBaseInventorySpec::Define()
 
 		// Mutation: the pawn that left is still remembered (no EndOverlap handling) -> the drop is picked up from afar: red;
 		//           a new contact no longer works after leaving -> the control line red.
-		It("A player who left the drop does not pick it up when room is made but can on a new contact", [this]()
+		It("A player who left the drop does not pick it up when room is made but can on a new contact", [this, SetupFull, EndOverlap]()
 		{
 			if (!RequireWorld()) { return; }
 			AActor* Pawn = SetupFull();
@@ -1088,7 +1088,7 @@ void FBaseInventorySpec::Define()
 		});
 
 		// Mutation: the destroyed pawn is dereferenced or still served -> crash / the drop is credited: red.
-		It("A destroyed player pawn does not pick up a refused drop", [this]()
+		It("A destroyed player pawn does not pick up a refused drop", [this, SetupFull]()
 		{
 			if (!RequireWorld()) { return; }
 			AActor* Pawn = SetupFull();
@@ -1109,7 +1109,7 @@ void FBaseInventorySpec::Define()
 
 		// Mutation: each waiting drop checks the room against the stock BEFORE the others are credited (all three served: Wheat 22) -> the
 		//           capacity line red; a drop is lost or credited partially -> the counts / remaining-drop lines red.
-		It("Several waiting drops are served without ever exceeding the capacity", [this]()
+		It("Several waiting drops are served without ever exceeding the capacity", [this, SetupFull]()
 		{
 			if (!RequireWorld()) { return; }
 			AActor* Pawn = SetupFull();
