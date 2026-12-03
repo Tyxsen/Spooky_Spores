@@ -74,9 +74,8 @@ void AStoryTrigger::OnBoxOverlap(UPrimitiveComponent* OverlappedComp, AActor* Ot
 								UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, 
 								bool bFromSweep, const FHitResult& SweepResult)
 {
-	if (bHasTriggered) return;
-	if (bTriggerOnce) return;
-	
+	if (bTriggerOnce && bHasTriggered) return;
+
 	APawn* Pawn = Cast<APawn>(OtherActor);
 	if (!Pawn) return;
 	
