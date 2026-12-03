@@ -3,7 +3,16 @@
 
 #include "Inventory/BaseInventorySubsystem.h"
 
+#include "Save/SaveSubsystem.h"
 #include "Spooky_Spores.h"
+#include "UObject/Class.h"
+
+namespace
+{
+	// Saved layout: Slots = [ { Slot, Type, Amount } ] for the non-empty slots only. Bounded list: a hostile file cannot make us loop forever.
+	constexpr int32 MaxSavedSlotEntries = 1024;
+	const FName InventorySaveKey(TEXT("Inventory"));
+}
 
 UBaseInventorySubsystem::UBaseInventorySubsystem()
 {
@@ -18,6 +27,138 @@ void UBaseInventorySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// Config values are loaded by now: size the slots once
 	Slots.Init(FInventorySlot(), SlotCount);
+
+	// This subsystem restarts empty with the level: it registers again every time (no effect if there is no save subsystem)
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->RegisterParticipant(this);
+	}
+}
+
+void UBaseInventorySubsystem::Deinitialize()
+{
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->UnregisterParticipant(this);
+	}
+
+	Super::Deinitialize();
+}
+
+FName UBaseInventorySubsystem::GetSaveKey() const
+{
+	return InventorySaveKey;
+}
+
+int32 UBaseInventorySubsystem::GetSaveVersion() const
+{
+	return 1;
+}
+
+void UBaseInventorySubsystem::WriteSave(FSaveSection& Section) const
+{
+	const UEnum* TypeEnum = StaticEnum<EResourceType>();
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		const FInventorySlot& Slot = Slots[Index];
+		if (Slot.Amount <= 0)
+		{
+			continue;
+		}
+
+		FSaveSection Entry = Section.AddArrayEntry(TEXT("Slots"));
+		Entry.SetInt(TEXT("Slot"), Index);
+		Entry.SetString(TEXT("Type"), TypeEnum->GetNameStringByValue(static_cast<int64>(Slot.Type)));
+		Entry.SetInt(TEXT("Amount"), Slot.Amount);
+	}
+}
+
+bool UBaseInventorySubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
+{
+	// No "Slots" at all is an empty inventory (nothing is written for one); a "Slots" that is not a valid list is refused
+	TArray<FSaveSection> Entries;
+	if (Section.HasField(TEXT("Slots")) && !Section.TryGetArray(TEXT("Slots"), Entries, MaxSavedSlotEntries))
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("Inventory save refused: 'Slots' is not a valid list"));
+		return false;
+	}
+
+	// Entries are trimmed one by one (never clamped): a bad entry is logged and skipped, the others are kept
+	const UEnum* TypeEnum = StaticEnum<EResourceType>();
+	TArray<FInventorySlot> Restored;
+	Restored.Init(FInventorySlot(), Slots.Num());
+	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
+	{
+		const FSaveSection& Entry = Entries[EntryIndex];
+
+		int32 SlotIndex = 0;
+		FString TypeName;
+		if (!Entry.TryGetInt(TEXT("Slot"), SlotIndex, 0, MAX_int32) || !Entry.TryGetString(TEXT("Type"), TypeName))
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("Inventory save: entry %d ignored (no valid slot index or type)"), EntryIndex);
+			continue;
+		}
+
+		const int64 TypeValue = TypeEnum->GetValueByNameString(TypeName);
+		if (TypeValue == INDEX_NONE || !TypeEnum->IsValidEnumValue(TypeValue))
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("Inventory save: entry %d ignored (unknown type '%s')"), EntryIndex, *TypeName);
+			continue;
+		}
+		const EResourceType ReadType = static_cast<EResourceType>(TypeValue);
+
+		int32 ReadAmount = 0;
+		if (!Entry.TryGetInt(TEXT("Amount"), ReadAmount, 1, GetStackMax(ReadType)))
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("Inventory save: entry %d ignored (amount outside 1..%d for '%s')"),
+				EntryIndex, GetStackMax(ReadType), *TypeName);
+			continue;
+		}
+
+		if (!Restored.IsValidIndex(SlotIndex))
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("Inventory save: entry %d ignored (slot %d out of range)"), EntryIndex, SlotIndex);
+			continue;
+		}
+		if (Restored[SlotIndex].Amount > 0)
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("Inventory save: entry %d ignored (slot %d already filled)"), EntryIndex, SlotIndex);
+			continue;
+		}
+
+		Restored[SlotIndex].Type = ReadType;
+		Restored[SlotIndex].Amount = ReadAmount;
+	}
+
+	RestoreSlots(Restored);
+	return true;
+}
+
+void UBaseInventorySubsystem::RestoreSlots(const TArray<FInventorySlot>& InSlots)
+{
+	const int32 CurrentSlotCount = Slots.Num();
+
+	// Every type present before or after: a type that vanished must be told too (its total is now 0)
+	TSet<EResourceType> TouchedTypes;
+	for (const FInventorySlot& Slot : Slots)
+	{
+		if (Slot.Amount > 0)
+		{
+			TouchedTypes.Add(Slot.Type);
+		}
+	}
+
+	Slots = InSlots;
+	Slots.SetNum(CurrentSlotCount);
+	for (const FInventorySlot& Slot : Slots)
+	{
+		if (Slot.Amount > 0)
+		{
+			TouchedTypes.Add(Slot.Type);
+		}
+	}
+
+	BroadcastChanged(TouchedTypes);
 }
 
 bool UBaseInventorySubsystem::TryAddResource(EResourceType Type, int32 Amount)

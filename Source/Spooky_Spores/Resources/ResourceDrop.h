@@ -5,17 +5,19 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Resources/ResourceTypes.h"
+#include "Save/SaveParticipant.h"
 #include "ResourceDrop.generated.h"
 
 class APawn;
 
+// Also a dynamic save participant (spawned at runtime, no key): registers itself at BeginPlay, leaves at EndPlay.
 UCLASS()
-class SPOOKY_SPORES_API AResourceDrop : public AActor
+class SPOOKY_SPORES_API AResourceDrop : public AActor, public ISaveParticipant
 {
 	GENERATED_BODY()
 
 // -----------FUNCTIONS-----------
-public:	
+public:
 	// Sets default values for this actor's properties
 	AResourceDrop();
 
@@ -24,6 +26,17 @@ public:
 
 	static void SpawnDrops(UWorld* World, const TArray<FResourceDropEntry>& Entries,
 						const FVector& Origin, float SpawnRadius);
+
+	EResourceType GetDropType() const { return DropType; }
+	int32 GetAmount() const { return Amount; }
+	bool HasLanded() const { return bHasLanded; }
+
+	// ISaveParticipant: { Type (enum name), Amount, Landed, LifeRemaining }. No key (dynamic actor).
+	// ReadSave runs before BeginPlay (deferred spawn); it validates everything, then sets the restore flags that BeginPlay reads.
+	virtual FName GetSaveKey() const override;
+	virtual int32 GetSaveVersion() const override;
+	virtual void WriteSave(FSaveSection& Section) const override;
+	virtual bool ReadSave(const FSaveSection& Section, int32 SavedVersion) override;
 
 protected:
 	// Called when the game starts or when spawned
@@ -90,6 +103,12 @@ private:
 
 	bool bCanBePickedUp = false;
 	bool bHasLanded = false;
+
+	// Set by ReadSave: BeginPlay then skips the pop impulse and the pickup delay, and keeps a landed drop at rest.
+	bool bRestoredFromSave = false;
+
+	// Saved remaining lifetime (> 0), applied instead of DropLifetime. 0 = none saved: a restored drop does not expire.
+	float RestoredLifeRemaining = 0.0f;
 
 	FTimerHandle PickupTimerHandle;
 };
