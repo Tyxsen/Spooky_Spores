@@ -30,11 +30,19 @@ namespace
 
 FSaveSection::FSaveSection()
 	: Json(MakeShared<FJsonObject>())
+	, bHasNonFiniteValue(MakeShared<bool>(false))
+{
+}
+
+FSaveSection::FSaveSection(const TSharedPtr<FJsonObject>& InJson, const TSharedRef<bool>& InNonFiniteFlag)
+	: Json(InJson)
+	, bHasNonFiniteValue(InNonFiniteFlag)
 {
 }
 
 FSaveSection::FSaveSection(const TSharedPtr<FJsonObject>& InJson)
 	: Json(InJson)
+	, bHasNonFiniteValue(MakeShared<bool>(false))
 {
 	if (!Json.IsValid())
 	{
@@ -49,6 +57,10 @@ void FSaveSection::SetInt(FName Key, int32 Value)
 
 void FSaveSection::SetFloat(FName Key, float Value)
 {
+	if (!FMath::IsFinite(Value))
+	{
+		*bHasNonFiniteValue = true;
+	}
 	Json->SetNumberField(Key.ToString(), static_cast<double>(Value));
 }
 
@@ -64,6 +76,10 @@ void FSaveSection::SetString(FName Key, const FString& Value)
 
 void FSaveSection::SetVector(FName Key, const FVector& Value)
 {
+	if (!FMath::IsFinite(Value.X) || !FMath::IsFinite(Value.Y) || !FMath::IsFinite(Value.Z))
+	{
+		*bHasNonFiniteValue = true;
+	}
 	TArray<TSharedPtr<FJsonValue>> Components;
 	Components.Add(MakeShared<FJsonValueNumber>(Value.X));
 	Components.Add(MakeShared<FJsonValueNumber>(Value.Y));
@@ -84,7 +100,7 @@ FSaveSection FSaveSection::AddArrayEntry(FName Key)
 	const TSharedRef<FJsonObject> NewEntry = MakeShared<FJsonObject>();
 	Entries.Add(MakeShared<FJsonValueObject>(NewEntry));
 	Json->SetArrayField(Key.ToString(), Entries);
-	return FSaveSection(NewEntry);
+	return FSaveSection(NewEntry, bHasNonFiniteValue);
 }
 
 bool FSaveSection::HasField(FName Key) const

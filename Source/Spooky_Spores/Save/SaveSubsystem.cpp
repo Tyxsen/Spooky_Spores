@@ -481,6 +481,11 @@ bool USaveSubsystem::SaveGame(const FString& Slot)
 
 		FSaveSection Data;
 		Live->WriteSave(Data);
+		if (Data.HasNonFiniteValue())
+		{
+			UE_LOG(LogSave, Error, TEXT("SaveGame: participant '%s' wrote a NaN or infinite value, nothing written, slot '%s' unchanged"), *Key.ToString(), *Slot);
+			return false;
+		}
 
 		FSaveSection Wrapper;
 		Wrapper.SetInt(TEXT("Version"), Version);
@@ -517,6 +522,11 @@ bool USaveSubsystem::SaveGame(const FString& Slot)
 
 		FSaveSection Data;
 		Live->WriteSave(Data);
+		if (Data.HasNonFiniteValue() || Entry.HasNonFiniteValue())
+		{
+			UE_LOG(LogSave, Error, TEXT("SaveGame: dynamic actor '%s' wrote a NaN or infinite value, nothing written, slot '%s' unchanged"), *LiveActor->GetName(), *Slot);
+			return false;
+		}
 		Entry.GetJson()->SetObjectField(TEXT("Data"), Data.GetJson());
 		DynamicValues.Add(MakeShared<FJsonValueObject>(Entry.GetJson()));
 

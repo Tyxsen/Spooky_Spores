@@ -46,7 +46,18 @@ public:
 
 	const TSharedPtr<FJsonObject>& GetJson() const { return Json; }
 
+	// True if SetFloat or SetVector received a NaN or infinite value (on this section or on any entry added from it).
+	// JSON cannot hold such a value: the save system refuses to write the file.
+	bool HasNonFiniteValue() const { return *bHasNonFiniteValue; }
+
+private:
+	// Entries added with AddArrayEntry share the non-finite flag of their parent.
+	FSaveSection(const TSharedPtr<FJsonObject>& InJson, const TSharedRef<bool>& InNonFiniteFlag);
+
 // -----------PROPERTIES-----------
 private:
 	TSharedPtr<FJsonObject> Json;
+
+	// Shared by every copy and every entry of this section.
+	TSharedRef<bool> bHasNonFiniteValue;
 };
