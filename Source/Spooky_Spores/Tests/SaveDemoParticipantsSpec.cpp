@@ -543,6 +543,88 @@ void FSaveDemoParticipantsSpec::Define()
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
+	// AStoryTrigger::OnBoxOverlap: single guard "bTriggerOnce && bHasTriggered". The overlap is broadcast on the volume (binding included).
+	// The old code had two guards (a trigger with bTriggerOnce true never fired, and bHasTriggered blocked even with bTriggerOnce false).
+	// ------------------------------------------------------------------------------------------------------------------------------
+
+	// Mutation: the old double guard (bTriggerOnce true returns at once) -> the first overlap does nothing, count 0, red;
+	//           no guard at all -> the second overlap counts, red; the default of bTriggerOnce becomes false -> the default line turns red.
+	It("StoryTrigger: a new trigger fires once on the first pawn overlap and not on the second", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		ATestStoryTrigger* Trigger = SpawnTrigger(TEXT("OnceTrigger"));
+		APawn* Pawn = World->SpawnActor<APawn>(APawn::StaticClass(), FTransform::Identity);
+		if (!TestTrue(TEXT("harness: trigger and pawn spawned"), Trigger != nullptr && Pawn != nullptr)) { return; }
+		TestTrue(TEXT("bTriggerOnce is true by default"), Trigger->GetTriggerOnceForTest());
+		TestEqual(TEXT("nothing fired before any overlap"), Trigger->StoryEventCount, 0);
+
+		Trigger->SimulateOverlapForTest(Pawn);
+		TestEqual(TEXT("the first pawn overlap fires OnStoryTriggered once"), Trigger->StoryEventCount, 1);
+		TestTrue(TEXT("the trigger is marked as triggered"), Trigger->IsTriggeredForTest());
+		Trigger->SimulateOverlapForTest(Pawn);
+		TestEqual(TEXT("the second overlap does nothing"), Trigger->StoryEventCount, 1);
+	});
+
+	// Mutation: bHasTriggered blocks even when bTriggerOnce is false (old second guard) -> the count stays 1, red;
+	//           bTriggerOnce is ignored and the trigger fires once only -> same, red.
+	It("StoryTrigger: with bTriggerOnce false every pawn overlap fires", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		ATestStoryTrigger* Trigger = SpawnTrigger(TEXT("RepeatTrigger"));
+		APawn* Pawn = World->SpawnActor<APawn>(APawn::StaticClass(), FTransform::Identity);
+		if (!TestTrue(TEXT("harness: trigger and pawn spawned"), Trigger != nullptr && Pawn != nullptr)) { return; }
+		Trigger->SetTriggerOnceForTest(false);
+		for (int32 Index = 1; Index <= 3; ++Index)
+		{
+			Trigger->SimulateOverlapForTest(Pawn);
+			TestEqual(FString::Printf(TEXT("overlap %d fires again"), Index), Trigger->StoryEventCount, Index);
+		}
+	});
+
+	// A restored "already triggered" blocks a once-only trigger but not a repeatable one (the flag alone is not the guard).
+	// Mutation: bHasTriggered is not consulted -> the once-only trigger fires after the load, red;
+	//           the old second guard (bHasTriggered blocks regardless of bTriggerOnce) -> the repeatable trigger stays silent, red.
+	It("StoryTrigger: a restored triggered flag blocks a once-only trigger and not a repeatable one", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs();
+		ATestStoryTrigger* Once = SpawnTrigger(TEXT("RestoredOnce"));
+		ATestStoryTrigger* Repeat = SpawnTrigger(TEXT("RestoredRepeat"));
+		APawn* Pawn = World->SpawnActor<APawn>(APawn::StaticClass(), FTransform::Identity);
+		if (!TestTrue(TEXT("harness: triggers and pawn spawned"), Once != nullptr && Repeat != nullptr && Pawn != nullptr)) { return; }
+		Repeat->SetTriggerOnceForTest(false);
+		Once->SetTriggeredForTest(true);
+		Repeat->SetTriggeredForTest(true);
+		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
+		Once->SetTriggeredForTest(false);
+		Repeat->SetTriggeredForTest(false);
+
+		TestTrue(TEXT("LoadGame"), Env.Save->LoadGame(Slot1));
+		TestTrue(TEXT("harness: the once-only trigger was restored as triggered"), Once->IsTriggeredForTest());
+		TestTrue(TEXT("harness: the repeatable trigger was restored as triggered"), Repeat->IsTriggeredForTest());
+		Once->SimulateOverlapForTest(Pawn);
+		Repeat->SimulateOverlapForTest(Pawn);
+		TestEqual(TEXT("the restored once-only trigger stays blocked"), Once->StoryEventCount, 0);
+		TestEqual(TEXT("the restored repeatable trigger still fires"), Repeat->StoryEventCount, 1);
+	});
+
+	// Mutation: the pawn test is removed -> the plain actor fires, red; the pawn test blocks everything -> the control line turns red.
+	It("StoryTrigger: an overlap by something that is not a pawn does not fire", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		ATestStoryTrigger* Trigger = SpawnTrigger(TEXT("PawnOnlyTrigger"));
+		AActor* Prop = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity);
+		APawn* Pawn = World->SpawnActor<APawn>(APawn::StaticClass(), FTransform::Identity);
+		if (!TestTrue(TEXT("harness: trigger prop and pawn spawned"), Trigger != nullptr && Prop != nullptr && Pawn != nullptr)) { return; }
+
+		Trigger->SimulateOverlapForTest(Prop);
+		TestEqual(TEXT("a non-pawn does not fire"), Trigger->StoryEventCount, 0);
+		TestFalse(TEXT("and does not mark the trigger"), Trigger->IsTriggeredForTest());
+		Trigger->SimulateOverlapForTest(Pawn);
+		TestEqual(TEXT("control: the same trigger fires for a pawn"), Trigger->StoryEventCount, 1);
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
 	// C6: AResourceDrop (logic, no mesh asset)
 	// ------------------------------------------------------------------------------------------------------------------------------
 

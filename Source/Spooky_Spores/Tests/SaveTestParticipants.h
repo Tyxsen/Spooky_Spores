@@ -675,6 +675,18 @@ public:
 	void SetTriggeredForTest(bool bValue) { bHasTriggered = bValue; }
 	bool IsTriggeredForTest() const { return bHasTriggered; }
 
+	void SetTriggerOnceForTest(bool bValue) { bTriggerOnce = bValue; }
+	bool GetTriggerOnceForTest() const { return bTriggerOnce; }
+
+	// What a real BeginOverlap of Other with the trigger volume broadcasts (goes through the delegate binding, so OnBoxOverlap).
+	void SimulateOverlapForTest(AActor* Other)
+	{
+		if (TriggerVolume != nullptr && Other != nullptr)
+		{
+			TriggerVolume->OnComponentBeginOverlap.Broadcast(TriggerVolume, Other, Cast<UPrimitiveComponent>(Other->GetRootComponent()), 0, false, FHitResult());
+		}
+	}
+
 	// Control of the hook: a call made on purpose must be counted.
 	void CallStoryEventForTest() { OnStoryTriggered(); }
 
