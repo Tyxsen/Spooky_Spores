@@ -1379,7 +1379,9 @@ void FSaveSubsystemSpec::Define()
 			const TArray<TSharedPtr<FJsonValue>>* Dynamic = nullptr;
 			if (!Root->TryGetArrayField(TEXT("Dynamic"), Dynamic) || Dynamic->Num() != 1000) { return; }
 			TArray<TSharedPtr<FJsonValue>> List = *Dynamic;
-			List.Add(List[0]);
+			// Copy the element first: adding an element of the array being modified is forbidden (reallocation).
+			const TSharedPtr<FJsonValue> First = List[0];
+			List.Add(First);
 			Root->SetArrayField(TEXT("Dynamic"), List);
 		});
 		if (!bExtended) { return; }
