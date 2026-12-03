@@ -186,6 +186,30 @@ namespace SaveTest
 		return Copy;
 	}
 
+	// Overwrites one component (0 X, 1 Y, 2 Z) of the "Location" of a Dynamic entry. The JSON shape of a location is not in the spec: a list of
+	// numbers and an object with X / Y / Z fields are both handled. False if the entry has neither (the test then reports a harness problem).
+	inline bool SetLocationComponent(const TSharedPtr<FJsonObject>& Entry, int32 Axis, double Number)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (Entry->TryGetArrayField(TEXT("Location"), List) && List->IsValidIndex(Axis))
+		{
+			TArray<TSharedPtr<FJsonValue>> Copy = *List;
+			Copy[Axis] = JsonNumber(Number);
+			Entry->SetArrayField(TEXT("Location"), Copy);
+			return true;
+		}
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		const TCHAR* Names[3] = { TEXT("X"), TEXT("Y"), TEXT("Z") };
+		if (Axis >= 0 && Axis < 3 && Entry->TryGetObjectField(TEXT("Location"), Object) && (*Object)->HasField(Names[Axis]))
+		{
+			const TSharedPtr<FJsonObject> Copy = ShallowCopy(*Object);
+			Copy->SetNumberField(Names[Axis], Number);
+			Entry->SetObjectField(TEXT("Location"), Copy);
+			return true;
+		}
+		return false;
+	}
+
 	// Records the log lines written while it lives. Lower verbosity value = worse (Fatal 1, Error 2, Warning 3).
 	class FSaveLogCapture : public FOutputDevice
 	{
@@ -384,6 +408,10 @@ public:
 		++ReadCalls;
 		LastSavedVersion = SavedVersion;
 		Record(TEXT("Read:"));
+		if (OnRead)
+		{
+			OnRead();
+		}
 		if (!bAcceptRead)
 		{
 			return false;
@@ -464,6 +492,9 @@ public:
 	// Not owned: the test owns the log. Shared by several participants to record the order of the calls.
 	TArray<FString>* EventLog = nullptr;
 
+	// Called at the very start of ReadSave: lets a test observe the world at the moment the section is applied.
+	TFunction<void()> OnRead;
+
 	int32 PrepareCalls = 0;
 	mutable int32 WriteCalls = 0;
 	int32 ReadCalls = 0;
@@ -485,7 +516,14 @@ public:
 
 	virtual FName GetSaveKey() const override { return NAME_None; }
 	virtual int32 GetSaveVersion() const override { return 1; }
-	virtual void WriteSave(FSaveSection& Section) const override { Section.SetInt(TEXT("Value"), Value); }
+	virtual void WriteSave(FSaveSection& Section) const override
+	{
+		Section.SetInt(TEXT("Value"), Value);
+		if (bWriteNaN)
+		{
+			Section.SetFloat(TEXT("Bad"), SaveTest::NaNValue());
+		}
+	}
 
 	virtual bool ReadSave(const FSaveSection& Section, int32 SavedVersion) override
 	{
@@ -531,6 +569,7 @@ public:
 	int32 ReadCalls = 0;
 	bool bHadBegunPlayAtRead = true;
 	bool bRegistered = false;
+	bool bWriteNaN = false;
 };
 
 UCLASS(NotBlueprintable, NotPlaceable, HideDropdown)
@@ -610,13 +649,17 @@ class ASaveTestMeshDrop : public AResourceDrop
 
 // -----------FUNCTIONS-----------
 public:
+	// UHT forbids #if around a UCLASS, so the class exists in every configuration: only the BODY is compiled out, so that a Shipping CDO
+	// never loads the engine sphere.
 	ASaveTestMeshDrop()
 	{
+#if WITH_DEV_AUTOMATION_TESTS
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 		if (Sphere.Succeeded() && MeshComponent != nullptr)
 		{
 			MeshComponent->SetStaticMesh(Sphere.Object);
 		}
+#endif
 	}
 };
 

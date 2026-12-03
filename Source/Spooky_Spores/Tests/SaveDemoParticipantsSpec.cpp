@@ -428,6 +428,7 @@ void FSaveDemoParticipantsSpec::Define()
 	It("Criterion 10: an inventory whose world was destroyed is no longer called", [this]()
 	{
 		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs(); // an unknown section may be logged
 		UBaseInventorySubsystem* Inventory = UseInventory(8);
 		if (Inventory == nullptr) { return; }
 		TestTrue(TEXT("add Wheat"), Inventory->TryAddResource(EResourceType::Wheat, 4));
@@ -457,6 +458,7 @@ void FSaveDemoParticipantsSpec::Define()
 	It("Criterion 10: a triggered story trigger is restored across worlds and another without a section stays false", [this]()
 	{
 		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs(); // stale registrations of the first world may be purged with a log
 		ATestStoryTrigger* A1 = SpawnTrigger(TEXT("SaveTrigA"));
 		ATestStoryTrigger* B1 = SpawnTrigger(TEXT("SaveTrigB"));
 		if (!TestTrue(TEXT("harness: triggers spawned"), A1 != nullptr && B1 != nullptr)) { return; }
@@ -672,6 +674,8 @@ void FSaveDemoParticipantsSpec::Define()
 	// Entries forged into a real file, one variant each. Rejected: Amount 0 / 10001 / missing, unknown or missing Type, LifeRemaining 0 / negative /
 	// above 86400, unknown class. Accepted: Amount 1, Amount 10000, LifeRemaining 86400 (boundaries). A rejected entry must leave no drop behind
 	// (a drop spawned deferred and never finished is still an actor of the world).
+	// Type EResourceType_MAX (three spellings) is rejected too: if the type is read with GetValueByNameString and only cast, the sentinel (7)
+	// becomes a drop of an invalid type -> Recreated is higher than expected, red.
 	// Mutation: a bound of ReadSave is missing or off by one -> the counts turn red; a rejected entry is not destroyed -> the live count line
 	//           turns red; a rejection stops the loop -> the recreated count turns red.
 	It("Criterion 6: drop entries that fail validation are rejected and counted and their boundaries are accepted", [this]()
@@ -692,6 +696,17 @@ void FSaveDemoParticipantsSpec::Define()
 		Variants.Add({ TEXT("LifeRemaining negative"), [](const TSharedPtr<FJsonObject>&, const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("LifeRemaining"), -5.0); } });
 		Variants.Add({ TEXT("LifeRemaining 86401"), [](const TSharedPtr<FJsonObject>&, const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("LifeRemaining"), 86401.0); } });
 		Variants.Add({ TEXT("unknown class"), [](const TSharedPtr<FJsonObject>& Entry, const TSharedPtr<FJsonObject>&) { Entry->SetStringField(TEXT("Class"), TEXT("/Script/Spooky_Spores.NoSuchDropClass")); } });
+		// The sentinel value of the enum (EResourceType_MAX, the 8th value that UHT adds) is not a resource: it is named the way the file names a
+		// real type (the prefix is read from the pristine entry, a Wheat) and in the two other usual spellings, so that the refusal cannot come
+		// from a spelling the parser would not recognise anyway.
+		Variants.Add({ TEXT("Type is the enum sentinel with the file prefix"), [](const TSharedPtr<FJsonObject>&, const TSharedPtr<FJsonObject>& Data)
+		{
+			FString Current;
+			Data->TryGetStringField(TEXT("Type"), Current);
+			Data->SetStringField(TEXT("Type"), Current.LeftChop(5) + TEXT("EResourceType_MAX"));
+		} });
+		Variants.Add({ TEXT("Type is EResourceType_MAX"), [](const TSharedPtr<FJsonObject>&, const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("Type"), TEXT("EResourceType_MAX")); } });
+		Variants.Add({ TEXT("Type is EResourceType::EResourceType_MAX"), [](const TSharedPtr<FJsonObject>&, const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("Type"), TEXT("EResourceType::EResourceType_MAX")); } });
 		const int32 RejectedCount = Variants.Num();
 		Variants.Add({ TEXT("Amount 1"), [](const TSharedPtr<FJsonObject>&, const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("Amount"), 1.0); } });
 		Variants.Add({ TEXT("Amount 10000"), [](const TSharedPtr<FJsonObject>&, const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("Amount"), 10000.0); } });
@@ -742,6 +757,118 @@ void FSaveDemoParticipantsSpec::Define()
 		}
 		TestEqual(TEXT("the accepted drops are the pristine one and the boundaries"), FString::Join(AmountText, TEXT(",")), FString(TEXT("1,5,5,10000")));
 		TestTrue(TEXT("LifeRemaining 86400 is applied"), bFoundLongLife);
+	});
+
+	// Every real resource type survives the file, for the inventory and for the drops: a type that the (de)serialisation of the enum would drop
+	// or confuse shows up as a wrong total or a wrong "type:amount" pair. The amounts are distinct per type so that two swapped types cannot pass.
+	// The harness line fails when a type is added to EResourceType: this list has to follow (the hole would otherwise go unnoticed).
+	// Mutation: the type is written or read through its integer index of an older enum order, or one type is missing from the parser -> that type's
+	//           total (or its drop pair) is wrong, red; the load does nothing -> every total is orig + 1 instead of orig, red.
+	It("Criterion 10: every resource type round trips through the inventory and through a drop", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		const TArray<EResourceType> Types = {
+			EResourceType::Seed, EResourceType::Wheat, EResourceType::Wood, EResourceType::Stone,
+			EResourceType::Potion, EResourceType::Bone, EResourceType::Necrospore
+		};
+		const UEnum* TypeEnum = StaticEnum<EResourceType>();
+		if (!TestNotNull(TEXT("harness: the enum is reflected"), TypeEnum)) { return; }
+		TestEqual(TEXT("harness: the list covers every EResourceType value (update this test when a type is added)"), Types.Num(), TypeEnum->NumEnums() - 1);
+
+		UBaseInventorySubsystem* Inventory = UseInventory(16);
+		if (Inventory == nullptr) { return; }
+		TArray<FString> Expected;
+		for (int32 Index = 0; Index < Types.Num(); ++Index)
+		{
+			const int32 Amount = 10 + 3 * Index;
+			TestTrue(FString::Printf(TEXT("harness: add %s"), *TypeName(Types[Index])), Inventory->TryAddResource(Types[Index], Amount));
+			AResourceDrop* Drop = SpawnDrop(AResourceDrop::StaticClass(), Types[Index], 20 + Index, FTransform(FVector(200.0 * Index, 0.0, 50.0)));
+			if (!TestNotNull(TEXT("harness: drop spawned"), Drop)) { return; }
+			Expected.Add(FString::Printf(TEXT("%s:%d"), *TypeName(Types[Index]), 20 + Index));
+		}
+		Expected.Sort();
+		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
+
+		// Change the inventory so that a load that does nothing cannot pass.
+		for (const EResourceType Type : Types)
+		{
+			TestTrue(TEXT("harness: one more of each"), Inventory->TryAddResource(Type, 1));
+		}
+		FSaveLoadReport Report;
+		TestTrue(TEXT("LoadGame"), Env.Save->LoadGameWithReport(Slot1, Report));
+		TestEqual(TEXT("DynamicRecreated (one drop per type)"), Report.DynamicRecreated, Types.Num());
+		TestEqual(TEXT("DynamicRejected"), Report.DynamicRejected, 0);
+		for (int32 Index = 0; Index < Types.Num(); ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("inventory total of %s"), *TypeName(Types[Index])), Inventory->GetResourceCount(Types[Index]), 10 + 3 * Index);
+		}
+		TArray<FString> Actual;
+		for (const AResourceDrop* Drop : LiveDrops())
+		{
+			Actual.Add(FString::Printf(TEXT("%s:%d"), *TypeName(Drop->GetDropType()), Drop->GetAmount()));
+		}
+		Actual.Sort();
+		TestEqual(TEXT("the drops keep their type and amount"), FString::Join(Actual, TEXT("|")), FString::Join(Expected, TEXT("|")));
+	});
+
+	// The enum sentinel (EResourceType_MAX) in an inventory entry must be ignored like any unknown type, never stored in a slot. Three spellings,
+	// the first one built like the real entries (prefix read from a real Wheat entry). The control entries prove the load itself works.
+	// Mutation: the type is parsed with a cast of GetValueByNameString without checking the sentinel -> a slot holds Amount > 0 with the invalid
+	//           type 7, the "empty slot" lines turn red; an invalid entry aborts the section -> the Wheat control line turns red.
+	It("Criterion 10: an inventory entry with the enum sentinel type is ignored", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs();
+		UBaseInventorySubsystem* Inventory = UseInventory(10);
+		if (Inventory == nullptr) { return; }
+		TestTrue(TEXT("add Wheat"), Inventory->TryAddResource(EResourceType::Wheat, 1));
+		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
+
+		FString WheatName;
+		{
+			const TSharedPtr<FJsonObject> Data = SaveTest::SectionData(Env.ReadJson(Slot1), TEXT("Inventory"));
+			const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+			if (!TestTrue(TEXT("harness: a real entry exists"), Data.IsValid() && Data->TryGetArrayField(TEXT("Slots"), Entries) && Entries->Num() == 1
+				&& Entries->Last()->AsObject().IsValid() && Entries->Last()->AsObject()->TryGetStringField(TEXT("Type"), WheatName)
+				&& WheatName.EndsWith(TEXT("Wheat")))) { return; }
+		}
+		const FString Prefix = WheatName.LeftChop(5);
+		const TArray<FString> SentinelNames = { Prefix + TEXT("EResourceType_MAX"), TEXT("EResourceType_MAX"), TEXT("EResourceType::EResourceType_MAX") };
+		const bool bEdited = EditSlot(Slot1, [&SentinelNames, &WheatName](const TSharedPtr<FJsonObject>& Root)
+		{
+			const TSharedPtr<FJsonObject> Data = SaveTest::SectionData(Root, TEXT("Inventory"));
+			if (!Data.IsValid()) { return; }
+			TArray<TSharedPtr<FJsonValue>> List;
+			const auto AddEntry = [&List](int32 SlotIndex, const FString& Type, double Amount)
+			{
+				const TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+				Entry->SetNumberField(TEXT("Slot"), SlotIndex);
+				Entry->SetStringField(TEXT("Type"), Type);
+				Entry->SetNumberField(TEXT("Amount"), Amount);
+				List.Add(MakeShared<FJsonValueObject>(Entry));
+			};
+			AddEntry(0, WheatName, 10.0); // control: spelled exactly like a real entry
+			for (int32 Index = 0; Index < SentinelNames.Num(); ++Index)
+			{
+				AddEntry(1 + Index, SentinelNames[Index], 3.0);
+			}
+			Data->SetArrayField(TEXT("Slots"), List);
+		});
+		if (!bEdited) { return; }
+
+		Inventory->TryAddResource(EResourceType::Bone, 5); // must disappear: the section replaces the content
+		FSaveLoadReport Report;
+		TestTrue(TEXT("LoadGame"), Env.Save->LoadGameWithReport(Slot1, Report));
+		TestEqual(TEXT("the section is accepted"), Report.Applied, 1);
+		const TArray<FInventorySlot>& Now = Inventory->GetSlots();
+		if (!TestEqual(TEXT("the slot count is unchanged"), Now.Num(), 10)) { return; }
+		TestEqual(TEXT("control: the valid entry (slot 0) is applied"), Now[0].Amount, 10);
+		TestTrue(TEXT("control: with its type"), Now[0].Type == EResourceType::Wheat);
+		for (int32 Index = 0; Index < SentinelNames.Num(); ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("the sentinel entry %d left its slot empty"), Index), Now[1 + Index].Amount, 0);
+		}
+		TestEqual(TEXT("Bone (previous content) is gone"), Inventory->GetResourceCount(EResourceType::Bone), 0);
 	});
 
 	// A restored drop is pickable at once (no PickupDelay), a fresh one is not: the control proves the delay exists in this world.

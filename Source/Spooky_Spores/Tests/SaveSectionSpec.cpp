@@ -203,6 +203,28 @@ void FSaveSectionSpec::Define()
 		TestEqual(TEXT("control value"), Out, 1.0f);
 	});
 
+	// A JSON number can be finite as a double yet not fit in a float: the narrowing would turn it into an infinity. With +-infinity bounds, only a
+	// check done on the float result (or against FLT_MAX) can refuse it; a finiteness test on the double alone lets it through.
+	// Mutation: the finiteness / range check is done on the double before the narrowing -> 1e39 is returned as an infinity with true, red;
+	//           the check is removed -> same; the limit is too strict (refuses 3e38) -> the control line turns red.
+	It("Criterion 5: a finite number above FLT_MAX is refused by TryGetFloat and the output is untouched", [this]()
+	{
+		const float Inf = SaveTest::InfValue();
+		const TSharedPtr<FJsonObject> Raw = MakeShared<FJsonObject>();
+		Raw->SetNumberField(TEXT("TooBig"), 1.0e39);
+		Raw->SetNumberField(TEXT("TooNegative"), -1.0e39);
+		Raw->SetNumberField(TEXT("JustFits"), 3.0e38);
+		const FSaveSection Section(Raw);
+
+		float Out = FloatSentinel;
+		TestFalse(TEXT("1e39 with infinite bounds"), Section.TryGetFloat(TEXT("TooBig"), Out, -Inf, Inf));
+		TestEqual(TEXT("output untouched after 1e39"), Out, FloatSentinel);
+		TestFalse(TEXT("-1e39 with infinite bounds"), Section.TryGetFloat(TEXT("TooNegative"), Out, -Inf, Inf));
+		TestEqual(TEXT("output untouched after -1e39"), Out, FloatSentinel);
+		TestTrue(TEXT("control: 3e38 fits in a float and is accepted"), Section.TryGetFloat(TEXT("JustFits"), Out, -Inf, Inf));
+		TestEqual(TEXT("control value"), Out, 3.0e38f);
+	});
+
 	// Mutation: TryGetVector checks only the range / type, not each component -> the false lines turn red.
 	It("Criterion 5: a vector with a NaN or infinite component is refused", [this]()
 	{

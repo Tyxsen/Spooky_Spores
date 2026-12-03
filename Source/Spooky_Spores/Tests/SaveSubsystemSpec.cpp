@@ -30,7 +30,10 @@
 #include "Save/SaveSubsystem.h"
 #include "Engine/World.h"
 #include "Engine/EngineTypes.h"
+#include "EngineDefines.h"
 #include "EngineUtils.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -80,6 +83,29 @@ namespace SaveSubsystemSpecPrivate
 			NewMetadata->SetStringField(TEXT("Padding"), FString::ChrN(Characters, TEXT('x')));
 			Root->SetObjectField(TEXT("Metadata"), NewMetadata);
 		}
+	}
+
+	// A copy of a Dynamic entry (the copy can then be edited without touching the original).
+	TSharedPtr<FJsonValue> CloneEntry(const TSharedPtr<FJsonObject>& Template)
+	{
+		return MakeShared<FJsonValueObject>(SaveTest::ShallowCopy(Template));
+	}
+
+	// Replaces the Dynamic array of a file that holds exactly one entry: Build receives that entry and fills the new list. False (and the file is
+	// left alone) if the file does not hold exactly one entry; the callers check the resulting entry count.
+	bool RewriteDynamicList(const TSharedPtr<FJsonObject>& Root,
+		TFunctionRef<void(const TSharedPtr<FJsonObject>&, TArray<TSharedPtr<FJsonValue>>&)> Build)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Dynamic = nullptr;
+		if (!Root->TryGetArrayField(TEXT("Dynamic"), Dynamic) || Dynamic->Num() != 1)
+		{
+			return false;
+		}
+		const TSharedPtr<FJsonObject> Template = (*Dynamic)[0]->AsObject();
+		TArray<TSharedPtr<FJsonValue>> List;
+		Build(Template, List);
+		Root->SetArrayField(TEXT("Dynamic"), List);
+		return true;
 	}
 
 	TArray<uint8> LongBinary()
@@ -417,6 +443,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 1: the file holds only the registered participants and sorted by key", [this]()
 	{
 		if (!RequireEnv()) { return; }
+		IgnoreLogs(); // the second UnregisterParticipant may log
 		MakeParticipant(TEXT("Key_Zeta"), 1);
 		MakeParticipant(TEXT("Key_Alpha"), 2);
 		MakeParticipant(TEXT("Key_Mid"), 3);
@@ -449,6 +476,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 1 (edge): a destroyed participant is ignored and its key can be registered again", [this]()
 	{
 		if (!RequireEnv()) { return; }
+		IgnoreLogs(); // purging a dead entry may log
 		MakeParticipant(TEXT("Gc_Keeper"), 1);
 		USaveTestParticipant* Doomed = MakeParticipant(TEXT("Gc_Doomed"), 2);
 		const TWeakObjectPtr<USaveTestParticipant> WeakDoomed(Doomed);
@@ -669,6 +697,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 3: an unknown section is counted and ignored and is not written back and a late participant receives nothing", [this]()
 	{
 		if (!RequireEnv()) { return; }
+		IgnoreLogs(); // an unknown section may be logged
 		USaveTestParticipant* A = MakeParticipant(TEXT("Unk_A"), 1);
 		USaveTestParticipant* B = MakeParticipant(TEXT("Unk_B"), 2);
 		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
@@ -699,6 +728,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 3: a participant without a section keeps its state and ReadSave is not called", [this]()
 	{
 		if (!RequireEnv()) { return; }
+		IgnoreLogs(); // a missing section may be logged
 		USaveTestParticipant* A = MakeParticipant(TEXT("Miss_A"), 1);
 		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
 		USaveTestParticipant* B = MakeParticipant(TEXT("Miss_B"), 77); // registered after the save: no section in the file
@@ -719,6 +749,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 3: a ReadSave that returns false is counted refused and the other participants are applied", [this]()
 	{
 		if (!RequireEnv()) { return; }
+		IgnoreLogs(); // a refused section may be logged
 		USaveTestParticipant* A = MakeParticipant(TEXT("Refuse_A"), 5);
 		USaveTestParticipant* B = MakeParticipant(TEXT("Refuse_B"), 6);
 		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
@@ -839,29 +870,6 @@ void FSaveSubsystemSpec::Define()
 		TestFalse(TEXT("DoesSlotExist is false"), Env.Save->DoesSlotExist(TEXT("NeverSaved")));
 	});
 
-	// A real JSON file can carry a number beyond double range ("1e999"). Depending on the parser it becomes an infinity or the file is refused:
-	// both are acceptable, an infinity reaching a participant is not (the fake reads floats with unbounded limits, so only the finiteness
-	// check can stop it). Honest scope: vacuous if the parser itself refuses the file; the deterministic check is in SaveSectionSpec.
-	// Mutation: TryGetFloat has no finiteness check and the parser yields infinity -> the participant holds infinity, red.
-	It("Criterion 5 (file): a numeric overflow in a file never reaches a participant as an infinity", [this]()
-	{
-		if (!RequireEnv()) { return; }
-		IgnoreLogs();
-		USaveTestParticipant* A = MakeParticipant(TEXT("Ovf_A"), 5);
-		A->FloatValue = 777777.0f;
-		TestTrue(TEXT("harness: SaveGame"), Env.Save->SaveGame(Slot1));
-		FString Text;
-		const FString Path = Env.SlotFile(Slot1);
-		if (!TestTrue(TEXT("harness: the file is readable"), !Path.IsEmpty() && FFileHelper::LoadFileToString(Text, *Path))) { return; }
-		if (!TestTrue(TEXT("harness: the float token is in the file"), Text.Contains(TEXT("777777")))) { return; }
-		Text = Text.Replace(TEXT("777777"), TEXT("1e999"));
-		TestTrue(TEXT("harness: forged file written"), FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
-
-		A->FloatValue = 2.0f;
-		Env.Save->LoadGame(Slot1);
-		TestTrue(TEXT("the participant never holds a NaN or an infinity"), FMath::IsFinite(A->FloatValue));
-	});
-
 	// ------------------------------------------------------------------------------------------------------------------------------
 	// C7: identity of the participants
 	// ------------------------------------------------------------------------------------------------------------------------------
@@ -872,6 +880,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 7: placed actors of the same name in two successive worlds each get their own state back", [this]()
 	{
 		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs(); // a stale registration may log when it is purged
 		const auto SpawnPlaced = [this](const TCHAR* Name, int32 Value) -> ASaveTestPlacedActor*
 		{
 			FActorSpawnParameters Params;
@@ -1136,6 +1145,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 9: ListSlots DeleteSlot and ReadSlotHeader (UTC date and participant metadata) work without applying anything", [this]()
 	{
 		if (!RequireEnv()) { return; }
+		IgnoreLogs(); // reading the header of a deleted slot may log
 		USaveTestParticipant* P1 = MakeParticipant(TEXT("Head_P1"), 1);
 		USaveTestParticipant* P2 = MakeParticipant(TEXT("Head_P2"), 2);
 		P1->Metadata.Add(FName(TEXT("Wave")), TEXT("3"));
@@ -1194,6 +1204,7 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 9: a requested slot is applied once through ApplyPendingLoad", [this]()
 	{
 		if (!RequireEnv()) { return; }
+		IgnoreLogs(); // ApplyPendingLoad with nothing pending may log
 		USaveTestParticipant* P = MakeParticipant(TEXT("Pend_P"), 1);
 		TestTrue(TEXT("SaveGame"), Env.Save->SaveGame(Slot1));
 		TestFalse(TEXT("nothing pending at first"), Env.Save->HasPendingLoad());
@@ -1333,9 +1344,11 @@ void FSaveSubsystemSpec::Define()
 		TestEqual(TEXT("no actor without the interface was left in the world"), PlainCount, 0);
 	});
 
-	// Mutation: the cap is removed -> 1001 actors are recreated, red; the cap counts rejected entries as recreated -> the sum line turns red.
-	// Tolerant on purpose: the spec says "more than MaxDynamicActors: logged rejection" without saying which entries are kept.
-	It("Criterion 6 (core): more dynamic entries than MaxDynamicActors (1000) are rejected beyond the limit", [this]()
+	// The cap is exact: 1000 entries are all recreated and a 1001st is the only one rejected (the spec gives the cap, not which entry is cut;
+	// with identical entries the counts do not depend on it).
+	// Mutation: the cap is removed -> 1001 are recreated, red; the cap is off by one low (999) -> the first phase has 1 rejected, red;
+	//           off by one high (1001) -> the second phase has 0 rejected, red; a rejected entry is counted as recreated -> the sum lines turn red.
+	It("Criterion 6 (core): exactly MaxDynamicActors (1000) entries are recreated and the 1001st is rejected", [this]()
 	{
 		if (!RequireEnv() || !StartWorld()) { return; }
 		IgnoreLogs();
@@ -1344,24 +1357,342 @@ void FSaveSubsystemSpec::Define()
 		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
 		const bool bEdited = EditSlot(Slot1, [](const TSharedPtr<FJsonObject>& Root)
 		{
-			const TArray<TSharedPtr<FJsonValue>>* Dynamic = nullptr;
-			if (!Root->TryGetArrayField(TEXT("Dynamic"), Dynamic) || Dynamic->Num() != 1) { return; }
-			TArray<TSharedPtr<FJsonValue>> List;
-			for (int32 Index = 0; Index < 1001; ++Index)
+			RewriteDynamicList(Root, [](const TSharedPtr<FJsonObject>& Template, TArray<TSharedPtr<FJsonValue>>& List)
 			{
-				List.Add((*Dynamic)[0]);
-			}
-			Root->SetArrayField(TEXT("Dynamic"), List);
+				for (int32 Index = 0; Index < 1000; ++Index)
+				{
+					List.Add(CloneEntry(Template));
+				}
+			});
 		});
 		if (!bEdited) { return; }
+		TestEqual(TEXT("harness: 1000 dynamic entries in the file"), SaveTest::DynamicCount(Env.ReadJson(Slot1)), 1000);
+
+		FSaveLoadReport AtCap;
+		TestTrue(TEXT("LoadGame with exactly the cap"), Env.Save->LoadGameWithReport(Slot1, AtCap));
+		TestEqual(TEXT("at the cap: all 1000 recreated"), AtCap.DynamicRecreated, 1000);
+		TestEqual(TEXT("at the cap: none rejected"), AtCap.DynamicRejected, 0);
+		TestEqual(TEXT("at the cap: 1000 live actors"), LiveDynamics().Num(), 1000);
+
+		const bool bExtended = EditSlot(Slot1, [](const TSharedPtr<FJsonObject>& Root)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Dynamic = nullptr;
+			if (!Root->TryGetArrayField(TEXT("Dynamic"), Dynamic) || Dynamic->Num() != 1000) { return; }
+			TArray<TSharedPtr<FJsonValue>> List = *Dynamic;
+			List.Add(List[0]);
+			Root->SetArrayField(TEXT("Dynamic"), List);
+		});
+		if (!bExtended) { return; }
 		TestEqual(TEXT("harness: 1001 dynamic entries in the file"), SaveTest::DynamicCount(Env.ReadJson(Slot1)), 1001);
 
+		FSaveLoadReport OverCap;
+		Env.Save->LoadGameWithReport(Slot1, OverCap);
+		TestEqual(TEXT("over the cap: exactly 1000 recreated"), OverCap.DynamicRecreated, 1000);
+		TestEqual(TEXT("over the cap: exactly 1 rejected"), OverCap.DynamicRejected, 1);
+		TestEqual(TEXT("over the cap: 1000 live actors"), LiveDynamics().Num(), 1000);
+	});
+
+	// Class paths longer than 512 characters would assert in the engine if they became an FName: the entry must be refused before.
+	// 512 exactly cannot name a real class either, so it is rejected whatever the limit (the spec says "longer than 512 is rejected": the boundary
+	// only has to be counted and not crash).
+	// Mutation: the length check is removed and the string reaches FName / TryLoadClass -> assertion or crash on the 2000 character entry, red;
+	//           the entry is dropped without being counted -> the DynamicRejected line turns red; the whole file is refused for one bad
+	//           entry -> LoadGame false / the keyed participant is not restored, red.
+	It("Criterion 6 (core): dynamic entries with a very long class path are rejected without crash and the file stays usable", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs();
+		ASaveTestDynamicActor* Keeper = SpawnDynamic(5, FVector(10.0, 0.0, 0.0), FRotator::ZeroRotator);
+		USaveTestParticipant* Keyed = MakeParticipant(TEXT("Long_K"), 7);
+		if (!TestNotNull(TEXT("harness: dynamic actor spawned"), Keeper)) { return; }
+		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
+
+		const FString Prefix(TEXT("/Script/Spooky_Spores."));
+		const TArray<int32> Lengths = { 2000, 513, 512 };
+		TArray<FString> LongClasses;
+		for (const int32 Length : Lengths)
+		{
+			LongClasses.Add(Prefix + FString::ChrN(Length - Prefix.Len(), TEXT('A')));
+			TestEqual(TEXT("harness: the class path has the intended length"), LongClasses.Last().Len(), Length);
+		}
+		const bool bEdited = EditSlot(Slot1, [&LongClasses](const TSharedPtr<FJsonObject>& Root)
+		{
+			RewriteDynamicList(Root, [&LongClasses](const TSharedPtr<FJsonObject>& Template, TArray<TSharedPtr<FJsonValue>>& List)
+			{
+				List.Add(CloneEntry(Template));
+				for (const FString& LongClass : LongClasses)
+				{
+					const TSharedPtr<FJsonObject> Clone = SaveTest::ShallowCopy(Template);
+					Clone->SetStringField(TEXT("Class"), LongClass);
+					List.Add(MakeShared<FJsonValueObject>(Clone));
+				}
+			});
+		});
+		if (!bEdited) { return; }
+		TestEqual(TEXT("harness: the file holds 4 dynamic entries"), SaveTest::DynamicCount(Env.ReadJson(Slot1)), 4);
+
+		Keyed->IntValue = 0;
 		FSaveLoadReport Report;
-		Env.Save->LoadGameWithReport(Slot1, Report);
-		TestEqual(TEXT("every entry is either recreated or rejected"), Report.DynamicRecreated + Report.DynamicRejected, 1001);
-		TestTrue(FString::Printf(TEXT("at most 1000 are recreated (got %d)"), Report.DynamicRecreated), Report.DynamicRecreated <= 1000);
-		TestTrue(TEXT("at least one is rejected"), Report.DynamicRejected >= 1);
-		TestEqual(TEXT("the live actors are the recreated ones"), LiveDynamics().Num(), Report.DynamicRecreated);
+		TestTrue(TEXT("LoadGame still returns true"), Env.Save->LoadGameWithReport(Slot1, Report));
+		TestTrue(TEXT("the file is usable"), Report.bFileUsable);
+		TestEqual(TEXT("DynamicRecreated (the valid entry)"), Report.DynamicRecreated, 1);
+		TestEqual(TEXT("DynamicRejected (the three long class paths)"), Report.DynamicRejected, 3);
+		TestEqual(TEXT("the keyed participant was applied"), Keyed->IntValue, 7);
+		TestEqual(TEXT("one live dynamic actor"), LiveDynamics().Num(), 1);
+
+		Keyed->IntValue = 8;
+		TestTrue(TEXT("the subsystem still saves"), Env.Save->SaveGame(Slot1));
+		Keyed->IntValue = 0;
+		TestTrue(TEXT("and still loads"), Env.Save->LoadGame(Slot1));
+		TestEqual(TEXT("with the new state"), Keyed->IntValue, 8);
+	});
+
+	// A location component beyond WORLD_MAX is garbage (hand edited file): the entry is rejected. The accepted control stays under HALF_WORLD_MAX,
+	// so it passes whichever of the two limits the core uses (the spec does not give the exact bound).
+	// The JSON shape of Location is not in the spec: a list or an X / Y / Z object is detected at run time.
+	// Mutation: the bound check is removed -> the 1e30 entry spawns an actor at 1e30, Recreated is 5 and Rejected 0, red;
+	//           only X is checked -> the Y and Z cases turn the counts red; a magnitude test without the sign -> the -1e30 case, red;
+	//           the bound is too strict (rejects normal positions) -> the control entry is not recreated, red.
+	It("Criterion 6 (core): a dynamic entry with a location beyond WORLD_MAX is rejected and counted", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs();
+		ASaveTestDynamicActor* Keeper = SpawnDynamic(5, FVector(10.0, 0.0, 0.0), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("harness: dynamic actor spawned"), Keeper)) { return; }
+		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
+
+		const double NearLimit = 0.4 * WORLD_MAX;
+		struct FPose { int32 Axis; double Number; };
+		const TArray<FPose> BadPoses = { { 0, 1e30 }, { 1, -1e30 }, { 2, 2.0 * WORLD_MAX } };
+		bool bShapeKnown = true;
+		const bool bEdited = EditSlot(Slot1, [&](const TSharedPtr<FJsonObject>& Root)
+		{
+			RewriteDynamicList(Root, [&](const TSharedPtr<FJsonObject>& Template, TArray<TSharedPtr<FJsonValue>>& List)
+			{
+				List.Add(CloneEntry(Template));
+				for (const FPose& Pose : BadPoses)
+				{
+					const TSharedPtr<FJsonObject> Clone = SaveTest::ShallowCopy(Template);
+					bShapeKnown &= SaveTest::SetLocationComponent(Clone, Pose.Axis, Pose.Number);
+					List.Add(MakeShared<FJsonValueObject>(Clone));
+				}
+				const TSharedPtr<FJsonObject> Near = SaveTest::ShallowCopy(Template);
+				bShapeKnown &= SaveTest::SetLocationComponent(Near, 2, NearLimit);
+				List.Add(MakeShared<FJsonValueObject>(Near));
+			});
+		});
+		if (!bEdited) { return; }
+		if (!TestTrue(TEXT("harness: the Location of an entry is a list or an X / Y / Z object"), bShapeKnown)) { return; }
+		TestEqual(TEXT("harness: the file holds 5 dynamic entries"), SaveTest::DynamicCount(Env.ReadJson(Slot1)), 5);
+
+		FSaveLoadReport Report;
+		TestTrue(TEXT("LoadGame"), Env.Save->LoadGameWithReport(Slot1, Report));
+		TestEqual(TEXT("DynamicRecreated (the template and the one just below the limit)"), Report.DynamicRecreated, 2);
+		TestEqual(TEXT("DynamicRejected (the three beyond the limit)"), Report.DynamicRejected, 3);
+		const TArray<ASaveTestDynamicActor*> Live = LiveDynamics();
+		TestEqual(TEXT("two live dynamic actors"), Live.Num(), 2);
+		bool bNearFound = false;
+		for (const ASaveTestDynamicActor* Actor : Live)
+		{
+			bNearFound |= FMath::Abs(Actor->GetActorLocation().Z - NearLimit) < 1.0;
+			TestTrue(TEXT("no live actor sits beyond the limit"), Actor->GetActorLocation().GetAbsMax() < WORLD_MAX);
+		}
+		TestTrue(TEXT("the actor just below the limit was placed there"), bNearFound);
+	});
+
+	// A refused file must leave the world as it was: validation happens BEFORE the old dynamic actors are destroyed. The refusals cover the
+	// header fields (FormatVersion, SavedAtUtc) as well as raw damage. Some of them are not stated by the spec (FormatVersion 0 or fractional
+	// or absent, SavedAtUtc absent or invalid): they follow the coordinator's brief, see the report.
+	// Mutation: the old dynamic actors are destroyed before the file is parsed / validated -> the actor is gone after the refused load, red;
+	//           a refused file still calls a keyed participant -> the ReadCalls line, red; a header check is missing -> that case loads (true), red;
+	//           the control at the end (a valid file replaces the actor) fails if dynamics are never destroyed, so the test cannot pass by
+	//           doing nothing.
+	It("Criterion 6 (core): a refused file leaves the live dynamic actors alive and untouched", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs();
+		USaveTestParticipant* Keyed = MakeParticipant(TEXT("Refused_K"), 5);
+		ASaveTestDynamicActor* Spawned = SpawnDynamic(11, FVector(1.0, 2.0, 3.0), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("harness: dynamic actor spawned"), Spawned)) { return; }
+		const TWeakObjectPtr<ASaveTestDynamicActor> Weak(Spawned);
+
+		struct FCase { const TCHAR* Name; TFunction<bool(const FString&)> Forge; };
+		const auto JsonForge = [](TFunction<void(const TSharedPtr<FJsonObject>&)> Apply) -> TFunction<bool(const FString&)>
+		{
+			return [Apply](const FString& Path)
+			{
+				const TSharedPtr<FJsonObject> Root = SaveTest::ReadJsonFile(Path);
+				if (!Root.IsValid()) { return false; }
+				Apply(Root);
+				return SaveTest::WriteJsonFile(Path, Root);
+			};
+		};
+		TArray<FCase> Cases;
+		Cases.Add({ TEXT("truncated JSON"), [](const FString& Path)
+		{
+			TArray<uint8> Bytes;
+			if (!SaveTest::ReadFileBytes(Path, Bytes) || Bytes.Num() < 8) { return false; }
+			Bytes.SetNum(Bytes.Num() / 2);
+			return SaveTest::WriteFileBytes(Path, Bytes);
+		} });
+		Cases.Add({ TEXT("root is an array"), [](const FString& Path) { return SaveTest::WriteFileBytes(Path, SaveTest::ToBytes(TEXT("[1, 2]"))); } });
+		Cases.Add({ TEXT("FormatVersion above the known one"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->SetNumberField(TEXT("FormatVersion"), 2.0); }) });
+		Cases.Add({ TEXT("FormatVersion 0"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->SetNumberField(TEXT("FormatVersion"), 0.0); }) });
+		Cases.Add({ TEXT("FormatVersion fractional"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->SetNumberField(TEXT("FormatVersion"), 1.5); }) });
+		Cases.Add({ TEXT("FormatVersion is a string"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->SetField(TEXT("FormatVersion"), SaveTest::JsonString(TEXT("1"))); }) });
+		Cases.Add({ TEXT("FormatVersion absent"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->RemoveField(TEXT("FormatVersion")); }) });
+		Cases.Add({ TEXT("SavedAtUtc absent"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->RemoveField(TEXT("SavedAtUtc")); }) });
+		Cases.Add({ TEXT("SavedAtUtc is not a date"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->SetField(TEXT("SavedAtUtc"), SaveTest::JsonString(TEXT("not a date"))); }) });
+		Cases.Add({ TEXT("Sections is an array"), JsonForge([](const TSharedPtr<FJsonObject>& Root) { Root->SetField(TEXT("Sections"), SaveTest::JsonArray()); }) });
+
+		for (const FCase& Case : Cases)
+		{
+			const FString What(Case.Name);
+			if (!TestTrue(FString::Printf(TEXT("%s: harness, the dynamic actor is still there"), *What), Weak.IsValid())) { break; }
+			ASaveTestDynamicActor* Live = Weak.Get();
+			Live->Value = 11;
+			Keyed->IntValue = 5;
+			if (!TestTrue(FString::Printf(TEXT("%s: harness, a clean file is saved"), *What), Env.Save->SaveGame(Slot1))) { break; }
+			const FString Path = Env.SlotFile(Slot1);
+			if (!TestTrue(FString::Printf(TEXT("%s: harness, the damage is forged"), *What), !Path.IsEmpty() && Case.Forge(Path))) { break; }
+
+			// Anything the load could wrongly do now shows: the state differs from the saved one.
+			Live->Value = 77;
+			Live->ReadCalls = 0;
+			Keyed->IntValue = 123;
+			Keyed->ReadCalls = 0;
+			FSaveLoadReport Report;
+			TestFalse(FString::Printf(TEXT("%s: LoadGame returns false"), *What), Env.Save->LoadGameWithReport(Slot1, Report));
+			TestFalse(FString::Printf(TEXT("%s: the file is unusable"), *What), Report.bFileUsable);
+			TestEqual(FString::Printf(TEXT("%s: no participant called"), *What), Keyed->ReadCalls, 0);
+			TestEqual(FString::Printf(TEXT("%s: the keyed state is untouched"), *What), Keyed->IntValue, 123);
+			TestEqual(FString::Printf(TEXT("%s: nothing recreated"), *What), Report.DynamicRecreated, 0);
+			TestTrue(FString::Printf(TEXT("%s: the old dynamic actor is still alive"), *What), Weak.IsValid() && IsValid(Weak.Get()));
+			TestEqual(FString::Printf(TEXT("%s: it was not read"), *What), Live->ReadCalls, 0);
+			TestEqual(FString::Printf(TEXT("%s: it kept its state"), *What), Live->Value, 77);
+			TestEqual(FString::Printf(TEXT("%s: it is the only dynamic actor"), *What), LiveDynamics().Num(), 1);
+		}
+
+		// Control: a valid file does replace the actor, so the test above could have failed.
+		if (!Weak.IsValid()) { return; }
+		Weak->Value = 11;
+		Keyed->IntValue = 5;
+		TestTrue(TEXT("control: a clean file is saved"), Env.Save->SaveGame(Slot1));
+		Weak->Value = 77;
+		TestTrue(TEXT("control: the clean file loads"), Env.Save->LoadGame(Slot1));
+		TestFalse(TEXT("control: the old actor was destroyed by a valid load"), Weak.IsValid() && IsValid(Weak.Get()));
+		const TArray<ASaveTestDynamicActor*> Recreated = LiveDynamics();
+		if (TestEqual(TEXT("control: one recreated actor"), Recreated.Num(), 1))
+		{
+			TestEqual(TEXT("control: with the saved state"), Recreated[0]->Value, 11);
+		}
+	});
+
+	// Order of a load: validate the file, destroy the old dynamic actors, apply the keyed sections, recreate the dynamic actors. A keyed ReadSave
+	// that looks at the world must see the old actors gone (they would otherwise still react, e.g. credit an inventory that is being restored)
+	// and the new ones not yet there.
+	// Mutation: the keyed sections are applied before the old actors are destroyed -> OldAlive is 2, red;
+	//           the dynamic actors are recreated before the keyed sections -> LiveAtRead is 2, red;
+	//           the keyed participant is not read at all -> the probe flag line turns red.
+	It("Criterion 6 (core): the old dynamic actors are gone and the new ones not yet created when a keyed ReadSave runs", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		ASaveTestDynamicActor* D1 = SpawnDynamic(11, FVector(1.0, 0.0, 0.0), FRotator::ZeroRotator);
+		ASaveTestDynamicActor* D2 = SpawnDynamic(22, FVector(2.0, 0.0, 0.0), FRotator::ZeroRotator);
+		USaveTestParticipant* Keyed = MakeParticipant(TEXT("Probe_K"), 1);
+		if (!TestTrue(TEXT("harness: two dynamic actors spawned"), D1 != nullptr && D2 != nullptr)) { return; }
+		const TWeakObjectPtr<ASaveTestDynamicActor> Weak1(D1);
+		const TWeakObjectPtr<ASaveTestDynamicActor> Weak2(D2);
+		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
+		Keyed->IntValue = 0;
+
+		bool bProbeRan = false;
+		int32 OldAlive = -1;
+		int32 LiveAtRead = -1;
+		Keyed->OnRead = [&]()
+		{
+			bProbeRan = true;
+			OldAlive = (Weak1.IsValid() ? 1 : 0) + (Weak2.IsValid() ? 1 : 0);
+			LiveAtRead = LiveDynamics().Num();
+		};
+		FSaveLoadReport Report;
+		TestTrue(TEXT("LoadGame"), Env.Save->LoadGameWithReport(Slot1, Report));
+		Keyed->OnRead = nullptr;
+
+		TestTrue(TEXT("the keyed ReadSave ran"), bProbeRan);
+		TestEqual(TEXT("no old dynamic actor was alive during the keyed ReadSave"), OldAlive, 0);
+		TestEqual(TEXT("no dynamic actor at all existed during the keyed ReadSave"), LiveAtRead, 0);
+		TestEqual(TEXT("the keyed state was applied"), Keyed->IntValue, 1);
+		TestEqual(TEXT("both dynamic actors were recreated afterwards"), Report.DynamicRecreated, 2);
+		TestEqual(TEXT("two live dynamic actors"), LiveDynamics().Num(), 2);
+	});
+
+	// A dynamic actor that writes a NaN fails the whole save, like a keyed participant (C8), and the log says whose fault it is.
+	// Mutation: the dynamic path is not checked for non-finite values -> SaveGame returns true or the bytes change, red;
+	//           the failure does not name the actor or its class -> the log line turns red; the old file is replaced before the check -> bytes differ, red.
+	It("Criterion 8: a dynamic actor that writes NaN makes SaveGame false and the old file stays intact", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		IgnoreLogs();
+		ASaveTestDynamicActor* D = SpawnDynamic(3, FVector(1.0, 0.0, 0.0), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("harness: dynamic actor spawned"), D)) { return; }
+		TestTrue(TEXT("harness: a clean save works"), Env.Save->SaveGame(Slot1));
+		TArray<uint8> Before;
+		TestTrue(TEXT("harness: bytes read"), Env.ReadBytes(Slot1, Before));
+
+		D->bWriteNaN = true;
+		D->Value = 4;
+		{
+			SaveTest::FSaveLogCapture Capture;
+			TestFalse(TEXT("SaveGame returns false"), Env.Save->SaveGame(Slot1));
+			TestTrue(TEXT("the actor or its class is named in the log"),
+				Capture.HasSaveLine(ELogVerbosity::Warning, D->GetName()) || Capture.HasSaveLine(ELogVerbosity::Warning, TEXT("SaveTestDynamicActor")));
+		}
+		TArray<uint8> After;
+		TestTrue(TEXT("bytes read again"), Env.ReadBytes(Slot1, After));
+		TestTrue(TEXT("the old file is intact"), Before == After);
+		TestFalse(TEXT("a failed save into a new slot creates nothing"), Env.Save->SaveGame(TEXT("Fresh")));
+		TestFalse(TEXT("the new slot does not exist"), Env.Save->DoesSlotExist(TEXT("Fresh")));
+
+		D->bWriteNaN = false;
+		TestTrue(TEXT("once the actor is fixed SaveGame works again"), Env.Save->SaveGame(Slot1));
+		D->Value = 0;
+		TestTrue(TEXT("and the file loads"), Env.Save->LoadGame(Slot1));
+		const TArray<ASaveTestDynamicActor*> Live = LiveDynamics();
+		if (TestEqual(TEXT("one recreated actor"), Live.Num(), 1))
+		{
+			TestEqual(TEXT("with the value of the last good save"), Live[0]->Value, 4);
+		}
+	});
+
+	// A participant that depends on itself is a cycle of one: the spec says the members of a cycle are refused (Error). It does NOT say what
+	// happens to a participant that depends on a member of a cycle without being in it: not tested, see the report.
+	// Mutation: self-dependency is ignored (the participant is read, ReadCalls 1) -> red; it is taken for a missing dependency (Warning, loaded)
+	//           -> the Error line and the counts turn red; it hangs or crashes the topological sort -> the free participant line turns red.
+	It("Criterion 2: a participant that depends on itself is refused as a cycle and logged as an error", [this]()
+	{
+		if (!RequireEnv()) { return; }
+		IgnoreLogs();
+		USaveTestParticipant* Self = MakeParticipant(TEXT("Self_Dep"), 1, false);
+		USaveTestParticipant* Free = MakeParticipant(TEXT("Self_Free"), 1, false);
+		Self->Dependencies = { FName(TEXT("Self_Dep")) };
+		TestTrue(TEXT("harness: registers"), Env.Save->RegisterParticipant(Self));
+		TestTrue(TEXT("harness: registers"), Env.Save->RegisterParticipant(Free));
+		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
+
+		Self->IntValue = 9;
+		Free->IntValue = 9;
+		FSaveLoadReport Report;
+		{
+			SaveTest::FSaveLogCapture Capture;
+			Env.Save->LoadGameWithReport(Slot1, Report);
+			TestTrue(TEXT("an Error is logged"), Capture.CountSave(ELogVerbosity::Error) >= 1);
+		}
+		TestEqual(TEXT("the self-dependent participant is refused"), Report.Refused, 1);
+		TestEqual(TEXT("the free participant is applied"), Report.Applied, 1);
+		TestEqual(TEXT("ReadSave not called on the self-dependent one"), Self->ReadCalls, 0);
+		TestEqual(TEXT("its state is untouched"), Self->IntValue, 9);
+		TestEqual(TEXT("the free participant is restored"), Free->IntValue, 1);
 	});
 
 	// Mutation: an actor without the interface is accepted (it would be saved as nothing and recreated as garbage) -> the false line turns red;
@@ -1370,7 +1701,8 @@ void FSaveSubsystemSpec::Define()
 	It("Criterion 6 (core): RegisterDynamicActor needs the interface and an unregistered or destroyed actor is not saved", [this]()
 	{
 		if (!RequireEnv() || !StartWorld()) { return; }
-		AActor* Plain = World->SpawnActor<ASaveTestPlainActor>(ASaveTestPlainActor::StaticClass(), FTransform::Identity);
+		IgnoreLogs(); // the core logs an Error when an actor without the interface is registered
+		AActor* Plain =World->SpawnActor<ASaveTestPlainActor>(ASaveTestPlainActor::StaticClass(), FTransform::Identity);
 		if (!TestNotNull(TEXT("harness: plain actor spawned"), Plain)) { return; }
 		TestFalse(TEXT("an actor without ISaveParticipant is refused"), Env.Save->RegisterDynamicActor(Plain));
 		TestFalse(TEXT("a null actor is refused"), Env.Save->RegisterDynamicActor(nullptr));
