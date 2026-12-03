@@ -8,6 +8,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineDefines.h"
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -36,6 +37,9 @@ namespace
 
 	// Metadata keys become FNames: a longer one is ignored rather than trusted.
 	constexpr int32 SaveMaxMetadataKeyLength = 128;
+
+	// A saved actor class path longer than this is rejected before it becomes a FName (limit 1023 per segment).
+	constexpr int32 SaveMaxClassPathLength = 512;
 
 	const TCHAR* const SaveFileExtension = TEXT(".json");
 }
@@ -607,9 +611,14 @@ bool USaveSubsystem::LoadGameWithReport(const FString& Slot, FSaveLoadReport& Ou
 	}
 	OutReport.bFileUsable = true;
 
-	// Keyed participants first, then the actors recreated from the file
+	// Order matters. The world is resolved first (a dynamic actor may be the only way to find it). The old dynamic actors
+	// go before anything is applied: a drop that a player was waiting on would otherwise pick itself up into the restored
+	// inventory, then be recreated from the file (duplicated resources). Then the keyed sections in dependency order,
+	// then the dynamic actors from the file.
+	UWorld* World = ResolveWorld();
+	DestroyDynamicActors();
 	ApplyKeyedSections(Parsed, OutReport);
-	RecreateDynamicActors(Parsed, OutReport);
+	RecreateDynamicActors(Parsed, World, OutReport);
 
 	UE_LOG(LogSave, Log, TEXT("LoadGame '%s': %d applied, %d refused, %d unknown sections, %d missing sections, %d actors recreated, %d rejected"),
 		*Slot, OutReport.Applied, OutReport.Refused, OutReport.UnknownSections, OutReport.MissingSections,
@@ -703,12 +712,9 @@ void USaveSubsystem::ApplyKeyedSections(FParsedSaveFile& Parsed, FSaveLoadReport
 	}
 }
 
-void USaveSubsystem::RecreateDynamicActors(const FParsedSaveFile& Parsed, FSaveLoadReport& Report)
+void USaveSubsystem::DestroyDynamicActors()
 {
-	// Taken before the old actors are destroyed: they may be the only way to find the world (tests)
-	UWorld* World = ResolveWorld();
-
-	// The previous dynamic actors are replaced, not duplicated. Reset first: their EndPlay then unregisters nothing.
+	// Iterate on a copy and reset the list first: the actors' EndPlay then unregisters nothing
 	const TArray<TWeakObjectPtr<AActor>> OldActors = DynamicActors;
 	DynamicActors.Reset();
 	for (const TWeakObjectPtr<AActor>& OldActor : OldActors)
@@ -718,7 +724,10 @@ void USaveSubsystem::RecreateDynamicActors(const FParsedSaveFile& Parsed, FSaveL
 			OldActor->Destroy();
 		}
 	}
+}
 
+void USaveSubsystem::RecreateDynamicActors(const FParsedSaveFile& Parsed, UWorld* World, FSaveLoadReport& Report)
+{
 	for (int32 Index = 0; Index < Parsed.Dynamic.Num(); ++Index)
 	{
 		if (Index >= SaveMaxDynamicActors)
@@ -748,6 +757,22 @@ void USaveSubsystem::RecreateDynamicActors(const FParsedSaveFile& Parsed, FSaveL
 			|| !Value->AsObject()->TryGetObjectField(TEXT("Data"), DataObject) || !DataObject || !DataObject->IsValid())
 		{
 			UE_LOG(LogSave, Warning, TEXT("Dynamic entry %d rejected: invalid fields"), Index);
+			++Report.DynamicRejected;
+			continue;
+		}
+
+		// Checked before any FSoftClassPath/FName is built from the file: a too long name asserts in FName
+		if (ClassPath.Len() > SaveMaxClassPathLength)
+		{
+			UE_LOG(LogSave, Warning, TEXT("Dynamic entry %d rejected: class path longer than %d characters"), Index, SaveMaxClassPathLength);
+			++Report.DynamicRejected;
+			continue;
+		}
+
+		// Finite is already checked; a position outside the world bounds cannot come from this game
+		if (FMath::Abs(Location.X) > WORLD_MAX || FMath::Abs(Location.Y) > WORLD_MAX || FMath::Abs(Location.Z) > WORLD_MAX)
+		{
+			UE_LOG(LogSave, Warning, TEXT("Dynamic entry %d rejected: location outside the world bounds"), Index);
 			++Report.DynamicRejected;
 			continue;
 		}

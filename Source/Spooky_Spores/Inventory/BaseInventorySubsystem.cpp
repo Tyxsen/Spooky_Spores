@@ -3,6 +3,7 @@
 
 #include "Inventory/BaseInventorySubsystem.h"
 
+#include "Resources/ResourceTypeParsing.h"
 #include "Save/SaveSubsystem.h"
 #include "Spooky_Spores.h"
 #include "UObject/Class.h"
@@ -84,7 +85,6 @@ bool UBaseInventorySubsystem::ReadSave(const FSaveSection& Section, int32 SavedV
 	}
 
 	// Entries are trimmed one by one (never clamped): a bad entry is logged and skipped, the others are kept
-	const UEnum* TypeEnum = StaticEnum<EResourceType>();
 	TArray<FInventorySlot> Restored;
 	Restored.Init(FInventorySlot(), Slots.Num());
 	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
@@ -99,13 +99,12 @@ bool UBaseInventorySubsystem::ReadSave(const FSaveSection& Section, int32 SavedV
 			continue;
 		}
 
-		const int64 TypeValue = TypeEnum->GetValueByNameString(TypeName);
-		if (TypeValue == INDEX_NONE || !TypeEnum->IsValidEnumValue(TypeValue))
+		EResourceType ReadType = EResourceType::Seed;
+		if (!ResourceTypeParsing::TryParse(TypeName, ReadType))
 		{
 			UE_LOG(LogSpooky_Spores, Warning, TEXT("Inventory save: entry %d ignored (unknown type '%s')"), EntryIndex, *TypeName);
 			continue;
 		}
-		const EResourceType ReadType = static_cast<EResourceType>(TypeValue);
 
 		int32 ReadAmount = 0;
 		if (!Entry.TryGetInt(TEXT("Amount"), ReadAmount, 1, GetStackMax(ReadType)))

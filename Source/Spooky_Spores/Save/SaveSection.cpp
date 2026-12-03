@@ -139,7 +139,14 @@ bool FSaveSection::TryGetFloat(FName Key, float& Out, float Min, float Max) cons
 		return false;
 	}
 
-	Out = static_cast<float>(Number);
+	// A finite double beyond FLT_MAX becomes infinity as a float: refused, Out untouched
+	const float Narrowed = static_cast<float>(Number);
+	if (!FMath::IsFinite(Narrowed))
+	{
+		return false;
+	}
+
+	Out = Narrowed;
 	return true;
 }
 

@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Resources/ResourceTypeParsing.h"
 #include "Save/SaveSubsystem.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
@@ -190,14 +191,13 @@ void AResourceDrop::WriteSave(FSaveSection& Section) const
 bool AResourceDrop::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 {
 	// Everything is validated before anything is changed
-	const UEnum* TypeEnum = StaticEnum<EResourceType>();
 	FString TypeName;
 	if (!Section.TryGetString(TEXT("Type"), TypeName))
 	{
 		return false;
 	}
-	const int64 TypeValue = TypeEnum->GetValueByNameString(TypeName);
-	if (TypeValue == INDEX_NONE || !TypeEnum->IsValidEnumValue(TypeValue))
+	EResourceType ReadType = EResourceType::Seed;
+	if (!ResourceTypeParsing::TryParse(TypeName, ReadType))
 	{
 		return false;
 	}
@@ -218,7 +218,7 @@ bool AResourceDrop::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 		return false;
 	}
 
-	DropType = static_cast<EResourceType>(TypeValue);
+	DropType = ReadType;
 	Amount = ReadAmount;
 	bHasLanded = bReadLanded;
 	RestoredLifeRemaining = ReadLifeRemaining;

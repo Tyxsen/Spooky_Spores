@@ -138,7 +138,11 @@ private:
 	TArray<TWeakInterfacePtr<ISaveParticipant>> CopyParticipants() const;
 
 	void ApplyKeyedSections(FParsedSaveFile& Parsed, FSaveLoadReport& Report);
-	void RecreateDynamicActors(const FParsedSaveFile& Parsed, FSaveLoadReport& Report);
+	// Destroys the registered dynamic actors (they are recreated from the file afterwards).
+	void DestroyDynamicActors();
+
+	// World is the one resolved before DestroyDynamicActors (it may depend on a dynamic actor that is gone since).
+	void RecreateDynamicActors(const FParsedSaveFile& Parsed, UWorld* World, FSaveLoadReport& Report);
 
 // -----------PROPERTIES-----------
 private:
