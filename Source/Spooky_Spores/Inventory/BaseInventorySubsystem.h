@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Resources/ResourceTypes.h"
+#include "Save/SaveParticipant.h"
 #include "BaseInventorySubsystem.generated.h"
 
 // Type, new total of that type in the shared inventory.
@@ -28,9 +29,10 @@ struct FInventorySlot
  * read and change it "remotely". A fixed number of slots (3 bars of 9), each holding one type up to a per-type stack size.
  * Every addition is atomic: if the whole quantity does not fit, nothing is added and nothing is broadcast.
  * The hotbar (4th bar) is a separate container and is not part of this class.
+ * Also a save participant (key "Inventory"): it registers itself in Initialize and leaves in Deinitialize.
  */
 UCLASS(Config = Game, BlueprintType)
-class SPOOKY_SPORES_API UBaseInventorySubsystem : public UWorldSubsystem
+class SPOOKY_SPORES_API UBaseInventorySubsystem : public UWorldSubsystem, public ISaveParticipant
 {
 	GENERATED_BODY()
 
@@ -39,6 +41,17 @@ public:
 	UBaseInventorySubsystem();
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	// ISaveParticipant: the non-empty slots only, as { Slot, Type (enum name), Amount }.
+	virtual FName GetSaveKey() const override;
+	virtual int32 GetSaveVersion() const override;
+	virtual void WriteSave(FSaveSection& Section) const override;
+	virtual bool ReadSave(const FSaveSection& Section, int32 SavedVersion) override;
+
+	// Replaces every slot at once (padded or cut to the current slot count), then broadcasts OnResourceChanged once
+	// per type present before or after. No validation: ReadSave does it.
+	void RestoreSlots(const TArray<FInventorySlot>& InSlots);
 
 	// Adds Amount (> 0) of Type, or nothing at all if it does not fit (returns false).
 	UFUNCTION(BlueprintCallable, Category = "Inventory")

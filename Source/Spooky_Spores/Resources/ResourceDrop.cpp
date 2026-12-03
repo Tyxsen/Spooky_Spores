@@ -7,7 +7,17 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Resources/ResourceTypeParsing.h"
+#include "Save/SaveSubsystem.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/Class.h"
+
+namespace
+{
+	// Bounds checked when a saved drop is read back (the file is untrusted)
+	constexpr int32 MaxSavedDropAmount = 10000;
+	constexpr float MaxSavedLifeRemaining = 86400.0f;
+}
 
 // Sets default values
 AResourceDrop::AResourceDrop()
@@ -32,29 +42,63 @@ void AResourceDrop::BeginPlay()
 	MeshComponent->OnComponentEndOverlap.AddDynamic(this, &AResourceDrop::OnMeshEndOverlap);
 	MeshComponent->OnComponentHit.AddDynamic(this, &AResourceDrop::OnMeshHit);
 
-	FVector DropVector = FMath::VRandCone(FVector::UpVector, FMath::DegreesToRadians(PopConeHalfAngle));
-	DropVector *= PopStrength;
-	MeshComponent->AddImpulse(DropVector, NAME_None, true);
-	
-	
-	if (PickupDelay <= 0.0f)
+	if (bRestoredFromSave)
 	{
+		// Restored from a save: no pop (a landed drop stays exactly where it was saved, an airborne one just falls),
+		// and no pickup delay (the player has already waited for it in the saved game)
+		if (bHasLanded)
+		{
+			MeshComponent->SetSimulatePhysics(false);
+		}
 		EnablePickup();
 	}
 	else
 	{
-		GetWorldTimerManager().SetTimer(PickupTimerHandle, this, &AResourceDrop::EnablePickup, PickupDelay, false);
+		FVector DropVector = FMath::VRandCone(FVector::UpVector, FMath::DegreesToRadians(PopConeHalfAngle));
+		DropVector *= PopStrength;
+		MeshComponent->AddImpulse(DropVector, NAME_None, true);
+
+		if (PickupDelay <= 0.0f)
+		{
+			EnablePickup();
+		}
+		else
+		{
+			GetWorldTimerManager().SetTimer(PickupTimerHandle, this, &AResourceDrop::EnablePickup, PickupDelay, false);
+		}
 	}
 
-	// Engine lifespan timer: cancelled by Destroy/EndPlay, so a collected drop never expires twice
-	if (DropLifetime > 0.0f)
+	// Engine lifespan timer: cancelled by Destroy/EndPlay, so a collected drop never expires twice.
+	// A restored drop gets the time it had left when saved, never the full duration again.
+	if (bRestoredFromSave)
+	{
+		if (RestoredLifeRemaining > 0.0f)
+		{
+			SetLifeSpan(RestoredLifeRemaining);
+		}
+	}
+	else if (DropLifetime > 0.0f)
 	{
 		SetLifeSpan(DropLifetime);
+	}
+
+	// The drop can be destroyed by the pickup above (EnablePickup): register only if it is still alive
+	if (!IsActorBeingDestroyed())
+	{
+		if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+		{
+			SaveSubsystem->RegisterDynamicActor(this);
+		}
 	}
 }
 
 void AResourceDrop::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->UnregisterDynamicActor(this);
+	}
+
 	// Expiry, collection or world teardown: never stay subscribed to the inventory
 	StopWaitingForRoom();
 
@@ -117,6 +161,69 @@ void AResourceDrop::InitializeDrop(EResourceType Type, int32 InAmount)
 {
 	DropType = Type;
 	Amount = InAmount;
+}
+
+FName AResourceDrop::GetSaveKey() const
+{
+	// Dynamic actor: stored in the "Dynamic" list of the file, not in a keyed section
+	return NAME_None;
+}
+
+int32 AResourceDrop::GetSaveVersion() const
+{
+	return 1;
+}
+
+void AResourceDrop::WriteSave(FSaveSection& Section) const
+{
+	Section.SetString(TEXT("Type"), StaticEnum<EResourceType>()->GetNameStringByValue(static_cast<int64>(DropType)));
+	Section.SetInt(TEXT("Amount"), Amount);
+	Section.SetBool(TEXT("Landed"), bHasLanded);
+
+	// GetLifeSpan is the time left on the engine timer, and 0 when there is no timer (never expires): nothing to write then
+	const float LifeRemaining = GetLifeSpan();
+	if (DropLifetime > 0.0f && LifeRemaining > 0.0f)
+	{
+		Section.SetFloat(TEXT("LifeRemaining"), LifeRemaining);
+	}
+}
+
+bool AResourceDrop::ReadSave(const FSaveSection& Section, int32 SavedVersion)
+{
+	// Everything is validated before anything is changed
+	FString TypeName;
+	if (!Section.TryGetString(TEXT("Type"), TypeName))
+	{
+		return false;
+	}
+	EResourceType ReadType = EResourceType::Seed;
+	if (!ResourceTypeParsing::TryParse(TypeName, ReadType))
+	{
+		return false;
+	}
+
+	int32 ReadAmount = 0;
+	bool bReadLanded = false;
+	if (!Section.TryGetInt(TEXT("Amount"), ReadAmount, 1, MaxSavedDropAmount) || !Section.TryGetBool(TEXT("Landed"), bReadLanded))
+	{
+		return false;
+	}
+
+	// LifeRemaining is optional (absent = never expires), but when present it must be in ]0, 86400]:
+	// 0 would cancel the expiry timer, a negative or huge value is not a time this game can have written
+	float ReadLifeRemaining = 0.0f;
+	if (Section.HasField(TEXT("LifeRemaining"))
+		&& !Section.TryGetFloat(TEXT("LifeRemaining"), ReadLifeRemaining, UE_SMALL_NUMBER, MaxSavedLifeRemaining))
+	{
+		return false;
+	}
+
+	DropType = ReadType;
+	Amount = ReadAmount;
+	bHasLanded = bReadLanded;
+	RestoredLifeRemaining = ReadLifeRemaining;
+	bRestoredFromSave = true;
+	return true;
 }
 
 void AResourceDrop::SpawnDrops(UWorld* World, const TArray<FResourceDropEntry>& Entries, const FVector& Origin,

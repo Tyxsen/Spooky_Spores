@@ -22,7 +22,9 @@ public class Spooky_Spores : ModuleRules
 			"Slate"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"Json" // Save/ (JSON slot files)
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Spooky_Spores"
