@@ -1,6 +1,7 @@
 #include "Enemies/EnemyWaveSpawner.h"
 #include "Enemies/EnemyPathSpline.h"
 #include "Enemies/EnemySoldier.h"
+#include "Enemies/WaveSpawnerSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/SplineComponent.h"
 #include "Engine/World.h"
@@ -32,10 +33,29 @@ void AEnemyWaveSpawner::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Lets the UI and the autosave reach the spawner without a level reference
+	if (UWaveSpawnerSubsystem* Registry = GetWorld()->GetSubsystem<UWaveSpawnerSubsystem>())
+	{
+		Registry->RegisterSpawner(this);
+	}
+
 	if (bAutoStart)
 	{
 		GetWorldTimerManager().SetTimer(WaveTimerHandle, this, &AEnemyWaveSpawner::StartWaves, FirstWaveDelay, false);
 	}
+}
+
+void AEnemyWaveSpawner::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UWaveSpawnerSubsystem* Registry = World->GetSubsystem<UWaveSpawnerSubsystem>())
+		{
+			Registry->UnregisterSpawner(this);
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void AEnemyWaveSpawner::StartWaves()
@@ -82,6 +102,11 @@ void AEnemyWaveSpawner::StopWaves()
 int32 AEnemyWaveSpawner::GetWaveIndex() const
 {
 	return CurrentWaveIndex;
+}
+
+bool AEnemyWaveSpawner::IsWaveActive() const
+{
+	return bIsRunning && bIsWaveInProgress;
 }
 
 void AEnemyWaveSpawner::BeginWave(int32 WaveIndex)

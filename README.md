@@ -51,7 +51,7 @@ Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir
 
 Caméra en **première personne**, choisie pour maximiser l'immersion du joueur dans l'univers et le personnage. Positionnée à hauteur d'un humain d'1m80, elle facilite les interactions avec les champs, les établis, et l'environnement en général (le joueur interagit en regardant un objet et en appuyant sur une touche).
 
-- FOV par défaut : **100°**, réglable de 60° à 120° dans le menu des paramètres (touche provisoire **O**). Le jeu est en pause quand le menu est ouvert : le nouveau FOV n'est visible qu'à la reprise
+- FOV par défaut : **100°**, réglable de 60° à 120° dans le menu des paramètres (touche provisoire **O**). Le jeu est en pause quand le menu est ouvert : le nouveau FOV n'est visible qu'à la reprise. Le même menu a un second onglet, **Sauvegardes** (voir plus bas)
 
 ### Controls
 
@@ -62,7 +62,7 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 | Courir | Maj gauche |
 | Regarder autour de soi | Souris |
 | Panneau de contrôles (met le jeu en pause) | Entrée |
-| Menu des paramètres (met le jeu en pause ; touche provisoire) | O |
+| Menu des paramètres et des sauvegardes, deux onglets changés à la souris (met le jeu en pause ; touche provisoire) | O |
 | Écran inventaire / gestion des serviteurs (deux onglets changés à la souris ; met le jeu en pause) | Tab |
 | Interagir avec l'environnement / les objets (dont la télécommande de l'inventaire, posée dans la cabane, qui ouvre le même écran) | E |
 | Poser une Necrospore (fait apparaître un serviteur) | L |
@@ -72,7 +72,15 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 | Barre de raccourcis (9 emplacements) | 1 à 9 (par défaut, remappable) |
 | Basculer vue joueur ↔ vue de gestion (top-down) | Touche à définir |
 
-Le menu des paramètres ne règle aujourd'hui que le FOV ; le réglage du son et le remappage des touches y seront ajoutés plus tard.
+L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son et le remappage des touches y seront ajoutés plus tard.
+
+**Sauvegardes** (onglet Sauvegardes du menu, touche **O**) : trois emplacements manuels et un emplacement automatique.
+- Emplacement vide : *Créer*. Emplacement occupé : *Charger*, *Écraser* ou *Supprimer*. Chaque emplacement affiche la date de sa dernière sauvegarde.
+- L'emplacement automatique est écrit à la fin de chaque vague d'ennemis ; on peut seulement le charger, jamais l'écraser ni le supprimer à la main.
+- Pendant une vague, créer et écraser sont impossibles ; charger et supprimer restent possibles. Entre deux vagues, on sauvegarde quand on veut.
+- Écraser, supprimer et charger demandent une confirmation. Charger fait perdre la progression non sauvegardée : « En chargeant cette sauvegarde vous perdrez votre progression non sauvegardée. »
+- Aujourd'hui la sauvegarde restitue l'inventaire, les déclencheurs de narration déjà joués et les ressources tombées au sol ; la position du joueur, les serviteurs, les champs et les vagues ne sont pas encore sauvegardés.
+- Un fichier de sauvegarde illisible s'affiche comme « Sauvegarde illisible » : il ne peut pas être chargé, mais peut être écrasé ou supprimé.
 
 ### Gestion de la base
 
