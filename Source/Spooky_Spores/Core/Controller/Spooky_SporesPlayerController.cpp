@@ -220,6 +220,15 @@ void ASpooky_SporesPlayerController::InitializeWidgetForPlayer(UUserWidget* Widg
 
 void ASpooky_SporesPlayerController::InitializeWidgetsForPawn(APawn* InPawn)
 {
+	// Level reload: destroying the pawn calls OnUnPossess while the outgoing world is tearing down.
+	// Re-initializing the widgets there makes the inventory grid recreate its cells, which trips an
+	// engine ensure (UserWidget creation in a tearing-down world) and is useless: the widgets die with the world.
+	const UWorld* World = GetWorld();
+	if (World && World->bIsTearingDown)
+	{
+		return;
+	}
+
 	for (const TPair<FName, TObjectPtr<UUserWidget>>& Pair : UIWidgets)
 	{
 		InitializeWidgetForPlayer(Pair.Value, InPawn);
