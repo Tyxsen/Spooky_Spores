@@ -53,8 +53,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Waves")
 	int32 GetWaveIndex() const;
 
+	// True from the first soldier of a wave until that wave is cleared. False before the first wave, between two waves
+	// (the interval timer runs) and after the last wave is cleared.
+	UFUNCTION(BlueprintPure, Category = "Waves")
+	bool IsWaveActive() const;
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void BeginWave(int32 WaveIndex);
