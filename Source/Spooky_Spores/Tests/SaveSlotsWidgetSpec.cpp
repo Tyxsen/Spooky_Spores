@@ -75,8 +75,6 @@ BEGIN_DEFINE_SPEC(FSaveSlotsPanelSpec, "SpookySpores.Save.SlotsPanel",
 	TStrongObjectPtr<USaveTestParticipant> Participant;
 
 	bool RequireHarness();
-	// Warning and worse are ignored: the core logs refused or unreadable files, the level is not part of these tests.
-	void IgnoreLogs();
 	// The core writes the slot with the current state of the participant (no UI rule involved).
 	bool WriteSlot(FName SlotName);
 	bool ReadBytes(FName SlotName, TArray<uint8>& OutBytes) const;
@@ -98,11 +96,6 @@ bool FSaveSlotsPanelSpec::RequireHarness()
 		AddError(TEXT("Harness problem (save environment, world, controller, panel or participant unavailable): the assertions of this test did not run."));
 	}
 	return bReady;
-}
-
-void FSaveSlotsPanelSpec::IgnoreLogs()
-{
-	AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 }
 
 bool FSaveSlotsPanelSpec::WriteSlot(FName SlotName)
@@ -488,7 +481,9 @@ void FSaveSlotsPanelSpec::Define()
 	It("C4 an unreadable file cannot be loaded but can be overwritten and deleted", [this]()
 	{
 		if (!RequireHarness()) { return; }
-		IgnoreLogs();
+		// The core reports every read of a corrupted file. At least once, not an exact count: the number of header reads depends on how often
+		// the panel refreshes, which is not what this test is about.
+		AddExpectedMessagePlain(TEXT("refused: not a JSON object"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
 		if (!TestTrue(TEXT("harness: Manual1 written"), WriteSlot(SaveSlotNames::Manual1))) { return; }
 		if (!TestTrue(TEXT("harness: Manual2 written"), WriteSlot(SaveSlotNames::Manual2))) { return; }
 		const FString BrokenPath = Ctx.Env.SlotFile(SaveSlotNames::Manual1.ToString());
@@ -598,7 +593,6 @@ void FSaveSlotsPanelSpec::Define()
 	It("C5 a cancelled or refused Load neither closes the menu nor requests a load", [this]()
 	{
 		if (!RequireHarness()) { return; }
-		IgnoreLogs();
 		if (!TestTrue(TEXT("harness: Manual1 written"), WriteSlot(SaveSlotNames::Manual1))) { return; }
 		Controller->OpenUI(SaveUITest::SettingsUIId);
 		Panel->ClearRecords();
@@ -719,6 +713,85 @@ void FSaveSlotsPanelSpec::Define()
 		TestEqual(TEXT("the Saves tab got its controller through the menu and refreshes on opening"), OtherPanel->RefreshCount, 1);
 	});
 
+	// A confirmation belongs to the dialog of the menu that showed it: it must not be answerable after the menu was closed or reopened.
+	// Mutation: HandleUIOpenChanged does not call CancelPending -> the ConfirmPending after the close (or after the reopening) deletes Manual1, red;
+	//           CancelPending only on close -> the case "requested while closed, then opened" deletes Manual1, red;
+	//           CancelPending only on open -> the case "requested open, then closed" deletes Manual1, red;
+	//           the Id of the changed UI is not checked -> the unrelated UI keeps no confirmation, red.
+	It("C6 a pending confirmation does not survive the closing or the opening of the Settings menu", [this]()
+	{
+		if (!RequireHarness()) { return; }
+		if (!TestTrue(TEXT("harness: Manual1 written"), WriteSlot(SaveSlotNames::Manual1))) { return; }
+		Controller->OpenUI(SaveUITest::SettingsUIId);
+		Panel->ClearRecords();
+
+		// Requested while the menu is open, then the menu closes
+		Panel->RequestAction(ESaveSlotAction::Delete, SaveSlotNames::Manual1);
+		if (!TestTrue(TEXT("harness: Delete waits for its confirmation"), Panel->HasPendingConfirmation())) { return; }
+		Controller->CloseUI(SaveUITest::SettingsUIId);
+		TestFalse(TEXT("closing the menu dropped the pending confirmation"), Panel->HasPendingConfirmation());
+		Panel->ConfirmPending();
+		TestTrue(TEXT("a late ConfirmPending after the close deletes nothing"), SlotExists(SaveSlotNames::Manual1));
+
+		// Requested while the menu is closed, then the menu opens
+		Panel->RequestAction(ESaveSlotAction::Delete, SaveSlotNames::Manual1);
+		if (!TestTrue(TEXT("harness: Delete waits again"), Panel->HasPendingConfirmation())) { return; }
+		Controller->OpenUI(SaveUITest::SettingsUIId);
+		TestFalse(TEXT("opening the menu dropped the pending confirmation"), Panel->HasPendingConfirmation());
+		Panel->ConfirmPending();
+		TestTrue(TEXT("a ConfirmPending after the reopening deletes nothing"), SlotExists(SaveSlotNames::Manual1));
+
+		// Another UI opening or closing is none of this panel's business
+		Panel->RequestAction(ESaveSlotAction::Delete, SaveSlotNames::Manual1);
+		Controller->OnUIOpenChanged.Broadcast(FName(TEXT("SomeOtherUi")), true);
+		Controller->OnUIOpenChanged.Broadcast(FName(TEXT("SomeOtherUi")), false);
+		TestTrue(TEXT("an unrelated UI keeps the pending confirmation"), Panel->HasPendingConfirmation());
+		Panel->ConfirmPending();
+		TestFalse(TEXT("which then still runs"), SlotExists(SaveSlotNames::Manual1));
+
+		// Dropping a confirmation is silent: the only status is the Deleted of the confirmed one
+		TestEqual(TEXT("no parasitic status from the cancellations"), Panel->Statuses.Num(), 1);
+		TestTrue(TEXT("and it is the Deleted of Manual1"), LastStatusIs(ESaveStatus::Deleted, SaveSlotNames::Manual1));
+	});
+
+	// Mutation: SelectTab does not cancel -> the ConfirmPending after the change deletes Manual1, red;
+	//           SelectTab cancels also when the tab does not change -> the last block loses its confirmation, red.
+	It("C6 a pending confirmation does not survive a real change of tab but a repeated selection keeps it", [this]()
+	{
+		if (!RequireHarness()) { return; }
+		if (!TestTrue(TEXT("harness: Manual1 written"), WriteSlot(SaveSlotNames::Manual1))) { return; }
+		TStrongObjectPtr<UTestSaveTabMenu> MenuHolder(NewObject<UTestSaveTabMenu>(Ctx.Env.GameInstance.Get(), UTestSaveTabMenu::StaticClass(), NAME_None, RF_Transient));
+		UTestSaveTabMenu* Menu = MenuHolder.Get();
+		if (!TestNotNull(TEXT("harness: menu"), Menu)) { return; }
+		Menu->Initialize();
+		if (!TestTrue(TEXT("harness: RowsContainer bound"), Menu->bBindingsOk)) { return; }
+		Menu->SavesTab = Panel.Get();
+		Panel->ClearRecords();
+
+		// Settings -> Saves
+		Panel->RequestAction(ESaveSlotAction::Delete, SaveSlotNames::Manual1);
+		if (!TestTrue(TEXT("harness: Delete waits for its confirmation"), Panel->HasPendingConfirmation())) { return; }
+		Menu->SelectTab(ESettingsTab::Saves);
+		TestFalse(TEXT("entering the Saves tab dropped the pending confirmation"), Panel->HasPendingConfirmation());
+		Panel->ConfirmPending();
+		TestTrue(TEXT("a ConfirmPending after the change of tab deletes nothing"), SlotExists(SaveSlotNames::Manual1));
+
+		// Saves -> Settings
+		Panel->RequestAction(ESaveSlotAction::Delete, SaveSlotNames::Manual1);
+		Menu->SelectTab(ESettingsTab::Settings);
+		TestFalse(TEXT("leaving the Saves tab dropped the pending confirmation"), Panel->HasPendingConfirmation());
+		Panel->ConfirmPending();
+		TestTrue(TEXT("a ConfirmPending after leaving the tab deletes nothing"), SlotExists(SaveSlotNames::Manual1));
+
+		// Same tab again: no change, so the confirmation stays answerable
+		Panel->RequestAction(ESaveSlotAction::Delete, SaveSlotNames::Manual1);
+		Menu->SelectTab(ESettingsTab::Settings);
+		TestTrue(TEXT("selecting the current tab keeps the pending confirmation"), Panel->HasPendingConfirmation());
+		Panel->ConfirmPending();
+		TestFalse(TEXT("which then runs"), SlotExists(SaveSlotNames::Manual1));
+		TestEqual(TEXT("no parasitic status from the cancellations"), Panel->Statuses.Num(), 1);
+	});
+
 	// ---------------------------------------------------------------------------------------------------------------------
 	// C9 metadata
 	// ---------------------------------------------------------------------------------------------------------------------
@@ -787,7 +860,11 @@ void FSaveSlotsPanelSpec::Define()
 	It("C10 a failed Save announces Failed and changes neither the file nor the rows", [this]()
 	{
 		if (!RequireHarness()) { return; }
-		IgnoreLogs();
+		// One refused SaveGame per attempt (Overwrite of Manual1, then Create of Manual3), each reported once by the core
+		AddExpectedMessagePlain(TEXT("participant 'Demo' wrote a NaN or infinite value, nothing written, slot 'Manual1' unchanged"),
+			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessagePlain(TEXT("participant 'Demo' wrote a NaN or infinite value, nothing written, slot 'Manual3' unchanged"),
+			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
 		if (!TestTrue(TEXT("harness: Manual1 written"), WriteSlot(SaveSlotNames::Manual1))) { return; }
 		Panel->Refresh();
 		const TArray<FSaveSlotView> ViewsBefore = Panel->GetSlotViews();
@@ -819,7 +896,6 @@ void FSaveSlotsPanelSpec::Define()
 	It("C10 a failed Delete announces Failed and keeps the row", [this]()
 	{
 		if (!RequireHarness()) { return; }
-		IgnoreLogs();
 		if (!TestTrue(TEXT("harness: Manual1 written"), WriteSlot(SaveSlotNames::Manual1))) { return; }
 		Panel->Refresh();
 		const TArray<FSaveSlotView> ViewsBefore = Panel->GetSlotViews();
@@ -845,7 +921,6 @@ void FSaveSlotsPanelSpec::Define()
 	It("C10 refused actions announce Failed and touch nothing", [this]()
 	{
 		if (!RequireHarness()) { return; }
-		IgnoreLogs();
 		if (!TestTrue(TEXT("harness: Auto written"), WriteSlot(SaveSlotNames::Auto))) { return; }
 		TArray<uint8> AutoBefore;
 		ReadBytes(SaveSlotNames::Auto, AutoBefore);

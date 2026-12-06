@@ -23,8 +23,20 @@ void UWaveAutosaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		return;
 	}
 
-	Registry = WaveRegistry;
-	WaveRegistry->OnSpawnerRegistered.AddUObject(this, &UWaveAutosaveSubsystem::HandleSpawnerRegistered);
+	ConnectToRegistry(*WaveRegistry);
+}
+
+void UWaveAutosaveSubsystem::ConnectToRegistry(UWaveSpawnerSubsystem& WaveRegistry)
+{
+	Registry = &WaveRegistry;
+
+	WaveRegistry.OnSpawnerRegistered.AddUObject(this, &UWaveAutosaveSubsystem::HandleSpawnerRegistered);
+
+	// A spawner registered before this subsystem listened would never be announced again (the binding itself is unique: AddUniqueDynamic)
+	if (AEnemyWaveSpawner* ExistingSpawner = WaveRegistry.GetWaveSpawner())
+	{
+		HandleSpawnerRegistered(ExistingSpawner);
+	}
 }
 
 void UWaveAutosaveSubsystem::Deinitialize()

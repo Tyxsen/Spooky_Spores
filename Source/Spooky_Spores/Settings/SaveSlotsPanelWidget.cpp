@@ -162,7 +162,11 @@ FName USaveSlotsPanelWidget::GetCurrentLevelNameForLoad() const
 
 void USaveSlotsPanelWidget::HandleUIOpenChanged(FName Id, bool bIsOpen)
 {
-	if (bIsOpen && Id == SettingsUIId)
+	if (Id != SettingsUIId) return;
+
+	// A confirmation never survives the menu closing (nor a reopening): the dialog it belongs to is gone
+	CancelPending();
+	if (bIsOpen)
 	{
 		Refresh();
 	}

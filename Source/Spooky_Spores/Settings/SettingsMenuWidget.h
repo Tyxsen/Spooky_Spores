@@ -36,7 +36,7 @@ public:
 	// IPlayerUIWidget: gets the subsystem from the controller's game instance, then rebuilds the rows (idempotent)
 	virtual void InitializeForPlayer_Implementation(APlayerController* Controller, APawn* Pawn) override;
 
-	// Changes the current tab. Fires OnTabChanged only if the tab actually changes; selecting Saves refreshes its panel.
+	// Changes the current tab. Fires OnTabChanged only if the tab actually changes; a real change also drops the pending confirmation of the Saves panel; selecting Saves refreshes it.
 	UFUNCTION(BlueprintCallable, Category = "Settings|UI")
 	void SelectTab(ESettingsTab Tab);
 

@@ -26,6 +26,10 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	// Listens to the registry and binds the spawner it already holds, if any. Called by Initialize.
+	// Public as a test seam: a world subsystem can not be initialized a second time from a test.
+	void ConnectToRegistry(UWaveSpawnerSubsystem& WaveRegistry);
+
 private:
 	// Actors begin play after the world subsystems: the spawner is not there yet at Initialize / OnWorldBeginPlay,
 	// so the subscription is made when the registry announces it.

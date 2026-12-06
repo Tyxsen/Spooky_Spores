@@ -36,9 +36,14 @@ void USettingsMenuWidget::SelectTab(ESettingsTab Tab)
 	if (SelectedTab == Tab) return;
 
 	SelectedTab = Tab;
-	if (Tab == ESettingsTab::Saves && SavesTab)
+	if (SavesTab)
 	{
-		SavesTab->Refresh();
+		// A pending confirmation belongs to the Saves tab: leaving or entering it drops it
+		SavesTab->CancelPending();
+		if (Tab == ESettingsTab::Saves)
+		{
+			SavesTab->Refresh();
+		}
 	}
 	OnTabChanged(Tab);
 }

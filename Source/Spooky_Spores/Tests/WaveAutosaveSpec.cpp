@@ -165,8 +165,6 @@ BEGIN_DEFINE_SPEC(FWaveAutosaveSpec, "SpookySpores.GameSave.WaveAutosave",
 	TStrongObjectPtr<USaveTestParticipant> Participant;
 
 	bool RequireHarness();
-	// Warning and worse are ignored: the core logs a refused write, the registry logs a second spawner.
-	void IgnoreLogs();
 	bool SlotExists(FName SlotName) const;
 	bool ReadDemoInt(FName SlotName, int32& OutValue) const;
 	// A real spawner with WaveCount waves of one soldier and a 5 s interval, not started. Null (and an error) if the harness failed.
@@ -181,11 +179,6 @@ bool FWaveAutosaveSpec::RequireHarness()
 		AddError(TEXT("Harness problem (save environment, world or participant unavailable): the assertions of this test did not run."));
 	}
 	return bReady;
-}
-
-void FWaveAutosaveSpec::IgnoreLogs()
-{
-	AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 }
 
 bool FWaveAutosaveSpec::SlotExists(FName SlotName) const
@@ -326,12 +319,44 @@ void FWaveAutosaveSpec::Define()
 		TestFalse(TEXT("no Auto file"), SlotExists(SaveSlotNames::Auto));
 	});
 
+	// The registry announces a spawner only once: a spawner registered before the autosave listens must be picked up when it connects.
+	// The world's autosave is disconnected first (Deinitialize) to rebuild that state: a world subsystem can not be initialized twice from a test.
+	// Mutation: ConnectToRegistry does not bind the spawner the registry already holds -> no write after the wave, red.
+	It("C7 a spawner registered before the autosave listens still triggers it", [this]()
+	{
+		if (!RequireHarness()) { return; }
+		UWaveAutosaveSubsystem* Autosave = Ctx.World->GetSubsystem<UWaveAutosaveSubsystem>();
+		UWaveSpawnerSubsystem* Registry = Ctx.World->GetSubsystem<UWaveSpawnerSubsystem>();
+		if (!TestTrue(TEXT("harness: the world has the autosave and the registry"), Autosave != nullptr && Registry != nullptr)) { return; }
+		Autosave->Deinitialize();
+		AEnemyWaveSpawner* Spawner = MakeSpawner(2);
+		if (!TestNotNull(TEXT("harness: spawner"), Spawner)) { return; }
+		if (!TestTrue(TEXT("harness: the spawner is registered"), Registry->GetWaveSpawner() == Spawner)) { return; }
+
+		Spawner->StartWaves();
+		SaveUITest::DestroySoldiers(Ctx.World);
+		Ctx.Tick(1);
+		if (!TestEqual(TEXT("precondition: a disconnected autosave writes nothing"), Participant->WriteCalls, 0)) { return; }
+		Ctx.Tick(TicksPastInterval);
+		if (!TestEqual(TEXT("harness: second wave started"), Spawner->GetWaveIndex(), 1)) { return; }
+
+		Autosave->ConnectToRegistry(*Registry);
+		SaveUITest::DestroySoldiers(Ctx.World);
+		Ctx.Tick(1);
+
+		TestEqual(TEXT("the already registered spawner now autosaves: one write"), Participant->WriteCalls, 1);
+		TestTrue(TEXT("and it went to Auto"), SlotExists(SaveSlotNames::Auto));
+	});
+
 	// Mutation: a failed write is silent (no warning) -> the capture finds no line, red; the failure breaks the subscription or asserts -> the next wave
 	//           writes nothing, red.
 	It("C7 a failed autosave is logged and does not stop the next ones", [this]()
 	{
 		if (!RequireHarness()) { return; }
-		IgnoreLogs();
+		// Exactly one refused write (the first wave): the core reports it, then the autosave reports that it failed
+		AddExpectedMessagePlain(TEXT("participant 'Demo' wrote a NaN or infinite value, nothing written, slot 'Auto' unchanged"),
+			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessagePlain(TEXT("WaveAutosave: writing the slot 'Auto' failed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		SaveTest::FSaveLogCapture Capture;
 		AEnemyWaveSpawner* Spawner = MakeSpawner(2);
 		if (!TestNotNull(TEXT("harness: spawner"), Spawner)) { return; }

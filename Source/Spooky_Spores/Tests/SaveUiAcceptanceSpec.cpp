@@ -7,8 +7,9 @@
 // content of a slot observable: WriteCalls counts the saves, the Int in the file tells which save wrote it.
 // Panel: USaveAcceptancePanel (Tests/SaveUiAcceptanceHelpers.h) is hosted as the "Settings" entry of an ATestUIPlayerController (bPausesGame),
 // so the real controller drives open/close. Waves: a real AEnemyWaveSpawner with ATestEnemySoldier (modelled on EnemyWaveSpawnerSpec).
-// Time advances only through TickTestWorld; the autosave runs on the next frame, which may be the 1st or the 2nd tick (FTimerManager
-// queues a next-tick timer either for the current or for the following tick), so "next frame" is asserted as "not before, within 2 ticks".
+// Time advances only through TickTestWorld; the autosave runs at the first tick after the broadcast: SetTimerForNextTick queues the timer as
+// active for the current time (TimerManager.GuaranteeEngineTickDelay is 0 by default, see InternalSetTimerForNextTick), and the kill happens
+// between two ticks, so "next frame" is asserted as "not during the broadcast, written after exactly one tick".
 // Every test lists its mutation.
 
 #include "CoreMinimal.h"
@@ -470,9 +471,10 @@ void FSaveUiAcceptanceSpec::Define()
 		// Mutation: any difference in the sentence (missing accent, double space, other punctuation) -> red.
 		It("C3: GetLoadConfirmationText is exactly the sentence of the spec", [this]()
 		{
-			// é = the accent of "sauvegardee": written as an escape so the verdict does not depend on the encoding of this source file.
-			TestEqual(TEXT("C3: load confirmation text"), USaveSlotsPanelWidget::GetLoadConfirmationText().ToString(),
-				FString(TEXT("En chargeant cette sauvegarde vous perdrez votre progression non sauvegardée.")));
+			// The accent of "sauvegardee" is built from its code point (0x00E9) so the verdict does not depend on the encoding of this source file.
+			const FString Expected = FString(TEXT("En chargeant cette sauvegarde vous perdrez votre progression non sauvegard"))
+				+ FString::ChrN(1, TCHAR(0x00E9)) + TEXT("e.");
+			TestEqual(TEXT("C3: load confirmation text"), USaveSlotsPanelWidget::GetLoadConfirmationText().ToString(), Expected);
 		});
 	});
 
@@ -543,7 +545,7 @@ void FSaveUiAcceptanceSpec::Define()
 	Describe("C7 wave autosave", [this]()
 	{
 		// Mutation: the write happens synchronously inside OnWaveCleared (the "not during the broadcast" check fails) -> red.
-		//           Mutation: written later than the next frame (e.g. at the next wave start) -> the 2-tick check fails, red.
+		//           Mutation: written later than the next frame (e.g. at the next wave start) -> the 1-tick check fails, red.
 		//           Mutation: OnWaveStarted also writes -> WriteCalls moves before the kill, red.
 		//           Mutation: the autosave writes a manual slot instead of or besides Auto -> Manual1 changes or Manual2 appears, red.
 		It("C7: a cleared wave writes Auto on the next frame only and never a manual slot while OnWaveStarted writes nothing", [this]()
@@ -563,9 +565,8 @@ void FSaveUiAcceptanceSpec::Define()
 			TestEqual(TEXT("C7: nothing written during the OnWaveCleared broadcast"), Participant->WriteCalls, WritesBefore);
 			TestFalse(TEXT("C7: no Auto file yet in the frame of the broadcast"), Exists(Auto));
 
-			TickFor(TickStep);
-			if (Participant->WriteCalls == WritesBefore) { TickFor(TickStep); }
-			TestEqual(TEXT("C7: exactly one write within the next two ticks"), Participant->WriteCalls, WritesBefore + 1);
+			TickFor(TickStep); // exactly one tick: TickFor(TickStep) is one step
+			TestEqual(TEXT("C7: exactly one write at the first tick after the broadcast"), Participant->WriteCalls, WritesBefore + 1);
 			int32 Stored = 0;
 			TestTrue(TEXT("C7: the Auto slot holds the state read at the write"), Exists(Auto) && ReadInt(Auto, Stored) && Stored == 5);
 
