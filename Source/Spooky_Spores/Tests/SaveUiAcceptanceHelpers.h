@@ -63,12 +63,12 @@ public:
 	{
 		if (Function != nullptr && Parms != nullptr)
 		{
-			const FName Name = Function->GetFName();
-			if (Name == FName(TEXT("OnStatusChanged")))
+			const FName FunctionName = Function->GetFName();
+			if (FunctionName == FName(TEXT("OnStatusChanged")))
 			{
 				Record(SaveUiAcceptance::EPanelEventKind::Status, Function, Parms, TEXT("Status"));
 			}
-			else if (Name == FName(TEXT("OnConfirmationRequested")))
+			else if (FunctionName == FName(TEXT("OnConfirmationRequested")))
 			{
 				Record(SaveUiAcceptance::EPanelEventKind::Confirmation, Function, Parms, TEXT("Action"));
 			}
@@ -76,12 +76,12 @@ public:
 		Super::ProcessEvent(Function, Parms);
 	}
 
-	int32 CountEvents(SaveUiAcceptance::EPanelEventKind Kind, uint8 Code, FName Slot) const
+	int32 CountEvents(SaveUiAcceptance::EPanelEventKind Kind, uint8 Code, FName SlotName) const
 	{
 		int32 Count = 0;
 		for (const SaveUiAcceptance::FPanelEvent& Event : Events)
 		{
-			Count += (Event.Kind == Kind && Event.Code == Code && Event.Slot == Slot) ? 1 : 0;
+			Count += (Event.Kind == Kind && Event.Code == Code && Event.Slot == SlotName) ? 1 : 0;
 		}
 		return Count;
 	}
@@ -96,9 +96,9 @@ public:
 		return Count;
 	}
 
-	bool HasStatus(ESaveStatus Status, FName Slot) const
+	bool HasStatus(ESaveStatus Status, FName SlotName) const
 	{
-		return CountEvents(SaveUiAcceptance::EPanelEventKind::Status, static_cast<uint8>(Status), Slot) > 0;
+		return CountEvents(SaveUiAcceptance::EPanelEventKind::Status, static_cast<uint8>(Status), SlotName) > 0;
 	}
 
 	bool HasAnyStatus(ESaveStatus Status) const
@@ -113,9 +113,9 @@ public:
 		return false;
 	}
 
-	bool HasConfirmation(ESaveSlotAction Action, FName Slot) const
+	bool HasConfirmation(ESaveSlotAction Action, FName SlotName) const
 	{
-		return CountEvents(SaveUiAcceptance::EPanelEventKind::Confirmation, static_cast<uint8>(Action), Slot) > 0;
+		return CountEvents(SaveUiAcceptance::EPanelEventKind::Confirmation, static_cast<uint8>(Action), SlotName) > 0;
 	}
 
 	void ClearRecords()
@@ -130,10 +130,10 @@ protected:
 		SaveUiAcceptance::FPanelLoadCall Call;
 		Call.Slot = SlotFileName;
 		Call.Level = LevelName;
-		if (const ATestUIPlayerController* Controller = WatchedController.Get())
+		if (const ATestUIPlayerController* Watched = WatchedController.Get())
 		{
-			Call.bSettingsOpen = Controller->IsUIOpen(WatchedId);
-			Call.LastModal = Controller->ModalCalls.Num() > 0 ? (Controller->ModalCalls.Last() ? 1 : 0) : -1;
+			Call.bSettingsOpen = Watched->IsUIOpen(WatchedId);
+			Call.LastModal = Watched->ModalCalls.Num() > 0 ? (Watched->ModalCalls.Last() ? 1 : 0) : -1;
 		}
 		LoadCalls.Add(Call);
 		// No Super: the real one would travel to another level.
