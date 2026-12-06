@@ -515,6 +515,8 @@ void FSaveUiAcceptanceSpec::Define()
 		{
 			if (!RequireHarness()) { return; }
 			if (!MakePanel()) { return; }
+			// The core logs an Error each time it reads the forged header (every Refresh and action check): at least once, count not pinned.
+			AddExpectedMessagePlain(TEXT("refused: not a JSON object"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
 			if (!TestTrue(TEXT("harness: an unusable file forged in Manual3"),
 				FFileHelper::SaveStringToFile(TEXT("this is { not json"), *TempSaves.SlotPath(Manual3.ToString())))) { return; }
 			Panel->Refresh();

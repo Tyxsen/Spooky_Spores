@@ -348,7 +348,7 @@ void FWaveAutosaveSpec::Define()
 		TestTrue(TEXT("and it went to Auto"), SlotExists(SaveSlotNames::Auto));
 	});
 
-	// Mutation: a failed write is silent (no warning) -> the capture finds no line, red; the failure breaks the subscription or asserts -> the next wave
+	// Mutation: a failed write is silent (no warning) -> the expected message is missing, red; the failure breaks the subscription or asserts -> the next wave
 	//           writes nothing, red.
 	It("C7 a failed autosave is logged and does not stop the next ones", [this]()
 	{
@@ -357,7 +357,6 @@ void FWaveAutosaveSpec::Define()
 		AddExpectedMessagePlain(TEXT("participant 'Demo' wrote a NaN or infinite value, nothing written, slot 'Auto' unchanged"),
 			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
 		AddExpectedMessagePlain(TEXT("WaveAutosave: writing the slot 'Auto' failed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-		SaveTest::FSaveLogCapture Capture;
 		AEnemyWaveSpawner* Spawner = MakeSpawner(2);
 		if (!TestNotNull(TEXT("harness: spawner"), Spawner)) { return; }
 		Spawner->StartWaves();
@@ -367,13 +366,7 @@ void FWaveAutosaveSpec::Define()
 		Ctx.Tick(1);
 
 		TestFalse(TEXT("no Auto file after the failed write"), SlotExists(SaveSlotNames::Auto));
-		GLog->FlushThreadedLogs();
-		bool bWarned = false;
-		for (const SaveTest::FSaveLogCapture::FLine& Line : Capture.Lines)
-		{
-			bWarned |= (Line.Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::Warning && Line.Text.Contains(TEXT("WaveAutosave"));
-		}
-		TestTrue(TEXT("the failure is logged as a warning by the autosave"), bWarned);
+		// The expected Warning declared above is the assertion: the framework fails the test if it is missing, at another level or repeated.
 
 		Participant->NonFinite = ESaveTestNonFinite::None;
 		Ctx.Tick(TicksPastInterval);
