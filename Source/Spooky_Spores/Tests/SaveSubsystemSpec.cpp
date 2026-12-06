@@ -1449,13 +1449,15 @@ void FSaveSubsystemSpec::Define()
 		TestEqual(TEXT("with the new state"), Keyed->IntValue, 8);
 	});
 
-	// A location component beyond WORLD_MAX is garbage (hand edited file): the entry is rejected. The accepted control stays under HALF_WORLD_MAX,
-	// so it passes whichever of the two limits the core uses (the spec does not give the exact bound).
+	// A location component beyond HALF_WORLD_MAX is garbage (hand edited file): the entry is rejected (the engine destroys the actors beyond it
+	// anyway). The pose at 1.1 * HALF_WORLD_MAX sits between the two engine limits, so only the HALF_WORLD_MAX bound rejects it; the control at
+	// 0.9 * HALF_WORLD_MAX is accepted.
 	// The JSON shape of Location is not in the spec: a list or an X / Y / Z object is detected at run time.
 	// Mutation: the bound check is removed -> the 1e30 entry spawns an actor at 1e30, Recreated is 5 and Rejected 0, red;
 	//           only X is checked -> the Y and Z cases turn the counts red; a magnitude test without the sign -> the -1e30 case, red;
-	//           the bound is too strict (rejects normal positions) -> the control entry is not recreated, red.
-	It("Criterion 6 (core): a dynamic entry with a location beyond WORLD_MAX is rejected and counted", [this]()
+	//           the bound is too strict (rejects normal positions) -> the control entry is not recreated, red;
+	//           the bound goes back to WORLD_MAX -> the 1.1 * HALF_WORLD_MAX entry is recreated, Recreated is 3 and Rejected 3, red.
+	It("Criterion 6 (core): a dynamic entry with a location beyond HALF_WORLD_MAX is rejected and counted", [this]()
 	{
 		if (!RequireEnv() || !StartWorld()) { return; }
 		IgnoreLogs();
@@ -1463,9 +1465,9 @@ void FSaveSubsystemSpec::Define()
 		if (!TestNotNull(TEXT("harness: dynamic actor spawned"), Keeper)) { return; }
 		TestTrue(TEXT("SaveGame returns true"), Env.Save->SaveGame(Slot1));
 
-		const double NearLimit = 0.4 * WORLD_MAX;
+		const double NearLimit = 0.9 * HALF_WORLD_MAX;
 		struct FPose { int32 Axis; double Number; };
-		const TArray<FPose> BadPoses = { { 0, 1e30 }, { 1, -1e30 }, { 2, 2.0 * WORLD_MAX } };
+		const TArray<FPose> BadPoses = { { 0, 1e30 }, { 1, -1e30 }, { 2, 2.0 * WORLD_MAX }, { 0, 1.1 * HALF_WORLD_MAX }, { 1, -1.1 * HALF_WORLD_MAX } };
 		bool bShapeKnown = true;
 		const bool bEdited = EditSlot(Slot1, [&](const TSharedPtr<FJsonObject>& Root)
 		{
@@ -1485,19 +1487,19 @@ void FSaveSubsystemSpec::Define()
 		});
 		if (!bEdited) { return; }
 		if (!TestTrue(TEXT("harness: the Location of an entry is a list or an X / Y / Z object"), bShapeKnown)) { return; }
-		TestEqual(TEXT("harness: the file holds 5 dynamic entries"), SaveTest::DynamicCount(Env.ReadJson(Slot1)), 5);
+		TestEqual(TEXT("harness: the file holds 7 dynamic entries"), SaveTest::DynamicCount(Env.ReadJson(Slot1)), 7);
 
 		FSaveLoadReport Report;
 		TestTrue(TEXT("LoadGame"), Env.Save->LoadGameWithReport(Slot1, Report));
 		TestEqual(TEXT("DynamicRecreated (the template and the one just below the limit)"), Report.DynamicRecreated, 2);
-		TestEqual(TEXT("DynamicRejected (the three beyond the limit)"), Report.DynamicRejected, 3);
+		TestEqual(TEXT("DynamicRejected (the five beyond the limit)"), Report.DynamicRejected, 5);
 		const TArray<ASaveTestDynamicActor*> Live = LiveDynamics();
 		TestEqual(TEXT("two live dynamic actors"), Live.Num(), 2);
 		bool bNearFound = false;
 		for (const ASaveTestDynamicActor* Actor : Live)
 		{
 			bNearFound |= FMath::Abs(Actor->GetActorLocation().Z - NearLimit) < 1.0;
-			TestTrue(TEXT("no live actor sits beyond the limit"), Actor->GetActorLocation().GetAbsMax() < WORLD_MAX);
+			TestTrue(TEXT("no live actor sits beyond the limit"), Actor->GetActorLocation().GetAbsMax() < HALF_WORLD_MAX);
 		}
 		TestTrue(TEXT("the actor just below the limit was placed there"), bNearFound);
 	});
@@ -1723,6 +1725,22 @@ void FSaveSubsystemSpec::Define()
 		TestFalse(TEXT("and false the second time"), Env.Save->UnregisterDynamicActor(C));
 		TestTrue(TEXT("SaveGame again"), Env.Save->SaveGame(Slot1));
 		TestEqual(TEXT("2 entries: the destroyed and the unregistered actors are not saved"), SaveTest::DynamicCount(Env.ReadJson(Slot1)), 2);
+	});
+
+	// The wrapper gives its world an Init-ed GameInstance that Attach replaces: if that one is not shut down, its subsystem collection is garbage
+	// collected without being deinitialized and the engine logs a LogSubsystemCollection warning. The garbage is collected BEFORE the capture so that
+	// leftovers of other tests are not counted; the world's end collects the garbage again inside the capture.
+	// Mutation: Attach no longer shuts the replaced GameInstance down -> the engine warning is logged when EndWorld collects it, red.
+	It("Harness: ending a world with an attached GameInstance leaves no LogSubsystemCollection warning", [this]()
+	{
+		if (!RequireEnv()) { return; }
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		SaveTest::FSaveLogCapture Capture;
+		if (!StartWorld()) { return; }
+		TestTrue(TEXT("harness: the save subsystem is reachable from the attached world"), USaveSubsystem::Get(World) == Env.Save);
+		EndWorld();
+		TestEqual(TEXT("no subsystem collection was garbage collected without being deinitialized"),
+			Capture.CountCategory(TEXT("LogSubsystemCollection"), ELogVerbosity::Warning), 0);
 	});
 
 	// Mutation: Get returns a subsystem of another instance, or never null -> the detached line turns red.

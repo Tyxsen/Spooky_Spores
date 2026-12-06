@@ -616,7 +616,11 @@ bool USaveSubsystem::LoadGameWithReport(const FString& Slot, FSaveLoadReport& Ou
 	// inventory, then be recreated from the file (duplicated resources). Then the keyed sections in dependency order,
 	// then the dynamic actors from the file.
 	UWorld* World = ResolveWorld();
-	DestroyDynamicActors();
+	if (World)
+	{
+		// Without a world no dynamic actor can be recreated, so the old ones are kept (unreachable today: the world is found through them)
+		DestroyDynamicActors();
+	}
 	ApplyKeyedSections(Parsed, OutReport);
 	RecreateDynamicActors(Parsed, World, OutReport);
 
@@ -769,8 +773,9 @@ void USaveSubsystem::RecreateDynamicActors(const FParsedSaveFile& Parsed, UWorld
 			continue;
 		}
 
-		// Finite is already checked; a position outside the world bounds cannot come from this game
-		if (FMath::Abs(Location.X) > WORLD_MAX || FMath::Abs(Location.Y) > WORLD_MAX || FMath::Abs(Location.Z) > WORLD_MAX)
+		// Finite is already checked; a position outside the world bounds cannot come from this game. The bound is HALF_WORLD_MAX
+		// (the engine destroys the actors that go beyond it anyway), not WORLD_MAX
+		if (FMath::Abs(Location.X) > HALF_WORLD_MAX || FMath::Abs(Location.Y) > HALF_WORLD_MAX || FMath::Abs(Location.Z) > HALF_WORLD_MAX)
 		{
 			UE_LOG(LogSave, Warning, TEXT("Dynamic entry %d rejected: location outside the world bounds"), Index);
 			++Report.DynamicRejected;

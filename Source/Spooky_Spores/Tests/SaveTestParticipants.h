@@ -245,6 +245,18 @@ namespace SaveTest
 			return Count;
 		}
 
+		// Lines of any category at AtLeast or worse (used for engine categories such as LogSubsystemCollection).
+		int32 CountCategory(const TCHAR* CategoryName, ELogVerbosity::Type AtLeast) const
+		{
+			GLog->FlushThreadedLogs();
+			int32 Count = 0;
+			for (const FLine& Line : Lines)
+			{
+				Count += (Line.Category == FName(CategoryName) && (Line.Verbosity & ELogVerbosity::VerbosityMask) <= AtLeast) ? 1 : 0;
+			}
+			return Count;
+		}
+
 		bool HasSaveLine(ELogVerbosity::Type AtLeast, const FString& Fragment) const
 		{
 			GLog->FlushThreadedLogs();
@@ -296,6 +308,14 @@ namespace SaveTest
 		{
 			if (World != nullptr)
 			{
+				// FTestWorldWrapper gave the world its own Init-ed GameInstance. Replacing it orphans that one: the wrapper only shuts down the
+				// instance attached when it destroys the world, so the orphan's subsystem collection would be garbage collected without being
+				// deinitialized (LogSubsystemCollection warning). It is shut down here, once (a re-Attach finds a null or our own instance).
+				UGameInstance* Previous = World->GetGameInstance();
+				if (Previous != nullptr && Previous != GameInstance.Get())
+				{
+					Previous->Shutdown();
+				}
 				World->SetGameInstance(GameInstance.Get());
 			}
 		}

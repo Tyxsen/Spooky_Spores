@@ -15,7 +15,7 @@
 // Every test lists its mutation: the change of behaviour that must turn it red.
 //
 // Not covered here (the spec does not say, or the harness cannot): the inventory registering itself in Initialize, the drop restored with a
-// pose on a slope other than through the saved rotation, a drop saved while a player waits on it (WaitingPawn is not saved).
+// pose on a slope other than through the saved rotation, WaitingPawn itself (it is not saved; the load order that avoids a duplicate is tested).
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
@@ -982,6 +982,47 @@ void FSaveDemoParticipantsSpec::Define()
 		SimulateOverlap(Live[0], Pawn); // no tick in between: the restored drop must not wait
 		TestEqual(TEXT("the restored drop credited its 4 Wheat at once"), Inventory->GetResourceCount(EResourceType::Wheat), 4);
 		TestFalse(TEXT("and was destroyed by the pickup"), Weak.IsValid() && IsValid(Weak.Get()));
+	});
+
+	// A drop that a player waits on (pickup refused: the inventory was full) is subscribed to the inventory. A load restores the inventory, which
+	// broadcasts; if that old drop were still alive it would pick itself up into the restored inventory and the file would recreate it: the
+	// resources would exist twice. The pawn is player controlled for the drop (ServantFieldTest::SpawnPlayer gives it a player state).
+	// The file is saved with an empty inventory and one drop (Wheat 4); then the live inventory is filled, the drop becomes pickable (PickupDelay
+	// elapsed) and the pawn overlaps it: it waits. The load must leave Wheat in exactly one place.
+	// Mutation: the old dynamic actors are destroyed after the keyed sections instead of before (the order in LoadGameWithReport) -> the waiting
+	//           drop collects its 4 Wheat during the inventory restore and the file recreates it: Wheat is 4 and a drop exists, red;
+	//           the load does not destroy the old drop at all -> two live drops, red; the load does not recreate the drop -> no live drop, red.
+	It("Criterion 6: a load does not duplicate a drop that a player was waiting on", [this]()
+	{
+		if (!RequireEnv() || !StartWorld()) { return; }
+		ServantFieldTest::SpawnPlayer(World, false, 0, 0);
+		AActor* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+		UBaseInventorySubsystem* Inventory = UseInventory(1);
+		if (!TestTrue(TEXT("harness: player pawn and inventory"), Pawn != nullptr && Inventory != nullptr)) { return; }
+
+		AResourceDrop* Drop = SpawnDrop(AResourceDrop::StaticClass(), EResourceType::Wheat, 4, FTransform(FVector(0.0, 0.0, 50.0)));
+		if (!TestNotNull(TEXT("harness: drop spawned"), Drop)) { return; }
+		TestTrue(TEXT("SaveGame returns true (empty inventory, one drop)"), Env.Save->SaveGame(Slot1));
+
+		// The live inventory is now full, so the drop cannot be collected
+		TestTrue(TEXT("harness: the only slot is filled with Bone"), Inventory->TryAddResource(EResourceType::Bone, 64));
+		ServantFieldTest::TickFor(*Wrapper, 1.0); // PickupDelay (0.5 s) elapses: the drop can be picked up
+		SimulateOverlap(Drop, Pawn);
+		TestEqual(TEXT("control: the drop was refused for lack of room, nothing credited"), Inventory->GetResourceCount(EResourceType::Wheat), 0);
+		TestTrue(TEXT("control: the waiting drop is still there"), IsValid(Drop));
+		TestEqual(TEXT("control: the inventory still holds its Bone"), Inventory->GetResourceCount(EResourceType::Bone), 64);
+
+		FSaveLoadReport Report;
+		TestTrue(TEXT("LoadGame"), Env.Save->LoadGameWithReport(Slot1, Report));
+		TestEqual(TEXT("the inventory is the saved empty one: no Bone"), Inventory->GetResourceCount(EResourceType::Bone), 0);
+		TestEqual(TEXT("the waiting drop did not credit itself into the restored inventory"), Inventory->GetResourceCount(EResourceType::Wheat), 0);
+		TestEqual(TEXT("one drop was recreated"), Report.DynamicRecreated, 1);
+		const TArray<AResourceDrop*> Live = LiveDrops();
+		if (TestEqual(TEXT("exactly one live drop (the old one is gone)"), Live.Num(), 1))
+		{
+			TestEqual(TEXT("the recreated drop holds the 4 Wheat"), Live[0]->GetAmount(), 4);
+			TestTrue(TEXT("and is a Wheat drop"), Live[0]->GetDropType() == EResourceType::Wheat);
+		}
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
