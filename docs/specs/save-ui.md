@@ -1,6 +1,6 @@
 # Spec — Onglet Sauvegardes (paramètres)
-Item TODO : 5b-1 (avec `save.md`) | Branche : feature/save-core (une branche, une PR) | Statut : validée par Timéo, en attente de la relecture finale
-**Ordre de réalisation** (deux passes de `cpp-implementer`, Timéo : « Oui très bien ça me va aussi. ») : passe 1 = cœur `Save/` + 3 démos (inventaire, `AStoryTrigger`, `AResourceDrop`), périmètre dans `save.md` ; **passe 2 = cette spec** (onglet, `UWaveSpawnerSubsystem`, `IsWaveActive`, autosave). La passe 2 ne démarre qu'après compilation et Automation Specs vertes de la passe 1 (arrêt obligatoire côté Timéo).
+Item TODO : 5b-1 (avec `save.md`) | Branche : feature/save-ui (depuis `dev`, la passe 1 est fusionnée : PR #30) | Statut : validée par Timéo
+**Ordre de réalisation** (deux passes de `cpp-implementer`, Timéo : « Oui très bien ça me va aussi. ») : passe 1 = cœur `Save/` + 3 démos (inventaire, `AStoryTrigger`, `AResourceDrop`), périmètre dans `save.md` ; **passe 2 = cette spec** (onglet, `UWaveSpawnerSubsystem`, `IsWaveActive`, autosave). La passe 1 est fusionnée dans `dev` (PR #30, Specs vertes côté Timéo) ; la passe 2 part de `dev` sur `feature/save-ui`, après le lot de corrections de la passe 1.
 
 ## Objectif
 Rendre la sauvegarde testable par le joueur : un onglet « Sauvegardes » dans le menu des paramètres (touche O), consommateur de l'API de `save.md` (`SaveGame`, `ListSlots`, `ReadSlotHeader`, `DeleteSlot`, `RequestLoad`), plus l'autosave de fin de vague. Timéo : « Je pense qu'il faudrait ajouter cette affichage en même temps que la sauvegarde sinon on ne pourra pas tester la feature. » Maquette validée (claude.ai/artifact/EsWRgCFRNykX76hdp4tqtN) : onglets Réglages | Sauvegardes, bandeau d'état.
