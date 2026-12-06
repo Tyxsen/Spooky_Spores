@@ -5,13 +5,20 @@
 #include "Components/PanelWidget.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
+#include "Settings/SaveSlotsPanelWidget.h"
 #include "Settings/SettingRowWidget.h"
 #include "Settings/SettingsSubsystem.h"
 #include "Spooky_Spores.h"
 
-void USettingsMenuWidget::InitializeForPlayer_Implementation(APlayerController* Controller, APawn*)
+void USettingsMenuWidget::InitializeForPlayer_Implementation(APlayerController* Controller, APawn* Pawn)
 {
-	// The menu only needs the settings, not the pawn
+	// The Saves tab is optional (BindWidgetOptional) and independent of the settings subsystem: forwarded first
+	if (SavesTab)
+	{
+		IPlayerUIWidget::Execute_InitializeForPlayer(SavesTab, Controller, Pawn);
+	}
+
+	// The settings rows only need the settings, not the pawn
 	const UGameInstance* GameInstance = Controller ? Controller->GetGameInstance() : nullptr;
 	USettingsSubsystem* Subsystem = GameInstance ? GameInstance->GetSubsystem<USettingsSubsystem>() : nullptr;
 	if (!Subsystem)
@@ -22,6 +29,23 @@ void USettingsMenuWidget::InitializeForPlayer_Implementation(APlayerController* 
 	}
 
 	RebuildRows(Subsystem);
+}
+
+void USettingsMenuWidget::SelectTab(ESettingsTab Tab)
+{
+	if (SelectedTab == Tab) return;
+
+	SelectedTab = Tab;
+	if (Tab == ESettingsTab::Saves && SavesTab)
+	{
+		SavesTab->Refresh();
+	}
+	OnTabChanged(Tab);
+}
+
+ESettingsTab USettingsMenuWidget::GetSelectedTab() const
+{
+	return SelectedTab;
 }
 
 void USettingsMenuWidget::RebuildRows(USettingsSubsystem* Subsystem)
