@@ -16,12 +16,14 @@
 
 #include "Tests/EnemyTestHelpers.h"
 #include "Tests/EnemyTestActors.h"
+#include "Tests/SaveIsolationHelpers.h"
 #include "Enemies/EnemyWaveSpawner.h"
 #include "Enemies/EnemySoldier.h"
 #include "Enemies/EnemyAIController.h"
 #include "Enemies/EnemyPathSpline.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
 #include "Templates/Function.h"
 #include "Tests/AutomationCommon.h"
 #include "UObject/StrongObjectPtr.h"
@@ -42,6 +44,12 @@ BEGIN_DEFINE_SPEC(FEnemyWaveSpawnerSpec, "SpookySpores.Enemies.WaveSpawner",
 	bool bWorldReady = false;
 	TStrongObjectPtr<UEnemyWaveTestListener> Listener;
 	AEnemyWaveSpawner* Spawner = nullptr;
+
+	// Every cleared wave of this Spec triggers the wave autosave (UWaveAutosaveSubsystem), which writes the Auto slot through the
+	// USaveSubsystem of the world's GameInstance. That subsystem is redirected to a temporary folder so the developer's real
+	// Saved/SaveGames/Auto.json is never written; the guard proves it.
+	SaveIsolation::FTempSaveFolder TempSaves;
+	SaveIsolation::FRealSlotGuard RealAutoGuard;
 
 	bool RequireWorld();
 	FEnemyWaveEntry Entry(int32 Count, TSubclassOf<AEnemySoldier> EnemyClass = ATestEnemySoldier::StaticClass()) const;
@@ -150,6 +158,8 @@ void FEnemyWaveSpawnerSpec::Define()
 {
 	BeforeEach([this]()
 	{
+		// Captured before anything else: the guard compares against the state before this test.
+		RealAutoGuard.Capture(TEXT("Auto"));
 		Wrapper = MakeUnique<FTestWorldWrapper>();
 		bWorldReady = Wrapper->CreateTestWorld(EWorldType::Game) && Wrapper->BeginPlayInTestWorld();
 		World = Wrapper->GetTestWorld();
@@ -159,6 +169,9 @@ void FEnemyWaveSpawnerSpec::Define()
 			Wrapper->AppendErrorMessages(Messages);
 			for (const FString& Message : Messages) { AddError(FString::Printf(TEXT("FTestWorldWrapper: %s"), *Message)); }
 		}
+		// Redirect before any wave can be cleared. No GameInstance or no save subsystem means nothing can be written at all.
+		const UGameInstance* GameInstance = (World != nullptr) ? World->GetGameInstance() : nullptr;
+		TempSaves.Redirect(GameInstance != nullptr ? GameInstance->GetSubsystem<USaveSubsystem>() : nullptr);
 	});
 
 	AfterEach([this]()
@@ -168,6 +181,9 @@ void FEnemyWaveSpawnerSpec::Define()
 		Wrapper.Reset();
 		World = nullptr;
 		bWorldReady = false;
+		// After the world is gone: also catches a write made late, while the world was shutting down.
+		RealAutoGuard.Verify(*this);
+		TempSaves.Cleanup();
 	});
 
 	Describe("Defaults", [this]()
@@ -554,6 +570,28 @@ void FEnemyWaveSpawnerSpec::Define()
 			TickFor(10.0);
 			TestEqual(TEXT("C6: the WaveInterval timer was not armed after the callback stopped the sequence"), NumStarted(), 1);
 			TestEqual(TEXT("C6: no soldier spawned afterwards"), Soldiers().Num(), 0);
+		});
+	});
+
+	Describe("Save isolation", [this]()
+	{
+		// Mutation: remove the SetSaveDirectory redirect from BeforeEach -> the autosave lands in the real Saved/SaveGames/Auto.json:
+		//           the guard reports it (created or rewritten) and the temporary Auto.json is missing, red.
+		// Mutation: unwire the autosave -> no Auto.json in the temporary folder, red (the positive control below).
+		It("A cleared wave autosaves into the temporary folder and never touches the real Auto slot", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			if (!TestTrue(TEXT("harness: the save subsystem of the world was redirected to a temporary folder"), !TempSaves.Dir.IsEmpty())) { return; }
+			if (!MakeSpawner(Config({ Entry(1) }, 10.0, 1.0))) { return; }
+
+			Spawner->StartWaves();
+			KillSoldiers();
+			TickFor(0.2); // the autosave runs on the frame after OnWaveCleared
+			if (!TestEqual(TEXT("precondition: the wave was cleared"), NumCleared(), 1)) { return; }
+
+			TestTrue(TEXT("positive control: the autosave wrote Auto.json in the temporary folder (so the redirect is what protects the real file)"),
+				TempSaves.SlotExists(TEXT("Auto")));
+			RealAutoGuard.Verify(*this);
 		});
 	});
 
