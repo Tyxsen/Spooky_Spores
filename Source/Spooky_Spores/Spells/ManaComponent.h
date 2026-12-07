@@ -26,6 +26,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mana")
 	float GetManaRatio() const;
 
+	// Restores a saved mana ratio (clamped to [0,1]). C++ only (save system).
+	void SetManaRatio(float Ratio);
+
 protected:
 	// Called when the game starts
 	virtual void BeginPlay() override;

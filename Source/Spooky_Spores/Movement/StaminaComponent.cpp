@@ -76,3 +76,13 @@ float UStaminaComponent::GetStaminaRatio() const
 {
 	return CurrentStamina / MaxStamina;
 }
+
+void UStaminaComponent::RestoreStaminaRatio(float Ratio)
+{
+	// Sprint first: StopSprint arms the regen delay timer, which is then cancelled so regeneration starts at once
+	StopSprint();
+	GetWorld()->GetTimerManager().ClearTimer(RegenDelayTimerHandle);
+
+	CurrentStamina = FMath::Clamp(Ratio, 0.0f, 1.0f) * MaxStamina;
+	bIsRegenerating = CurrentStamina < MaxStamina;
+}

@@ -44,3 +44,9 @@ float UHealthComponent::GetHealthPercent() const
 {
 	return CurrentHealth / MaxHealth;
 }
+
+void UHealthComponent::SetHealthPercent(float Ratio)
+{
+	CurrentHealth = FMath::Clamp(Ratio, 0.0f, 1.0f) * MaxHealth;
+	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+}

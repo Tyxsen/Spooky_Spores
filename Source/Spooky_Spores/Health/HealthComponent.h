@@ -25,6 +25,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Health")
 	float GetHealthPercent() const;
 
+	// Restores a saved health ratio (clamped to [0,1]) and broadcasts OnHealthChanged. Never broadcasts OnDeath and does not touch
+	// bIsDead: a restored 0 is a plain value, dying stays the job of damage. C++ only (save system).
+	void SetHealthPercent(float Ratio);
+
 protected:
 	// Called when the game starts
 	virtual void BeginPlay() override;
