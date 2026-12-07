@@ -160,7 +160,8 @@ void FSaveWavesSpec::Define()
 		bool bRunning = false;
 		TestTrue(TEXT("Running is written and true"), Data->TryGetBoolField(TEXT("Running"), bRunning) && bRunning);
 		SaveSpec::ExpectNear(*this, TEXT("WaveIndex written"), SaveSpec::Num(Data, TEXT("WaveIndex")), 1.0, 0.0);
-		SaveSpec::ExpectNear(*this, TEXT("TimerRemaining written is the remaining time (12 - 3)"), SaveSpec::Num(Data, TEXT("TimerRemaining")), Interval - 3.0, 0.1);
+		const double WrittenRemaining = SaveSpec::Num(Data, TEXT("TimerRemaining"));
+		SaveSpec::ExpectNear(*this, TEXT("TimerRemaining written is the remaining time (12 - 3)"), WrittenRemaining, Interval - 3.0, 0.1);
 		TestEqual(TEXT("the header says 2 waves cleared out of 3"), WaveMetadata(SlotA), FString(TEXT("2/3")));
 
 		Scramble(Spawner);
@@ -182,7 +183,8 @@ void FSaveWavesSpec::Define()
 		TestEqual(TEXT("wave 2 started exactly once"), Listener->Count(EnemyTest::EWaveEvent::Started), 1);
 		const double StartedAt = Listener->TimeOf(EnemyTest::EWaveEvent::Started, 2);
 		TestTrue(TEXT("it is wave 2 (the index 1 was restored)"), StartedAt >= 0.0);
-		SaveSpec::ExpectNear(*this, TEXT("wave 2 starts 9 s after the load (not 12)"), StartedAt - LoadTime, Interval - 3.0, 0.15);
+		// Compared with the value really written (a timer fires at most one tick, 0.05 s, after its due time), not with a deduced constant.
+		SaveSpec::ExpectNear(*this, TEXT("wave 2 starts at the written remaining time after the load (not after 12)"), StartedAt - LoadTime, WrittenRemaining, 0.06);
 	});
 
 	// A spawner that finished its last wave (nothing running, index 1 of 2, no timer) must still be finished after a load: it does not restart.
@@ -269,7 +271,8 @@ void FSaveWavesSpec::Define()
 		bool bRunning = true;
 		TestTrue(TEXT("Running is written and false"), Data->TryGetBoolField(TEXT("Running"), bRunning) && !bRunning);
 		SaveSpec::ExpectNear(*this, TEXT("WaveIndex is -1"), SaveSpec::Num(Data, TEXT("WaveIndex")), -1.0, 0.0);
-		SaveSpec::ExpectNear(*this, TEXT("TimerRemaining is the remaining delay (20 - 5)"), SaveSpec::Num(Data, TEXT("TimerRemaining")), 15.0, 0.1);
+		const double WrittenDelay = SaveSpec::Num(Data, TEXT("TimerRemaining"));
+		SaveSpec::ExpectNear(*this, TEXT("TimerRemaining is the remaining delay (20 - 5)"), WrittenDelay, 15.0, 0.1);
 
 		Spawner->StopWaves(); // clears the auto-start timer
 		Listen(Spawner);
@@ -285,7 +288,8 @@ void FSaveWavesSpec::Define()
 		TestEqual(TEXT("wave 0 started exactly once"), Listener->Count(EnemyTest::EWaveEvent::Started), 1);
 		const double StartedAt = Listener->TimeOf(EnemyTest::EWaveEvent::Started, 0);
 		TestTrue(TEXT("it is wave 0"), StartedAt >= 0.0);
-		SaveSpec::ExpectNear(*this, TEXT("wave 0 starts 15 s after the load (not 20)"), StartedAt - LoadTime, 15.0, 0.15);
+		// Compared with the value really written (a timer fires at most one tick after its due time), not with a deduced constant.
+		SaveSpec::ExpectNear(*this, TEXT("wave 0 starts at the written remaining delay after the load (not after 20)"), StartedAt - LoadTime, WrittenDelay, 0.06);
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------

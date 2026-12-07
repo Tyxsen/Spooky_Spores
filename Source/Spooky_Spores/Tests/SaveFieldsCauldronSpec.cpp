@@ -470,7 +470,8 @@ void FSaveFieldsCauldronSpec::Define()
 		AActor* Visitor = FieldPlotTest::SpawnPlainActor(Fx.World, TEXT("Visitor"));
 		if (!TestNotNull(TEXT("harness: an interacting actor"), Visitor)) { return; }
 
-		TestTrue(TEXT("SaveGame Idle"), Fx.Env.Save->SaveGame(SlotB)); // the real Idle file, kept in SlotB (LoadForged writes SlotA)
+		TestTrue(TEXT("SaveGame Idle (creates SlotA, which LoadForged only overwrites)"), Fx.Env.Save->SaveGame(SlotA));
+		TestTrue(TEXT("SaveGame Idle (kept intact in SlotB)"), Fx.Env.Save->SaveGame(SlotB)); // the real Idle file; LoadForged overwrites SlotA
 		const TSharedPtr<FJsonObject> Pristine = Fx.Env.ReadJson(SlotB);
 		const FString Key = Cauldron->GetSaveKey().ToString();
 		const TArray<FInventorySlot> SlotsBefore = Inventory->GetSlots();
