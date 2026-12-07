@@ -158,6 +158,28 @@ namespace SaveSpec
 		Test.TestTrue(FString::Printf(TEXT("%s (got %f, expected %f, tolerance %f)"), *What, Actual, Expected, Tolerance), FMath::Abs(Actual - Expected) <= Tolerance);
 	}
 
+	// Worst-case latency, in ticks, between the due time of a timer armed by a load (ReadSave called between two Fx.Tick) and its firing.
+	// Mechanism in this harness (Engine/Private):
+	//  (1) FTestWorldWrapper::TickTestWorld (Tests/AutomationCommon.cpp:220-236) increments GFrameCounter AFTER TestWorld->Tick, and
+	//      FTimerManager::Tick sets LastTickedFrame = GFrameCounter at its end (TimerManager.cpp:1374): between two ticks HasBeenTickedThisFrame() is false.
+	//  (2) SetTimer called between two ticks therefore takes the "pending" branch (TimerManager.cpp:719-725: ExpireTime = FirstDelay, PendingTimerSet);
+	//      the timer is activated at the end of the NEXT tick by ExpireTime += InternalTime (l.1384), and InternalTime already includes that tick's
+	//      delta: one tick is lost.
+	//  (3) The firing test is strict, InternalTime > ExpireTime (l.1212): up to one more tick when the due time falls on a tick boundary.
+	// This is a property of the harness, not of the production code (the delegate is broadcast as soon as the timer expires).
+	inline constexpr int32 TimerArmLatencyTicks = 2;
+
+	// A timer armed with ArmedRemaining seconds right before the measure started must fire after Elapsed seconds in
+	// [ArmedRemaining - 0.01, ArmedRemaining + TimerArmLatencyTicks * TickStep + 0.01]. The LOW bound is the point: an earlier start than the
+	// remaining time (or a re-arm with a shorter duration) must fail.
+	inline void ExpectTimerFired(FAutomationTestBase& Test, const FString& What, double Elapsed, double ArmedRemaining)
+	{
+		constexpr double Margin = 0.01;
+		const double Low = ArmedRemaining - Margin;
+		const double High = ArmedRemaining + TimerArmLatencyTicks * TickStep + Margin;
+		Test.TestTrue(FString::Printf(TEXT("%s (elapsed %f, expected window [%f, %f])"), *What, Elapsed, Low, High), Elapsed >= Low && Elapsed <= High);
+	}
+
 	// The private "Drops" table of a harvestable node (test setup only).
 	inline bool SetDropEntries(UObject* Object, const TArray<FResourceDropEntry>& Entries)
 	{

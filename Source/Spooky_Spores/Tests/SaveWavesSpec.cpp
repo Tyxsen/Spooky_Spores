@@ -183,8 +183,8 @@ void FSaveWavesSpec::Define()
 		TestEqual(TEXT("wave 2 started exactly once"), Listener->Count(EnemyTest::EWaveEvent::Started), 1);
 		const double StartedAt = Listener->TimeOf(EnemyTest::EWaveEvent::Started, 2);
 		TestTrue(TEXT("it is wave 2 (the index 1 was restored)"), StartedAt >= 0.0);
-		// Compared with the value really written (a timer fires at most one tick, 0.05 s, after its due time), not with a deduced constant.
-		SaveSpec::ExpectNear(*this, TEXT("wave 2 starts at the written remaining time after the load (not after 12)"), StartedAt - LoadTime, WrittenRemaining, 0.06);
+		// Compared with the value really written, in a window (never earlier, at most TimerArmLatencyTicks ticks later), not with a deduced constant.
+		SaveSpec::ExpectTimerFired(*this, TEXT("wave 2 starts at the written remaining time after the load (not after 12)"), StartedAt - LoadTime, WrittenRemaining);
 	});
 
 	// A spawner that finished its last wave (nothing running, index 1 of 2, no timer) must still be finished after a load: it does not restart.
@@ -288,8 +288,8 @@ void FSaveWavesSpec::Define()
 		TestEqual(TEXT("wave 0 started exactly once"), Listener->Count(EnemyTest::EWaveEvent::Started), 1);
 		const double StartedAt = Listener->TimeOf(EnemyTest::EWaveEvent::Started, 0);
 		TestTrue(TEXT("it is wave 0"), StartedAt >= 0.0);
-		// Compared with the value really written (a timer fires at most one tick after its due time), not with a deduced constant.
-		SaveSpec::ExpectNear(*this, TEXT("wave 0 starts at the written remaining delay after the load (not after 20)"), StartedAt - LoadTime, WrittenDelay, 0.06);
+		// Compared with the value really written, in a window (never earlier, at most TimerArmLatencyTicks ticks later), not with a deduced constant.
+		SaveSpec::ExpectTimerFired(*this, TEXT("wave 0 starts at the written remaining delay after the load (not after 20)"), StartedAt - LoadTime, WrittenDelay);
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
@@ -391,7 +391,7 @@ void FSaveWavesSpec::Define()
 		Fx.Tick(2.0);
 		const double StartedAt = Listener->TimeOf(EnemyTest::EWaveEvent::Started, 1);
 		TestTrue(TEXT("wave 1 starts again"), StartedAt >= 0.0);
-		SaveSpec::ExpectNear(*this, TEXT("a full interval after the load"), StartedAt - LoadTime, Interval, 0.15);
+		SaveSpec::ExpectTimerFired(*this, TEXT("a full interval after the load"), StartedAt - LoadTime, Interval);
 	});
 }
 
