@@ -2,6 +2,7 @@
 #include "Enemies/EnemyPathSpline.h"
 #include "Enemies/EnemySoldier.h"
 #include "Enemies/WaveSpawnerSubsystem.h"
+#include "Save/SaveSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/SplineComponent.h"
 #include "Engine/World.h"
@@ -13,6 +14,10 @@ namespace
 	// Placeholder wave count and size, to tune in the placed instance.
 	constexpr int32 DefaultWaveCount = 20;
 	constexpr int32 PlaceholderEnemyCount = 3;
+
+	// Bounds of a saved timer remaining (the file is untrusted); a written remaining is never below the minimum
+	constexpr float MinSavedTimerRemaining = 0.01f;
+	constexpr float MaxSavedTimerRemaining = 86400.0f;
 }
 
 AEnemyWaveSpawner::AEnemyWaveSpawner()
@@ -43,10 +48,21 @@ void AEnemyWaveSpawner::BeginPlay()
 	{
 		GetWorldTimerManager().SetTimer(WaveTimerHandle, this, &AEnemyWaveSpawner::StartWaves, FirstWaveDelay, false);
 	}
+
+	// Registered at BeginPlay: a load is applied after every actor has begun play, so this spawner is there to receive it
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->RegisterParticipant(this);
+	}
 }
 
 void AEnemyWaveSpawner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->UnregisterParticipant(this);
+	}
+
 	if (UWorld* World = GetWorld())
 	{
 		if (UWaveSpawnerSubsystem* Registry = World->GetSubsystem<UWaveSpawnerSubsystem>())
@@ -221,4 +237,93 @@ void AEnemyWaveSpawner::HandleWaveCleared()
 	}
 
 	GetWorldTimerManager().SetTimer(WaveTimerHandle, this, &AEnemyWaveSpawner::StartNextWave, WaveInterval, false);
+}
+
+FName AEnemyWaveSpawner::GetSaveKey() const
+{
+	return SaveKeys::ForPlacedActor(TEXT("WaveSpawner"), this);
+}
+
+int32 AEnemyWaveSpawner::GetSaveVersion() const
+{
+	return 1;
+}
+
+void AEnemyWaveSpawner::WriteSave(FSaveSection& Section) const
+{
+	Section.SetString(TEXT("Class"), GetClass()->GetPathName());
+	Section.SetBool(TEXT("Running"), bIsRunning);
+
+	if (IsWaveActive())
+	{
+		// Soldiers are not saved: the wave in progress comes back as "waiting before this same wave", a full interval away
+		Section.SetInt(TEXT("WaveIndex"), CurrentWaveIndex - 1);
+		Section.SetFloat(TEXT("TimerRemaining"), FMath::Max(WaveInterval, MinSavedTimerRemaining));
+		return;
+	}
+
+	Section.SetInt(TEXT("WaveIndex"), CurrentWaveIndex);
+
+	// GetTimerRemaining is -1 when the timer is not active (not started without auto-start, finished, stopped)
+	const float Remaining = GetWorldTimerManager().GetTimerRemaining(WaveTimerHandle);
+	if (Remaining >= 0.0f)
+	{
+		Section.SetFloat(TEXT("TimerRemaining"), FMath::Max(Remaining, MinSavedTimerRemaining));
+	}
+}
+
+bool AEnemyWaveSpawner::ReadSave(const FSaveSection& Section, int32 SavedVersion)
+{
+	// Everything is validated before anything is changed. The index is checked against the current configuration.
+	FString SavedClass;
+	bool bReadRunning = false;
+	int32 ReadWaveIndex = -1;
+	if (!Section.TryGetString(TEXT("Class"), SavedClass) || SavedClass != GetClass()->GetPathName()
+		|| !Section.TryGetBool(TEXT("Running"), bReadRunning)
+		|| !Section.TryGetInt(TEXT("WaveIndex"), ReadWaveIndex, -1, Waves.Num() - 1))
+	{
+		return false;
+	}
+
+	const bool bHasTimer = Section.HasField(TEXT("TimerRemaining"));
+	float ReadRemaining = 0.0f;
+	if (bHasTimer && !Section.TryGetFloat(TEXT("TimerRemaining"), ReadRemaining, MinSavedTimerRemaining, MaxSavedTimerRemaining))
+	{
+		return false;
+	}
+
+	if (bReadRunning)
+	{
+		// Running always waits for the next wave: a timer, and a next wave that exists
+		if (!bHasTimer || ReadWaveIndex > Waves.Num() - 2)
+		{
+			return false;
+		}
+	}
+	else if (bHasTimer && ReadWaveIndex != -1)
+	{
+		// Not running with a timer = the auto-start delay of a spawner that never started
+		return false;
+	}
+
+	// StopWaves clears the timer armed by BeginPlay (and the soldier bindings); no wave event is emitted from here
+	StopWaves();
+	CurrentWaveIndex = ReadWaveIndex;
+	bIsRunning = bReadRunning;
+
+	if (bReadRunning)
+	{
+		GetWorldTimerManager().SetTimer(WaveTimerHandle, this, &AEnemyWaveSpawner::StartNextWave, ReadRemaining, false);
+	}
+	else if (bHasTimer)
+	{
+		GetWorldTimerManager().SetTimer(WaveTimerHandle, this, &AEnemyWaveSpawner::StartWaves, ReadRemaining, false);
+	}
+	return true;
+}
+
+void AEnemyWaveSpawner::CollectSaveMetadata(TMap<FName, FString>& OutMetadata) const
+{
+	const int32 Cleared = CurrentWaveIndex + (IsWaveActive() ? 0 : 1);
+	OutMetadata.Add(TEXT("Wave"), FString::Printf(TEXT("%d/%d"), Cleared, Waves.Num()));
 }
