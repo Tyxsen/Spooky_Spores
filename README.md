@@ -75,11 +75,11 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son et le remappage des touches y seront ajoutés plus tard.
 
 **Sauvegardes** (onglet Sauvegardes du menu, touche **O**) : trois emplacements manuels et un emplacement automatique.
-- Emplacement vide : *Créer*. Emplacement occupé : *Charger*, *Écraser* ou *Supprimer*. Chaque emplacement affiche la date de sa dernière sauvegarde.
+- Emplacement vide : *Créer*. Emplacement occupé : *Charger*, *Écraser* ou *Supprimer*. Chaque emplacement affiche la date de sa dernière sauvegarde, le nombre de vagues terminées, le nombre de serviteurs et le temps de jeu.
 - L'emplacement automatique est écrit à la fin de chaque vague d'ennemis ; on peut seulement le charger, jamais l'écraser ni le supprimer à la main.
 - Pendant une vague, créer et écraser sont impossibles ; charger et supprimer restent possibles. Entre deux vagues, on sauvegarde quand on veut.
 - Écraser, supprimer et charger demandent une confirmation. Charger fait perdre la progression non sauvegardée : « En chargeant cette sauvegarde vous perdrez votre progression non sauvegardée. »
-- Aujourd'hui la sauvegarde restitue l'inventaire, les déclencheurs de narration déjà joués et les ressources tombées au sol ; la position du joueur, les serviteurs, les champs et les vagues ne sont pas encore sauvegardés.
+- La sauvegarde restitue : la position, la santé, l'endurance et la mana du joueur ; l'inventaire ; les serviteurs (position, santé, tâche, numéro) ; l'avancement des vagues et le temps avant la suivante ; les champs et le chaudron (état, temps restant) ; les arbres et pierres déjà récoltés ; les objets déplacés ; les déclencheurs de narration déjà joués ; les ressources tombées au sol. Pas encore sauvegardés : potions, bâtiments, sorts, barre de raccourcis (pas encore dans le jeu), champignons fracturés. Un arbre ou une pierre entamé revient en pleine santé, et un serviteur reprend sans son travail en cours.
 - Un fichier de sauvegarde illisible s'affiche comme « Sauvegarde illisible » : il ne peut pas être chargé, mais peut être écrasé ou supprimé.
 
 ### Gestion de la base
