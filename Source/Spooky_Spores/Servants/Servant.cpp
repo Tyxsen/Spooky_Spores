@@ -12,12 +12,6 @@
 #include "Save/SaveSubsystem.h"
 #include "Servants/ServantSubsystem.h"
 
-namespace
-{
-	// Bound of the number read from a file (same as the subsystem's counter)
-	constexpr int32 MaxSavedServantNumber = 1000000;
-}
-
 AServant::AServant()
 {
 	// Nothing to update every frame for now

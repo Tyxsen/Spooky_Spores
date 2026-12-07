@@ -12,6 +12,9 @@ class AServant;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnServantAssignmentsChanged);
 
+// Bound of a servant number read from a save file (the game never gets near it)
+inline constexpr int32 MaxSavedServantNumber = 1000000;
+
 // One registered servant. Weak pointer: the registry never keeps a servant alive and never dangles.
 struct FServantTaskEntry
 {

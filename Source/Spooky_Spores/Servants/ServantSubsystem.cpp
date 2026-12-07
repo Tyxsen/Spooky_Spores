@@ -10,9 +10,6 @@
 namespace
 {
 	const FName ServantsSaveKey(TEXT("Servants"));
-
-	// Bound of the numbers read from a file (the game never gets near it)
-	constexpr int32 MaxSavedServantNumber = 1000000;
 }
 
 void UServantSubsystem::Initialize(FSubsystemCollectionBase& Collection)
