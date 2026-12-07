@@ -2,7 +2,9 @@
 
 
 #include "Resources/HarvestableResource.h"
+#include "Engine/World.h"
 #include "Health/HealthComponent.h"
+#include "Resources/HarvestedNodesSubsystem.h"
 #include "Resources/ResourceDrop.h"
 
 // Sets default values
@@ -22,6 +24,25 @@ void AHarvestableResource::BeginPlay()
 
 	if (UHealthComponent* Health = FindComponentByClass<UHealthComponent>())
 		Health->OnDeath.AddDynamic(this, &AHarvestableResource::HandleHealthDepleted);
+
+	if (UHarvestedNodesSubsystem* Nodes = GetWorld()->GetSubsystem<UHarvestedNodesSubsystem>())
+	{
+		Nodes->RegisterNode(this);
+	}
+}
+
+void AHarvestableResource::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// The world can already be gone when the actor ends play with the world
+	if (const UWorld* World = GetWorld())
+	{
+		if (UHarvestedNodesSubsystem* Nodes = World->GetSubsystem<UHarvestedNodesSubsystem>())
+		{
+			Nodes->UnregisterNode(this);
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void AHarvestableResource::OnInteract_Implementation(AActor* InteractingActor)
@@ -39,5 +60,11 @@ void AHarvestableResource::HarvestAndDestroy()
 {
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AResourceDrop::SpawnDrops(GetWorld(), Drops, GetActorLocation(), DropSpawnRadius);
+
+	// Announced before Destroy: the EndPlay that follows is then never taken for a harvest (a world teardown ends play too)
+	if (UHarvestedNodesSubsystem* Nodes = GetWorld()->GetSubsystem<UHarvestedNodesSubsystem>())
+	{
+		Nodes->NotifyHarvested(this);
+	}
 	Destroy();
 }
