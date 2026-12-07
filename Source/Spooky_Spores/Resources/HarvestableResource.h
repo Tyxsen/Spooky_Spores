@@ -21,7 +21,9 @@ public:
 	virtual void OnInteract_Implementation(AActor* InteractingActor) override;
 
 protected:
+	// Register in / unregister from the UHarvestedNodesSubsystem (saved harvested nodes)
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	UFUNCTION()

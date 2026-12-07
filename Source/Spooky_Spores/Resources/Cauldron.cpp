@@ -4,9 +4,17 @@
 #include "Resources/Cauldron.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "GameSave/SaveValidation.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Save/SaveSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "UObject/Class.h"
+
+namespace
+{
+	// Lower bound of a saved brew remaining (the file is untrusted); a written remaining is never below it
+	constexpr float MinSavedBrewRemaining = 0.01f;
+}
 
 // Sets default values
 ACauldron::ACauldron()
@@ -17,6 +25,27 @@ ACauldron::ACauldron()
 	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshComponent"));
 	SetRootComponent(MeshComponent);
 	MeshComponent->SetCollisionProfileName(TEXT("PhysicsInteractable"));
+}
+
+void ACauldron::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// Registered at BeginPlay: a load is applied after every actor has begun play, so this cauldron is there to receive it
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->RegisterParticipant(this);
+	}
+}
+
+void ACauldron::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->UnregisterParticipant(this);
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void ACauldron::OnInteract_Implementation(AActor* InteractingActor)
@@ -157,4 +186,71 @@ float ACauldron::GetBrewProgress() const
 
 	const float Elapsed = GetWorld()->GetTimeSeconds() - BrewStartTime;
 	return FMath::Clamp(Elapsed / Duration, 0.0f, 1.0f);
+}
+
+FName ACauldron::GetSaveKey() const
+{
+	return SaveKeys::ForPlacedActor(TEXT("Cauldron"), this);
+}
+
+int32 ACauldron::GetSaveVersion() const
+{
+	return 1;
+}
+
+void ACauldron::WriteSave(FSaveSection& Section) const
+{
+	Section.SetString(TEXT("Class"), GetClass()->GetPathName());
+	Section.SetString(TEXT("State"), SaveValidation::EnumToString(CurrentState));
+
+	if (CurrentState != ECauldronState::Idle)
+	{
+		Section.SetInt(TEXT("RecipeIndex"), ActiveRecipeIndex);
+	}
+	if (CurrentState == ECauldronState::Brewing)
+	{
+		// The remaining time of the brew timer (never below the minimum a reader accepts)
+		Section.SetFloat(TEXT("BrewRemaining"), FMath::Max(GetWorldTimerManager().GetTimerRemaining(BrewTimerHandle), MinSavedBrewRemaining));
+	}
+}
+
+bool ACauldron::ReadSave(const FSaveSection& Section, int32 SavedVersion)
+{
+	// Everything is validated before anything is changed. The class is checked: a replaced actor never receives another one's state.
+	FString SavedClass;
+	FString StateName;
+	ECauldronState ReadState = ECauldronState::Idle;
+	if (!Section.TryGetString(TEXT("Class"), SavedClass) || SavedClass != GetClass()->GetPathName()
+		|| !Section.TryGetString(TEXT("State"), StateName) || !SaveValidation::TryParseEnum(StateName, ReadState))
+	{
+		return false;
+	}
+
+	// The recipe and the duration are checked against the current configuration: it may have changed since the save
+	int32 ReadRecipeIndex = INDEX_NONE;
+	float ReadRemaining = 0.0f;
+	if (ReadState != ECauldronState::Idle)
+	{
+		if (!Section.TryGetInt(TEXT("RecipeIndex"), ReadRecipeIndex, 0, Recipes.Num() - 1))
+		{
+			return false;
+		}
+		if (ReadState == ECauldronState::Brewing
+			&& !Section.TryGetFloat(TEXT("BrewRemaining"), ReadRemaining, MinSavedBrewRemaining, Recipes[ReadRecipeIndex].BrewDuration))
+		{
+			return false;
+		}
+	}
+
+	// No ingredient is spent or refunded: they were paid when the brew started in the saved game
+	GetWorldTimerManager().ClearTimer(BrewTimerHandle);
+	CurrentState = ReadState;
+	ActiveRecipeIndex = ReadRecipeIndex;
+	if (ReadState == ECauldronState::Brewing)
+	{
+		// Start time rebuilt so that GetBrewProgress stays right
+		BrewStartTime = GetWorld()->GetTimeSeconds() - (Recipes[ReadRecipeIndex].BrewDuration - ReadRemaining);
+		GetWorldTimerManager().SetTimer(BrewTimerHandle, this, &ACauldron::OnBrewComplete, ReadRemaining, false);
+	}
+	return true;
 }

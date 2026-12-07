@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Save/SaveParticipant.h"
 #include "EnemyWaveSpawner.generated.h"
 
 class AEnemyPathSpline;
@@ -31,9 +32,10 @@ struct SPOOKY_SPORES_API FEnemyWaveEntry
  * Spawns waves of AEnemySoldier at point 0 of an AEnemyPathSpline. The timer between waves starts
  * when the previous wave is entirely dead. After the last wave is killed the sequence stops.
  * Only soldiers spawned by this actor are tracked; soldiers placed by hand are ignored.
+ * Also a save participant (key "WaveSpawner.<actor name>"): see the ISaveParticipant block below.
  */
 UCLASS()
-class SPOOKY_SPORES_API AEnemyWaveSpawner : public AActor
+class SPOOKY_SPORES_API AEnemyWaveSpawner : public AActor, public ISaveParticipant
 {
 	GENERATED_BODY()
 
@@ -57,6 +59,15 @@ public:
 	// (the interval timer runs) and after the last wave is cleared.
 	UFUNCTION(BlueprintPure, Category = "Waves")
 	bool IsWaveActive() const;
+
+	// ISaveParticipant: { Class, Running, WaveIndex, TimerRemaining (if the wave timer runs) }. Soldiers are never saved.
+	// A wave in progress is written as "waiting before that same wave" (the previous index and a full WaveInterval).
+	// Reading it re-arms the timer with the saved remaining time and emits no wave event. Metadata: Wave = "cleared/total".
+	virtual FName GetSaveKey() const override;
+	virtual int32 GetSaveVersion() const override;
+	virtual void WriteSave(FSaveSection& Section) const override;
+	virtual bool ReadSave(const FSaveSection& Section, int32 SavedVersion) override;
+	virtual void CollectSaveMetadata(TMap<FName, FString>& OutMetadata) const override;
 
 protected:
 	virtual void BeginPlay() override;

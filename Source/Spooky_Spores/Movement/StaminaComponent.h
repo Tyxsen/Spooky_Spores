@@ -40,6 +40,10 @@ public:
 	UFUNCTION(BlueprintPure)
 	float GetStaminaRatio() const;
 
+	// Restores a saved stamina ratio (clamped to [0,1]): stops the sprint, and regeneration starts at once if not full
+	// (the regen delay is not saved). C++ only (save system).
+	void RestoreStaminaRatio(float Ratio);
+
 public:
 	UPROPERTY(BlueprintAssignable)
 	FOnSprintStateChanged OnSprintStateChanged;

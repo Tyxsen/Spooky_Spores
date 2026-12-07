@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu de sauvegarde : dark fantasy</title>
+<meta name="claude:search" content="Maquette interactive d'un menu de sauvegarde de jeu vidéo dark fantasy : pierre sombre, fer, or vieilli et braises. Une sauvegarde auto à charger seulement, et trois emplacements que l'on peut créer, charger et supprimer, avec vagues terminées, serviteurs et temps de jeu. Référence visuelle pour une implémentation Unreal Engine 5.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Crimson+Pro:wght@400;600&display=swap">
+<style>
+/* ===== DESIGN TOKENS (référence pour l'implémentation UE5) ===== */
+:root{
+  --bg:#0b0a0d;        /* fond général */
+  --stone:#16131a;     /* panneau de base */
+  --stone-2:#211b22;   /* panneau, haut du dégradé */
+  --iron:#3a3138;      /* bordures */
+  --iron-hi:#574a52;   /* bordures survolées */
+  --gold:#b8914a;      /* accent principal, valeurs */
+  --gold-hi:#e0bd72;   /* titres, survol */
+  --ember:#c0392b;     /* braise : survol, danger léger */
+  --blood:#7a1710;     /* suppression */
+  --bone:#d9cfc0;      /* texte principal */
+  --mute:#8a7f73;      /* texte secondaire */
+  --spectral:#6fa39c;  /* accent de la sauvegarde auto */
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--bone);font:17px/1.5 'Crimson Pro',Georgia,serif;padding:20px}
+button{font:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:900px;margin:0 auto}
+.head{margin-bottom:14px}
+.head h1{font-family:Cinzel,serif;font-size:20px;letter-spacing:.1em;color:var(--gold-hi);margin:0 0 2px}
+.head p{margin:0;color:var(--mute);font-size:15px}
+.game{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;background:var(--stone);border:1px solid var(--iron);padding:10px 14px;margin-bottom:14px;font-size:15px}
+.game .lbl{width:100%;font-family:Cinzel,serif;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute)}
+.game b{color:var(--gold)}
+.game .sp{flex:1}
+.mini{background:transparent;color:var(--bone);border:1px solid var(--iron);padding:4px 12px;font-size:14px}
+.mini:hover{border-color:var(--gold);color:var(--gold-hi)}
+</style>
+<div class="wrap">
+  <div class="head">
+    <h1>Menu de sauvegarde : dark fantasy</h1>
+    <p>Maquette interactive. La barre ci-dessous simule la partie en cours pour tester créer, charger et supprimer.</p>
+  </div>
+  <div class="game" aria-live="polite">
+    <span class="lbl">Partie en cours (simulation)</span>
+    <span>Vagues terminées : <b id="gw"></b></span>
+    <span>Serviteurs : <b id="gm"></b></span>
+    <span>Temps de jeu : <b id="gt"></b></span>
+    <span class="sp"></span>
+    <button class="mini" id="adv">Jouer une vague</button>
+    <button class="mini" id="rst">Réinitialiser la démo</button>
+  </div>
+</div>
+
+<style>
+.stage{position:relative;max-width:900px;margin:0 auto;overflow:hidden;border:1px solid var(--iron);min-height:600px;
+  background:radial-gradient(ellipse at 50% 0,rgba(192,57,43,.12),transparent 55%),radial-gradient(ellipse at center,#15111a 0,#08070a 80%)}
+.stage::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(0,0,0,.8)}
+.screen{position:relative;z-index:1;padding:34px 34px 40px}
+h2{font-family:Cinzel,serif;font-weight:700;font-size:30px;letter-spacing:.2em;text-transform:uppercase;text-align:center;color:var(--gold-hi);margin:0 0 6px;text-shadow:0 0 18px rgba(192,57,43,.45)}
+.rule{display:flex;align-items:center;gap:12px;color:var(--gold);margin:0 auto 24px;max-width:420px}
+.rule::before,.rule::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+.rule i{width:8px;height:8px;background:var(--ember);transform:rotate(45deg);box-shadow:0 0 8px var(--ember)}
+.list{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.sep{font-family:Cinzel,serif;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--mute);text-align:center;margin:6px 0 -2px}
+.slot{position:relative;display:grid;grid-template-columns:64px 1fr auto;gap:18px;align-items:center;padding:18px 20px;
+  background:linear-gradient(180deg,var(--stone-2),var(--stone));border:1px solid var(--iron);box-shadow:0 6px 18px rgba(0,0,0,.6);transition:border-color .2s,box-shadow .2s}
+.slot::before,.slot::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--gold);opacity:.8}
+.slot::before{top:-1px;left:-1px;border-right:0;border-bottom:0}
+.slot::after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.slot:hover{border-color:var(--iron-hi);box-shadow:0 6px 22px rgba(0,0,0,.7),0 0 18px rgba(192,57,43,.14)}
+.medal{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-family:Cinzel,serif;font-weight:700;font-size:22px;color:var(--gold-hi);
+  background:radial-gradient(circle at 35% 30%,#2b2229,#0f0c11);border:2px solid var(--gold);box-shadow:0 0 0 3px #0f0c11,0 0 0 4px var(--iron),inset 0 0 10px rgba(0,0,0,.8)}
+h3{font-family:Cinzel,serif;font-weight:500;font-size:18px;letter-spacing:.08em;margin:0;color:var(--bone)}
+.date{font-size:15px;color:var(--mute)}
+.stats{list-style:none;margin:8px 0 0;padding:0;font-size:16px;color:var(--mute)}
+.stats b{color:var(--gold);font-weight:600}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts button{font-family:Cinzel,serif;font-weight:700;font-size:12px;letter-spacing:.12em;text-transform:uppercase;padding:9px 16px;
+  background:linear-gradient(#2a2229,#171318);color:var(--gold-hi);border:1px solid var(--gold);transition:background .15s,box-shadow .15s,color .15s}
+.acts button:hover{background:linear-gradient(#5a1a12,#2e0d09);color:#fff;border-color:var(--ember);box-shadow:0 0 14px rgba(192,57,43,.5)}
+.acts button:focus-visible,.dlg button:focus-visible,.mini:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+.acts .del{color:#d98a82;border-color:var(--blood);background:transparent}
+.acts .del:hover{background:var(--blood);color:#fff;border-color:var(--ember)}
+/* sauvegarde auto : teinte spectrale, aucune action destructive */
+.slot.auto{background:linear-gradient(180deg,#14201f,#0e1414);border-color:#2c4744}
+.slot.auto::before,.slot.auto::after{border-color:var(--spectral)}
+.slot.auto .medal{border-color:var(--spectral);color:var(--spectral);font-size:15px}
+.slot.auto h3{color:#bfe0da}
+.slot.auto .stats b{color:var(--spectral)}
+.slot.auto .acts button{color:#bfe0da;border-color:var(--spectral)}
+.slot.auto .acts button:hover{background:linear-gradient(#1f4a46,#10231f);box-shadow:0 0 14px rgba(111,163,156,.5)}
+/* emplacement vide */
+.slot.empty{background:rgba(22,19,26,.5);border:1px dashed var(--iron);box-shadow:none}
+.slot.empty::before,.slot.empty::after{display:none}
+.slot.empty .medal{border-color:var(--iron);color:var(--iron-hi);box-shadow:0 0 0 3px #0f0c11,0 0 0 4px #2a2329}
+.slot.empty h3{color:var(--mute)}
+.slot.empty .date{font-style:italic}
+.ov{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(4,3,5,.78);z-index:5;padding:16px}
+.ov.on{display:flex}
+.dlg{max-width:400px;width:100%;padding:24px;text-align:center;background:linear-gradient(180deg,#1d1519,#120d10);border:1px solid var(--blood);box-shadow:0 0 40px rgba(122,23,16,.55)}
+.dlg h4{font-family:Cinzel,serif;font-size:16px;letter-spacing:.15em;text-transform:uppercase;color:var(--ember);margin:0 0 10px}
+.dlg p{margin:0 0 18px}
+.dlg .row{display:flex;gap:10px;justify-content:center}
+.dlg button{font-family:Cinzel,serif;font-weight:700;font-size:12px;letter-spacing:.12em;text-transform:uppercase;padding:9px 18px;background:transparent;color:var(--bone);border:1px solid var(--iron-hi)}
+.dlg button:hover{border-color:var(--gold);color:var(--gold-hi)}
+.dlg .yes{background:var(--blood);border-color:var(--ember);color:#fff}
+.dlg .yes:hover{background:#9a1f15;color:#fff}
+.toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:9px 18px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:6;max-width:90%;text-align:center;
+  background:#1a1417;border:1px solid var(--gold);color:var(--gold-hi);font-size:15px}
+.toast.on{opacity:1}
+@media(max-width:620px){.screen{padding:22px 14px 40px}.slot{grid-template-columns:48px 1fr}.acts{grid-column:1/-1}.medal{width:46px;height:46px;font-size:18px}h2{font-size:22px}}
+</style>
+<div class="stage" id="stage">
+  <div class="screen">
+    <h2>Sauvegardes</h2>
+    <div class="rule"><i></i></div>
+    <div class="list" id="list"></div>
+  </div>
+  <div class="ov" id="ov"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dq">
+    <h4>Supprimer ?</h4>
+    <p id="dq"></p>
+    <div class="row"><button class="no" id="dno">Annuler</button><button class="yes" id="dyes">Supprimer</button></div>
+  </div></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script>
+(function(){
+  var TOTAL = 30;
+  var ROMAN = ["I","II","III"];
+  function seed(){
+    return {
+      game:{waves:16,minions:71,time:21000},
+      auto:{date:"07/12/2026 à 20:52",waves:14,minions:62,time:18720},
+      slots:[
+        {date:"05/12/2026 à 18:03",waves:9,minions:38,time:11400},
+        null,
+        {date:"01/12/2026 à 22:40",waves:22,minions:104,time:33600}
+      ]
+    };
+  }
+  var S = seed(), pending = null, tt;
+  var $ = function(id){return document.getElementById(id)};
+  function fmt(s){var h=Math.floor(s/3600),m=Math.floor((s%3600)/60);return h+" h "+(m<10?"0":"")+m+" min"}
+  function now(){var d=new Date(),p=function(n){return (n<10?"0":"")+n};return p(d.getDate())+"/"+p(d.getMonth()+1)+"/"+d.getFullYear()+" à "+p(d.getHours())+":"+p(d.getMinutes())}
+  function stats(s){return '<ul class="stats"><li>Vagues terminées : <b>'+s.waves+'/'+TOTAL+'</b></li><li>Serviteurs : <b>'+s.minions+'</b></li><li>Temps de jeu : <b>'+fmt(s.time)+'</b></li></ul>'}
+  function snap(){return {date:now(),waves:S.game.waves,minions:S.game.minions,time:S.game.time}}
+
+  function autoHtml(){
+    var a=S.auto;
+    return '<article class="slot auto"><div class="medal">AUTO</div><div class="info"><h3>Sauvegarde auto</h3><div class="date">Mise à jour le '+a.date+'</div>'+stats(a)+'</div><div class="acts"><button data-act="load" data-i="auto">Charger</button></div></article>';
+  }
+  function slotHtml(i){
+    var s=S.slots[i], n=i+1;
+    if(!s) return '<article class="slot empty"><div class="medal">'+ROMAN[i]+'</div><div class="info"><h3>Emplacement '+n+'</h3><div class="date">Emplacement vide</div></div><div class="acts"><button data-act="create" data-i="'+i+'">Créer</button></div></article>';
+    return '<article class="slot"><div class="medal">'+ROMAN[i]+'</div><div class="info"><h3>Emplacement '+n+'</h3><div class="date">Sauvegardé le '+s.date+'</div>'+stats(s)+'</div><div class="acts"><button data-act="load" data-i="'+i+'">Charger</button><button class="del" data-act="del" data-i="'+i+'">Supprimer</button></div></article>';
+  }
+  function render(){
+    $("list").innerHTML = autoHtml()+'<div class="sep">Emplacements</div>'+[0,1,2].map(slotHtml).join("");
+    $("gw").textContent=S.game.waves+"/"+TOTAL;
+    $("gm").textContent=S.game.minions;
+    $("gt").textContent=fmt(S.game.time);
+  }
+  function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(tt);tt=setTimeout(function(){t.classList.remove("on")},2400)}
+
+  $("list").addEventListener("click",function(e){
+    var b=e.target.closest("button[data-act]"); if(!b) return;
+    var act=b.getAttribute("data-act"), i=b.getAttribute("data-i");
+    if(act==="create"){S.slots[+i]=snap();render();toast("Partie sauvegardée dans l'emplacement "+(+i+1))}
+    else if(act==="load"){
+      var src=i==="auto"?S.auto:S.slots[+i];
+      S.game={waves:src.waves,minions:src.minions,time:src.time};render();
+      toast(i==="auto"?"Sauvegarde auto chargée":"Emplacement "+(+i+1)+" chargé");
+    }
+    else if(act==="del"){
+      pending=+i;$("dq").textContent="Détruire la sauvegarde de l'emplacement "+(pending+1)+" ? Cette action est définitive.";
+      $("ov").classList.add("on");$("dno").focus();
+    }
+  });
+  function closeDlg(){pending=null;$("ov").classList.remove("on")}
+  $("dno").addEventListener("click",closeDlg);
+  $("dyes").addEventListener("click",function(){
+    if(pending!==null){S.slots[pending]=null;var n=pending+1;closeDlg();render();toast("Emplacement "+n+" supprimé")}
+  });
+  document.addEventListener("keydown",function(e){if(e.key==="Escape"&&pending!==null)closeDlg()});
+  $("adv").addEventListener("click",function(){
+    if(S.game.waves>=TOTAL){toast("Toutes les vagues sont terminées");return}
+    S.game.waves++;S.game.minions+=3;S.game.time+=1020;
+    S.auto=snap();render();toast("Vague terminée : sauvegarde auto mise à jour");
+  });
+  $("rst").addEventListener("click",function(){S=seed();closeDlg();render();toast("Démo réinitialisée")});
+  render();
+})();
+</script>
+</body>
+</html>

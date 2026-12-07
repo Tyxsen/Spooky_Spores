@@ -38,3 +38,8 @@ float UManaComponent::GetManaRatio() const
 	return CurrentMana / MaxMana;
 }
 
+void UManaComponent::SetManaRatio(float Ratio)
+{
+	CurrentMana = FMath::Clamp(Ratio, 0.0f, 1.0f) * MaxMana;
+}
+
