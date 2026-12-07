@@ -37,7 +37,7 @@ namespace SaveWorldObjectsSpecPrivate
 	const FString SlotA(TEXT("Manual1"));
 	const FString SlotB(TEXT("Manual2"));
 
-	struct FVariant
+	struct FForgedVariant
 	{
 		const TCHAR* Name;
 		TFunction<void(const TSharedPtr<FJsonObject>& Data)> Apply;
@@ -352,7 +352,7 @@ void FSaveWorldObjectsSpec::Define()
 			if (bWithId) { Entry->SetStringField(TEXT("Id"), Id); }
 			return MakeShared<FJsonValueObject>(Entry);
 		};
-		TArray<FVariant> Variants;
+		TArray<FForgedVariant> Variants;
 		Variants.Add({ TEXT("4097 entries"), [&MakeEntry](const TSharedPtr<FJsonObject>& Data)
 		{
 			TArray<TSharedPtr<FJsonValue>> List;
@@ -369,7 +369,7 @@ void FSaveWorldObjectsSpec::Define()
 			Data->SetArrayField(TEXT("Removed"), { MakeEntry(TEXT("NodeA"), true), MakeEntry(FString::ChrN(257, TEXT('x')), true) });
 		} });
 
-		for (const FVariant& Variant : Variants)
+		for (const FForgedVariant& Variant : Variants)
 		{
 			FSaveLoadReport Report;
 			const bool bLoaded = Fx.LoadForged(*this, SlotA, Pristine, [&Variant](const TSharedPtr<FJsonObject>& Root)
@@ -465,7 +465,7 @@ void FSaveWorldObjectsSpec::Define()
 		};
 
 		bool bShapeKnown = true;
-		TArray<FVariant> Variants;
+		TArray<FForgedVariant> Variants;
 		Variants.Add({ TEXT("another class"), [](const TSharedPtr<FJsonObject>& Data)
 			{ Data->SetStringField(TEXT("Class"), TEXT("/Script/Spooky_Spores.PhysicsGrabbable")); } });
 		Variants.Add({ TEXT("Location beyond the world"), [&bShapeKnown](const TSharedPtr<FJsonObject>& Data)
@@ -477,7 +477,7 @@ void FSaveWorldObjectsSpec::Define()
 			{ bShapeKnown &= SaveSpec::SetVectorComponent(Data, TEXT("Rotation"), 1, 3601.0); } });
 		Variants.Add({ TEXT("Rotation missing"), [](const TSharedPtr<FJsonObject>& Data) { Data->RemoveField(TEXT("Rotation")); } });
 
-		for (const FVariant& Variant : Variants)
+		for (const FForgedVariant& Variant : Variants)
 		{
 			MoveAway();
 			FSaveLoadReport Report;

@@ -31,7 +31,7 @@ namespace SaveWavesSpecPrivate
 	// Waiting interval used by every scenario: unusual on purpose (the class default is 180, the other numbers below are 3, 9, 12).
 	constexpr double Interval = 12.0;
 
-	struct FVariant
+	struct FForgedVariant
 	{
 		const TCHAR* Name;
 		TFunction<void(const TSharedPtr<FJsonObject>& Data)> Apply;
@@ -319,7 +319,7 @@ void FSaveWavesSpec::Define()
 		TestEqual(TEXT("control: the unforged file is accepted"), Control.Refused, 0);
 		TestEqual(TEXT("control: its index is restored"), Spawner->GetWaveIndex(), 1);
 
-		TArray<FVariant> Variants;
+		TArray<FForgedVariant> Variants;
 		Variants.Add({ TEXT("WaveIndex equal to the number of waves"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("WaveIndex"), 3.0); } });
 		Variants.Add({ TEXT("Running with the last index"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("WaveIndex"), 2.0); } });
 		Variants.Add({ TEXT("WaveIndex below -1"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("WaveIndex"), -2.0); } });
@@ -332,7 +332,7 @@ void FSaveWavesSpec::Define()
 		Variants.Add({ TEXT("WaveIndex missing"), [](const TSharedPtr<FJsonObject>& Data) { Data->RemoveField(TEXT("WaveIndex")); } });
 		Variants.Add({ TEXT("another class"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("Class"), TEXT("/Script/Engine.StaticMeshActor")); } });
 
-		for (const FVariant& Variant : Variants)
+		for (const FForgedVariant& Variant : Variants)
 		{
 			Scramble(Spawner);
 			if (!TestTrue(TEXT("harness: wave 0 in progress before the variant"), Spawner->IsWaveActive() && Spawner->GetWaveIndex() == 0)) { return; }

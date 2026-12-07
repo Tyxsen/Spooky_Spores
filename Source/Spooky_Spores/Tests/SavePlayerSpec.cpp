@@ -45,7 +45,7 @@ namespace SavePlayerSpecPrivate
 	const FPlayerState SavedState{ FVector(1234.5, -678.25, 5000.75), FRotator(20.0, 130.0, 3.0), 0.4f, 0.3f, 0.65f };
 	const FPlayerState OtherState{ FVector(111.5, 222.5, 3333.5), FRotator(5.0, 50.0, 0.0), 0.2f, 0.5f, 0.7f };
 
-	struct FVariant
+	struct FForgedVariant
 	{
 		const TCHAR* Name;
 		TFunction<void(const TSharedPtr<FJsonObject>& Data)> Apply;
@@ -236,7 +236,7 @@ void FSavePlayerSpec::Define()
 		ExpectState(TEXT("control"), Pawn, Controller, SavedState);
 
 		bool bShapeKnown = true;
-		TArray<FVariant> Variants;
+		TArray<FForgedVariant> Variants;
 		Variants.Add({ TEXT("Health above 1"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("Health"), 1.5); } });
 		Variants.Add({ TEXT("Health below 0"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("Health"), -0.1); } });
 		Variants.Add({ TEXT("Stamina above 1"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("Stamina"), 2.0); } });
@@ -254,7 +254,7 @@ void FSavePlayerSpec::Define()
 		Variants.Add({ TEXT("PlayTime above 1e9"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("PlayTime"), 1000000001.0); } });
 		Variants.Add({ TEXT("PlayTime missing"), [](const TSharedPtr<FJsonObject>& Data) { Data->RemoveField(TEXT("PlayTime")); } });
 
-		for (const FVariant& Variant : Variants)
+		for (const FForgedVariant& Variant : Variants)
 		{
 			ApplyState(Pawn, Controller, OtherState);
 			FSaveLoadReport Report;

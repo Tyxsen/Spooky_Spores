@@ -30,7 +30,7 @@ namespace SaveFieldsCauldronSpecPrivate
 	const FString SlotA(TEXT("Manual1"));
 	const FString SlotB(TEXT("Manual2"));
 
-	struct FVariant
+	struct FForgedVariant
 	{
 		const TCHAR* Name;
 		TFunction<void(const TSharedPtr<FJsonObject>& Data)> Apply;
@@ -303,7 +303,7 @@ void FSaveFieldsCauldronSpec::Define()
 		AFieldPlot* Field = FieldPlotTest::SpawnField(Fx.World, TEXT("FieldX"), FVector(300.0, 100.0, 0.0), EFieldState::Empty);
 		if (!TestTrue(TEXT("harness: the new field has the same key"), Field != nullptr && Field->GetSaveKey().ToString() == Key)) { return; }
 
-		TArray<FVariant> Variants;
+		TArray<FForgedVariant> Variants;
 		Variants.Add({ TEXT("unknown state"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("State"), TEXT("Blooming")); } });
 		Variants.Add({ TEXT("the enum sentinel"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("State"), TEXT("EFieldState_MAX")); } });
 		Variants.Add({ TEXT("state missing"), [](const TSharedPtr<FJsonObject>& Data) { Data->RemoveField(TEXT("State")); } });
@@ -313,7 +313,7 @@ void FSaveFieldsCauldronSpec::Define()
 		Variants.Add({ TEXT("remaining time above 86400"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("GrowthRemaining"), 86401.0); } });
 		Variants.Add({ TEXT("another class"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("Class"), TEXT("/Script/Engine.StaticMeshActor")); } });
 
-		for (const FVariant& Variant : Variants)
+		for (const FForgedVariant& Variant : Variants)
 		{
 			FSaveLoadReport Report;
 			const bool bLoaded = Fx.LoadForged(*this, SlotA, Pristine, [&Variant, &Key](const TSharedPtr<FJsonObject>& Root)
@@ -564,7 +564,7 @@ void FSaveFieldsCauldronSpec::Define()
 			Variant(Data);
 		};
 
-		TArray<FVariant> Variants;
+		TArray<FForgedVariant> Variants;
 		Variants.Add({ TEXT("RecipeIndex equal to the number of recipes"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("RecipeIndex"), 2.0); } });
 		Variants.Add({ TEXT("RecipeIndex negative"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetNumberField(TEXT("RecipeIndex"), -1.0); } });
 		Variants.Add({ TEXT("RecipeIndex missing"), [](const TSharedPtr<FJsonObject>& Data) { Data->RemoveField(TEXT("RecipeIndex")); } });
@@ -576,7 +576,7 @@ void FSaveFieldsCauldronSpec::Define()
 		Variants.Add({ TEXT("the enum sentinel"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("State"), TEXT("ECauldronState_MAX")); } });
 		Variants.Add({ TEXT("another class"), [](const TSharedPtr<FJsonObject>& Data) { Data->SetStringField(TEXT("Class"), TEXT("/Script/Engine.StaticMeshActor")); } });
 
-		for (const FVariant& Variant : Variants)
+		for (const FForgedVariant& Variant : Variants)
 		{
 			FSaveLoadReport Report;
 			const bool bLoaded = Fx.LoadForged(*this, SlotA, Pristine, [&ApplyBrewing, &Variant](const TSharedPtr<FJsonObject>& Root)
