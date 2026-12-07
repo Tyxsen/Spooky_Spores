@@ -174,9 +174,10 @@ void FSaveFieldsCauldronSpec::Define()
 
 	// Three fields (Empty, Growing with 20 s of growth and 5 s elapsed, Grown), saved, then ALL changed (the Empty one is Grown, the Grown one Empty,
 	// the Growing one has 7 s more behind it) and loaded. After the load the Growing field has 15 s left: still Growing at +14 s, Grown at +15.5 s.
-	// The old timer (8 s left at the load) must have been cleared, otherwise the field would be Grown at +8 s.
-	// Mutation: the growth timer is re-armed with GrowthDuration -> still Growing at +15.5 s (20), red; the old timer is not cleared -> Grown at +14 s,
-	//           red; the remaining time is not written (or written as GrowthDuration) -> the GrowthRemaining line turns red; a state is not restored
+	// Here the old timer is replaced by SetTimer on the SAME handle, so removing the ClearTimer of ReadSave is NOT detected by this test: it is
+	// covered by "C8 a growing field that loads an Empty or Grown section drops its timer" below.
+	// Mutation: the growth timer is re-armed with GrowthDuration -> still Growing at +15.5 s (20), red;
+	//           the remaining time is not written (or written as GrowthDuration) -> the GrowthRemaining line turns red; a state is not restored
 	//           -> its line turns red; GrowthRemaining is written for an Empty or Grown field -> the HasField lines turn red.
 	It("C8 the three states come back and a growing field finishes after its saved remaining time", [this]()
 	{
@@ -220,6 +221,42 @@ void FSaveFieldsCauldronSpec::Define()
 		FieldPlotTest::ExpectState(*this, TEXT("the growing field at +15.5 s (finished after the saved remaining time, not after 20 s)"), Growing, EFieldState::Grown);
 		FieldPlotTest::ExpectState(*this, TEXT("the Empty field is still Empty"), Empty, EFieldState::Empty);
 		FieldPlotTest::ExpectState(*this, TEXT("the Grown field is still Grown"), Grown, EFieldState::Grown);
+	});
+
+	// The case that really depends on ClearTimer: a LIVE field that is Growing (real timer, 15 s left) receives a file that says Empty (then Grown).
+	// Without ClearTimer nothing replaces the old timer (only a Growing section re-arms it), so it would fire later and turn the field Grown, with
+	// a second OnFieldChanged. The Empty and the Grown files are real saves (the field in that state), taken before the planting.
+	// Mutation: ClearTimer removed from ReadSave -> at +25 s the field is Grown (Empty case) or the registry heard a second broadcast (Grown case),
+	//           red; the registry is not told by the read -> the count line turns red; the state is not restored -> the state line turns red.
+	It("C8 a growing field that loads an Empty or Grown section drops its timer", [this]()
+	{
+		if (!Open()) { return; }
+		AFieldPlot* Field = FieldPlotTest::SpawnField(Fx.World, TEXT("FieldLive"), FVector(300.0, 100.0, 0.0), EFieldState::Empty);
+		UFieldPlotSubsystem* Registry = Fx.World->GetSubsystem<UFieldPlotSubsystem>();
+		UBaseInventorySubsystem* Inventory = Field != nullptr ? FieldPlotTest::MakeCounter(Field, 0, 5) : nullptr;
+		if (!TestTrue(TEXT("harness: field, registry and seeds"), Field != nullptr && Registry != nullptr && Inventory != nullptr && FieldPlotTest::SetGrowthDuration(Field, 20.0))) { return; }
+		TestTrue(TEXT("SaveGame Empty"), Fx.Env.Save->SaveGame(SlotA));
+		FieldPlotTest::SetState(Field, EFieldState::Grown);
+		TestTrue(TEXT("SaveGame Grown"), Fx.Env.Save->SaveGame(SlotB));
+		FieldPlotTest::SetState(Field, EFieldState::Empty);
+
+		const auto RunCase = [&](const FString& Slot, EFieldState Expected, const TCHAR* What)
+		{
+			FieldPlotTest::SetState(Field, EFieldState::Empty); // the previous case may have left it Grown
+			if (!TestTrue(FString::Printf(TEXT("harness: %s: planted"), What), Field->TryPlant(Inventory))) { return; }
+			Fx.Tick(5.0); // 15 s left on the live timer
+			FieldPlotTest::ExpectState(*this, FString::Printf(TEXT("harness: %s: the field is growing"), What), Field, EFieldState::Growing);
+			FFieldWatch Watch(Registry, Field);
+			FSaveLoadReport Report;
+			TestTrue(FString::Printf(TEXT("%s: LoadGame"), What), Fx.Env.Save->LoadGameWithReport(Slot, Report));
+			FieldPlotTest::ExpectState(*this, FString::Printf(TEXT("%s: the state is the loaded one"), What), Field, Expected);
+			TestEqual(FString::Printf(TEXT("%s: one broadcast for the read itself"), What), Watch.ChangedCount, 1);
+			Fx.Tick(25.0); // well past the old 15 s remainder (and past the full 20 s duration)
+			FieldPlotTest::ExpectState(*this, FString::Printf(TEXT("%s: 25 s later the old timer did not change the state"), What), Field, Expected);
+			TestEqual(FString::Printf(TEXT("%s: no parasitic broadcast afterwards"), What), Watch.ChangedCount, 1);
+		};
+		RunCase(SlotA, EFieldState::Empty, TEXT("Empty file"));
+		RunCase(SlotB, EFieldState::Grown, TEXT("Grown file"));
 	});
 
 	// The restore tells the field registry exactly once (servants listen to it): the live field is Empty (changed by reflection, no timer), the file
@@ -414,6 +451,77 @@ void FSaveFieldsCauldronSpec::Define()
 		TestEqual(TEXT("the ingredients are untouched (Seed)"), Inventory->GetResourceCount(EResourceType::Seed), 64);
 		TestEqual(TEXT("the ingredients are untouched (Wheat)"), Inventory->GetResourceCount(EResourceType::Wheat), 6);
 		TestTrue(TEXT("the cauldron is no longer Ready after the delivery"), Cauldron->GetState() != ECauldronState::Ready);
+	});
+
+	// The case that really depends on ClearTimer: a LIVE cauldron that is Brewing (timer armed, 25 s left) receives an Idle file, then a Ready one.
+	// Without ClearTimer nothing replaces the old timer (only a Brewing section re-arms it), so it would fire later and make the cauldron Ready
+	// (and deliver), against the file. Idle case: still Idle 40 s later, inventory unchanged. Ready case: the output is collected at once (recipe 1:
+	// Bone x2), then 40 s pass; the old timer would turn the collected cauldron Ready again, and the Bone line would not change but the state line would.
+	// Mutation: ClearTimer removed from ReadSave -> Ready at +40 s in the Idle case, and Ready again after the delivery in the Ready case, red;
+	//           an Idle read spends or delivers something -> the slots line turns red; the Ready read does not keep the recipe -> the Bone line turns red.
+	It("C9 a brewing cauldron that loads an Idle or Ready section drops its timer", [this]()
+	{
+		if (!Open()) { return; }
+		UBaseInventorySubsystem* Inventory = InventoryOf(4);
+		ACauldron* Cauldron = Inventory != nullptr ? MakeCauldron(TEXT("Cauldron1")) : nullptr;
+		if (!TestTrue(TEXT("harness: inventory and cauldron"), Inventory != nullptr && Cauldron != nullptr)) { return; }
+		TestTrue(TEXT("harness: Seed"), Inventory->TryAddResource(EResourceType::Seed, 64));
+		TestTrue(TEXT("harness: Wheat"), Inventory->TryAddResource(EResourceType::Wheat, 6));
+		AActor* Visitor = FieldPlotTest::SpawnPlainActor(Fx.World, TEXT("Visitor"));
+		if (!TestNotNull(TEXT("harness: an interacting actor"), Visitor)) { return; }
+
+		TestTrue(TEXT("SaveGame Idle"), Fx.Env.Save->SaveGame(SlotB)); // the real Idle file, kept in SlotB (LoadForged writes SlotA)
+		const TSharedPtr<FJsonObject> Pristine = Fx.Env.ReadJson(SlotB);
+		const FString Key = Cauldron->GetSaveKey().ToString();
+		const TArray<FInventorySlot> SlotsBefore = Inventory->GetSlots();
+
+		// Puts the live cauldron in Brewing (recipe 0, 25 s left on its timer) through the reader.
+		const auto StartBrewing = [&]() -> bool
+		{
+			FSaveLoadReport Report;
+			const bool bLoaded = Fx.LoadForged(*this, SlotA, Pristine, [&Key](const TSharedPtr<FJsonObject>& Root)
+			{
+				const TSharedPtr<FJsonObject> Data = SaveTest::SectionData(Root, Key);
+				if (!Data.IsValid()) { return; }
+				Data->SetStringField(TEXT("State"), TEXT("Brewing"));
+				Data->SetNumberField(TEXT("RecipeIndex"), 0.0);
+				Data->SetNumberField(TEXT("BrewRemaining"), 25.0);
+			}, Report);
+			return TestTrue(TEXT("harness: the cauldron is brewing"), bLoaded && Report.Refused == 0 && Cauldron->GetState() == ECauldronState::Brewing);
+		};
+
+		// Idle case
+		if (!StartBrewing()) { return; }
+		Fx.Tick(5.0); // 20 s left on the live timer
+		FSaveLoadReport IdleReport;
+		TestTrue(TEXT("LoadGame of the Idle file"), Fx.Env.Save->LoadGameWithReport(SlotB, IdleReport));
+		TestEqual(TEXT("the Idle section is not refused"), IdleReport.Refused, 0);
+		TestTrue(TEXT("the cauldron is Idle"), Cauldron->GetState() == ECauldronState::Idle);
+		Fx.Tick(40.0); // well past the old 20 s remainder
+		TestTrue(TEXT("40 s later the old timer did not make it Ready"), Cauldron->GetState() == ECauldronState::Idle);
+		TestTrue(TEXT("nothing was delivered or spent"), SlotsEqual(Inventory->GetSlots(), SlotsBefore));
+
+		// Ready case
+		if (!StartBrewing()) { return; }
+		Fx.Tick(5.0);
+		FSaveLoadReport ReadyReport;
+		const bool bReadyLoaded = Fx.LoadForged(*this, SlotA, Pristine, [&Key](const TSharedPtr<FJsonObject>& Root)
+		{
+			const TSharedPtr<FJsonObject> Data = SaveTest::SectionData(Root, Key);
+			if (!Data.IsValid()) { return; }
+			Data->SetStringField(TEXT("State"), TEXT("Ready"));
+			Data->SetNumberField(TEXT("RecipeIndex"), 1.0);
+		}, ReadyReport);
+		if (!TestTrue(TEXT("harness: Ready file loaded"), bReadyLoaded)) { return; }
+		TestEqual(TEXT("the Ready section is not refused"), ReadyReport.Refused, 0);
+		TestTrue(TEXT("the cauldron is Ready"), Cauldron->GetState() == ECauldronState::Ready);
+		IInteractable::Execute_OnInteract(Cauldron, Visitor);
+		TestEqual(TEXT("the output of the saved recipe was delivered (Bone x2)"), Inventory->GetResourceCount(EResourceType::Bone), 2);
+		TestTrue(TEXT("the cauldron is no longer Ready after the delivery"), Cauldron->GetState() != ECauldronState::Ready);
+		Fx.Tick(40.0); // well past the old 20 s remainder
+		TestTrue(TEXT("40 s later the old timer did not make it Ready again"), Cauldron->GetState() != ECauldronState::Ready);
+		TestEqual(TEXT("still exactly one delivery (Bone x2)"), Inventory->GetResourceCount(EResourceType::Bone), 2);
+		TestEqual(TEXT("no Potion from the old recipe"), Inventory->GetResourceCount(EResourceType::Potion), 0);
 	});
 
 	// A first valid load (recipe 0, 25 s left) gives the cauldron a state the variants must not disturb. Each variant differs from a valid Brewing
