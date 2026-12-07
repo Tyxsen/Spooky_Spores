@@ -6,6 +6,7 @@
 #include "Resources/ResourceTypes.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/Interactable.h"
+#include "Save/SaveParticipant.h"
 #include "Cauldron.generated.h"
 
 class UBaseInventorySubsystem;
@@ -37,8 +38,9 @@ struct FCauldronRecipe
 	float BrewDuration = 30.0f;
 };
 
+// Also a save participant (key "Cauldron.<actor name>"): { Class, State, RecipeIndex, BrewRemaining }.
 UCLASS()
-class SPOOKY_SPORES_API ACauldron : public AActor, public IInteractable
+class SPOOKY_SPORES_API ACauldron : public AActor, public IInteractable, public ISaveParticipant
 {
 	GENERATED_BODY()
 
@@ -52,7 +54,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cauldron")
 	float GetBrewProgress() const;
 
+	ECauldronState GetState() const { return CurrentState; }
+
+	// Index into Recipes of the brew in progress or ready, INDEX_NONE when idle.
+	int32 GetActiveRecipeIndex() const { return ActiveRecipeIndex; }
+
+	// ISaveParticipant: RecipeIndex is written when Brewing or Ready, BrewRemaining when Brewing. Reading never spends or
+	// refunds an ingredient. A recipe or duration that no longer fits the current configuration refuses the section.
+	virtual FName GetSaveKey() const override;
+	virtual int32 GetSaveVersion() const override;
+	virtual void WriteSave(FSaveSection& Section) const override;
+	virtual bool ReadSave(const FSaveSection& Section, int32 SavedVersion) override;
+
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
 private:

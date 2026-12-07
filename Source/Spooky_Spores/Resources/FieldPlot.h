@@ -6,6 +6,7 @@
 #include "Resources/ResourceTypes.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/Interactable.h"
+#include "Save/SaveParticipant.h"
 #include "FieldPlot.generated.h"
 
 class UBaseInventorySubsystem;
@@ -18,8 +19,9 @@ enum class EFieldState : uint8
 	Grown
 };
 
+// Also a save participant (key "Field.<actor name>"): { Class, State, GrowthRemaining }.
 UCLASS()
-class SPOOKY_SPORES_API AFieldPlot : public AActor, public IInteractable
+class SPOOKY_SPORES_API AFieldPlot : public AActor, public IInteractable, public ISaveParticipant
 {
 	GENERATED_BODY()
 	
@@ -32,6 +34,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Farming")
 	bool IsReadyToHarvest() const;
+
+	EFieldState GetState() const { return CurrentState; }
+
+	// ISaveParticipant: GrowthRemaining is written for a Growing field only. Reading re-arms the growth timer with the saved
+	// remaining time (not GrowthDuration) and notifies the field subsystem once. Servant reservations are not saved.
+	virtual FName GetSaveKey() const override;
+	virtual int32 GetSaveVersion() const override;
+	virtual void WriteSave(FSaveSection& Section) const override;
+	virtual bool ReadSave(const FSaveSection& Section, int32 SavedVersion) override;
 
 	// Harvests without spawning drops: on a Grown field, fills OutYield (total amount per type) and empties the field.
 	// Returns false (field untouched, OutYield empty) otherwise. The caller decides where the yield goes.

@@ -5,9 +5,18 @@
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/FieldPlotSubsystem.h"
+#include "GameSave/SaveValidation.h"
 #include "Resources/ResourceDrop.h"
+#include "Save/SaveSubsystem.h"
 #include "TimerManager.h"
 #include "DrawDebugHelpers.h"
+
+namespace
+{
+	// Bound of a saved growth remaining (the file is untrusted); a written remaining is never below the minimum
+	constexpr float MinSavedGrowthRemaining = 0.01f;
+	constexpr float MaxSavedGrowthRemaining = 86400.0f;
+}
 
 // Sets default values
 AFieldPlot::AFieldPlot()
@@ -90,10 +99,21 @@ void AFieldPlot::BeginPlay()
 	{
 		FieldSubsystem->RegisterField(this);
 	}
+
+	// Registered at BeginPlay: a load is applied after every actor has begun play, so this field is there to receive it
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->RegisterParticipant(this);
+	}
 }
 
 void AFieldPlot::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->UnregisterParticipant(this);
+	}
+
 	// The world can already be gone when the actor ends play with the world
 	if (const UWorld* World = GetWorld())
 	{
@@ -183,4 +203,55 @@ TMap<EResourceType, int32> AFieldPlot::GetHarvestYield() const
 		Yield.FindOrAdd(Entry.Type) += Entry.Amount * Entry.SpawnCount;
 	}
 	return Yield;
+}
+
+FName AFieldPlot::GetSaveKey() const
+{
+	return SaveKeys::ForPlacedActor(TEXT("Field"), this);
+}
+
+int32 AFieldPlot::GetSaveVersion() const
+{
+	return 1;
+}
+
+void AFieldPlot::WriteSave(FSaveSection& Section) const
+{
+	Section.SetString(TEXT("Class"), GetClass()->GetPathName());
+	Section.SetString(TEXT("State"), SaveValidation::EnumToString(CurrentState));
+
+	if (CurrentState == EFieldState::Growing)
+	{
+		// The remaining time of the growth timer (never below the minimum a reader accepts)
+		Section.SetFloat(TEXT("GrowthRemaining"), FMath::Max(GetWorldTimerManager().GetTimerRemaining(GrowthTimerHandle), MinSavedGrowthRemaining));
+	}
+}
+
+bool AFieldPlot::ReadSave(const FSaveSection& Section, int32 SavedVersion)
+{
+	// Everything is validated before anything is changed. The class is checked: a replaced actor never receives another one's state.
+	FString SavedClass;
+	FString StateName;
+	EFieldState ReadState = EFieldState::Empty;
+	if (!Section.TryGetString(TEXT("Class"), SavedClass) || SavedClass != GetClass()->GetPathName()
+		|| !Section.TryGetString(TEXT("State"), StateName) || !SaveValidation::TryParseEnum(StateName, ReadState))
+	{
+		return false;
+	}
+
+	float ReadRemaining = 0.0f;
+	if (ReadState == EFieldState::Growing
+		&& !Section.TryGetFloat(TEXT("GrowthRemaining"), ReadRemaining, MinSavedGrowthRemaining, MaxSavedGrowthRemaining))
+	{
+		return false;
+	}
+
+	// The timer is cleared first: a growth in progress must not complete the restored state behind our back
+	GetWorldTimerManager().ClearTimer(GrowthTimerHandle);
+	SetState(ReadState);
+	if (ReadState == EFieldState::Growing)
+	{
+		GetWorldTimerManager().SetTimer(GrowthTimerHandle, this, &AFieldPlot::OnGrowthComplete, ReadRemaining, false);
+	}
+	return true;
 }
