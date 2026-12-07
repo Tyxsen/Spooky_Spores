@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+#include "Save/SaveParticipant.h"
 #include "Spooky_SporesCharacter.generated.h"
 
 class UInputComponent;
@@ -18,9 +19,10 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
 /**
  *  A basic first person character
+ *  Also a save participant (key "Player"): the pawn already exists after a reload, so it is found and restored, never recreated.
  */
 UCLASS(abstract)
-class ASpooky_SporesCharacter : public ACharacter
+class ASpooky_SporesCharacter : public ACharacter, public ISaveParticipant
 {
 	GENERATED_BODY()
 
@@ -153,11 +155,29 @@ public:
 	
 	virtual void GetActorEyesViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
 
+	// ISaveParticipant: { Location, ControlRotation, Health, Stamina, Mana (ratios, only if the component exists), PlayTime }.
+	// Reading teleports the pawn (physics included) and stops it; the sprint is not restored and the restored stamina recharges at once.
+	// A health ratio of 0 is restored as is, without OnDeath. Metadata: PlayTime = "H:MM:SS".
+	virtual FName GetSaveKey() const override;
+	virtual int32 GetSaveVersion() const override;
+	virtual void PrepareForSave() override;
+	virtual void WriteSave(FSaveSection& Section) const override;
+	virtual bool ReadSave(const FSaveSection& Section, int32 SavedVersion) override;
+	virtual void CollectSaveMetadata(TMap<FName, FString>& OutMetadata) const override;
+
 private:
+	/** Total play time in seconds: what the loaded save had, plus the world time elapsed since it was restored */
+	double GetTotalPlayTime() const;
+
 
 	/** Applies the FOV setting to the camera (the only place that writes the camera FOV) */
 	UFUNCTION()
 	void HandleSettingChanged(FName Id, float Value);
 
+	/** Play time of the loaded save (0 for a new game). GetTimeSeconds restarts at 0 with every level reload, hence the two members */
+	double PlayTimeAtRestore = 0.0;
+
+	/** World time at the moment the save was restored (0 for a new game) */
+	double WorldTimeAtRestore = 0.0;
 };
 

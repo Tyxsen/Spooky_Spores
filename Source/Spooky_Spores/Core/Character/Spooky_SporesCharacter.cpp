@@ -13,12 +13,22 @@
 #include "Interaction/InteractionComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "GameSave/SaveValidation.h"
+#include "Health/HealthComponent.h"
 #include "Inventory/BaseInventorySubsystem.h"
 #include "Movement/StaminaComponent.h"
+#include "Save/SaveSubsystem.h"
 #include "Servants/Servant.h"
 #include "Settings/SettingsCatalog.h"
 #include "Settings/SettingsSubsystem.h"
+#include "Spells/ManaComponent.h"
 #include "Spells/SpellCastingComponent.h"
+
+namespace
+{
+	// Bound of a saved play time, in seconds (about 31 years): the file is untrusted
+	constexpr float MaxSavedPlayTime = 1.0e9f;
+}
 
 ASpooky_SporesCharacter::ASpooky_SporesCharacter()
 {
@@ -72,10 +82,21 @@ void ASpooky_SporesCharacter::BeginPlay()
 			Settings->OnSettingChanged.AddUniqueDynamic(this, &ASpooky_SporesCharacter::HandleSettingChanged);
 		}
 	}
+
+	// Registered at BeginPlay: a load is applied after every actor has begun play, so this pawn is there to receive it
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->RegisterParticipant(this);
+	}
 }
 
 void ASpooky_SporesCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->UnregisterParticipant(this);
+	}
+
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		if (USettingsSubsystem* Settings = GameInstance->GetSubsystem<USettingsSubsystem>())
@@ -282,4 +303,120 @@ void ASpooky_SporesCharacter::DoPlaceServant()
 void ASpooky_SporesCharacter::HandleSprintStateChanged(bool bNewIsSprinting)
 {
 	GetCharacterMovement()->MaxWalkSpeed = bNewIsSprinting ? SprintSpeed : WalkSpeed;
+}
+
+FName ASpooky_SporesCharacter::GetSaveKey() const
+{
+	return TEXT("Player");
+}
+
+int32 ASpooky_SporesCharacter::GetSaveVersion() const
+{
+	return 1;
+}
+
+double ASpooky_SporesCharacter::GetTotalPlayTime() const
+{
+	const UWorld* World = GetWorld();
+	return PlayTimeAtRestore + (World ? World->GetTimeSeconds() - WorldTimeAtRestore : 0.0);
+}
+
+void ASpooky_SporesCharacter::PrepareForSave()
+{
+	// A held object is let go so that it is written as an ordinary grabbable, at its real position
+	UGrabComponent* Grab = FindComponentByClass<UGrabComponent>();
+	if (Grab && Grab->IsHolding())
+	{
+		Grab->Release();
+	}
+}
+
+void ASpooky_SporesCharacter::WriteSave(FSaveSection& Section) const
+{
+	// The actor location is the centre of the capsule
+	Section.SetVector(TEXT("Location"), GetActorLocation());
+	SaveValidation::SetRotation(Section, TEXT("ControlRotation"), GetControlRotation());
+	Section.SetFloat(TEXT("PlayTime"), static_cast<float>(GetTotalPlayTime()));
+
+	// Ratios of the components the pawn has: a pawn without one simply omits the value
+	if (const UHealthComponent* Health = FindComponentByClass<UHealthComponent>())
+	{
+		Section.SetFloat(TEXT("Health"), Health->GetHealthPercent());
+	}
+	if (const UStaminaComponent* Stamina = FindComponentByClass<UStaminaComponent>())
+	{
+		Section.SetFloat(TEXT("Stamina"), Stamina->GetStaminaRatio());
+	}
+	if (const UManaComponent* Mana = FindComponentByClass<UManaComponent>())
+	{
+		Section.SetFloat(TEXT("Mana"), Mana->GetManaRatio());
+	}
+}
+
+bool ASpooky_SporesCharacter::ReadSave(const FSaveSection& Section, int32 SavedVersion)
+{
+	// Everything is validated before anything is changed
+	FVector ReadLocation = FVector::ZeroVector;
+	FRotator ReadControlRotation = FRotator::ZeroRotator;
+	float ReadPlayTime = 0.0f;
+	if (!SaveValidation::TryGetLocation(Section, TEXT("Location"), ReadLocation)
+		|| !SaveValidation::TryGetRotation(Section, TEXT("ControlRotation"), ReadControlRotation)
+		|| !Section.TryGetFloat(TEXT("PlayTime"), ReadPlayTime, 0.0f, MaxSavedPlayTime))
+	{
+		return false;
+	}
+
+	// A ratio present in the file must be valid, whether or not this pawn has the component to receive it
+	float ReadHealth = 0.0f;
+	float ReadStamina = 0.0f;
+	float ReadMana = 0.0f;
+	const bool bHasHealth = Section.HasField(TEXT("Health"));
+	const bool bHasStamina = Section.HasField(TEXT("Stamina"));
+	const bool bHasMana = Section.HasField(TEXT("Mana"));
+	if ((bHasHealth && !Section.TryGetFloat(TEXT("Health"), ReadHealth, 0.0f, 1.0f))
+		|| (bHasStamina && !Section.TryGetFloat(TEXT("Stamina"), ReadStamina, 0.0f, 1.0f))
+		|| (bHasMana && !Section.TryGetFloat(TEXT("Mana"), ReadMana, 0.0f, 1.0f)))
+	{
+		return false;
+	}
+
+	SetActorLocation(ReadLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->StopMovementImmediately();
+	if (AController* PawnController = GetController())
+	{
+		PawnController->SetControlRotation(ReadControlRotation);
+	}
+
+	if (bHasHealth)
+	{
+		if (UHealthComponent* Health = FindComponentByClass<UHealthComponent>())
+		{
+			Health->SetHealthPercent(ReadHealth);
+		}
+	}
+	if (bHasStamina)
+	{
+		if (UStaminaComponent* Stamina = FindComponentByClass<UStaminaComponent>())
+		{
+			Stamina->RestoreStaminaRatio(ReadStamina);
+		}
+	}
+	if (bHasMana)
+	{
+		if (UManaComponent* Mana = FindComponentByClass<UManaComponent>())
+		{
+			Mana->SetManaRatio(ReadMana);
+		}
+	}
+
+	// GetTimeSeconds restarts at 0 with every level reload: the elapsed time is counted from now on
+	PlayTimeAtRestore = ReadPlayTime;
+	WorldTimeAtRestore = GetWorld()->GetTimeSeconds();
+	return true;
+}
+
+void ASpooky_SporesCharacter::CollectSaveMetadata(TMap<FName, FString>& OutMetadata) const
+{
+	const int32 TotalSeconds = static_cast<int32>(FMath::Clamp(GetTotalPlayTime(), 0.0, static_cast<double>(MaxSavedPlayTime)));
+	OutMetadata.Add(TEXT("PlayTime"), FString::Printf(TEXT("%d:%02d:%02d"), TotalSeconds / 3600, (TotalSeconds / 60) % 60, TotalSeconds % 60));
 }

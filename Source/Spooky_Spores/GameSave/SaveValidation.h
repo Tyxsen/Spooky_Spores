@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineDefines.h"
 #include "Save/SaveSection.h"
 #include "UObject/Class.h"
 
