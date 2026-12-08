@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Resources/ResourceTypeParsing.h"
 #include "Save/SaveSubsystem.h"
 #include "Templates/UnrealTemplate.h"
@@ -124,6 +125,24 @@ void AResourceDrop::OnInventoryChanged(EResourceType Type, int32 NewCount)
 
 	APawn* Pawn = WaitingPawn.Get();
 	// Overlap is tracked by events only: WaitingPawn is cleared by OnMeshEndOverlap, or becomes invalid if the pawn is destroyed
+	if (!Pawn)
+	{
+		StopWaitingForRoom();
+		return;
+	}
+
+	TryCollect(Pawn);
+}
+
+void AResourceDrop::OnHotbarSlotChanged(int32 SlotIndex)
+{
+	// Same rules as OnInventoryChanged
+	if (bIsCollecting || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	APawn* Pawn = WaitingPawn.Get();
 	if (!Pawn)
 	{
 		StopWaitingForRoom();
@@ -271,18 +290,20 @@ bool AResourceDrop::TryCollect(AActor* Actor)
 	if (!PlayerPawn || !PlayerPawn->IsPlayerControlled()) return false;
 
 	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
-	if (!Inventory) return false;
+	UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>();
+	if (!Inventory || !Hotbar) return false;
 
 	// Collected at most once: the broadcast of our own credit below must not come back here
 	if (bIsCollecting) return false;
 	TGuardValue<bool> CollectingGuard(bIsCollecting, true);
 
-	// Atomic: if the whole drop does not fit, it stays on the ground (until it expires), nothing is credited.
-	// The player is remembered: the next inventory change retries while he still overlaps the drop (no polling).
-	if (!Inventory->TryAddResource(DropType, Amount))
+	// Atomic over both containers: if the whole drop does not fit, it stays on the ground (until it expires), nothing is credited.
+	// The player is remembered: the next inventory or hotbar change retries while he still overlaps the drop (no polling).
+	if (!Hotbar->TryAddPlayerResource(DropType, Amount))
 	{
 		WaitingPawn = PlayerPawn;
 		Inventory->OnResourceChanged.AddUniqueDynamic(this, &AResourceDrop::OnInventoryChanged);
+		Hotbar->OnHotbarChanged.AddUniqueDynamic(this, &AResourceDrop::OnHotbarSlotChanged);
 		return false;
 	}
 
@@ -301,6 +322,10 @@ void AResourceDrop::StopWaitingForRoom()
 		if (UBaseInventorySubsystem* Inventory = World->GetSubsystem<UBaseInventorySubsystem>())
 		{
 			Inventory->OnResourceChanged.RemoveDynamic(this, &AResourceDrop::OnInventoryChanged);
+		}
+		if (UHotbarSubsystem* Hotbar = World->GetSubsystem<UHotbarSubsystem>())
+		{
+			Hotbar->OnHotbarChanged.RemoveDynamic(this, &AResourceDrop::OnHotbarSlotChanged);
 		}
 	}
 }

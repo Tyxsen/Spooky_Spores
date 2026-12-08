@@ -4,6 +4,7 @@
 #include "Resources/FieldPlot.h"
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Resources/FieldPlotSubsystem.h"
 #include "GameSave/SaveValidation.h"
 #include "Resources/ResourceDrop.h"
@@ -34,7 +35,16 @@ void AFieldPlot::OnInteract_Implementation(AActor* InteractingActor)
 	switch (CurrentState)
 	{
 		case EFieldState::Empty:
-			TryPlant(GetWorld()->GetSubsystem<UBaseInventorySubsystem>());
+			// The player plants with the seeds of his stock, hotbar first. TryPlant(inventory) stays for the servants:
+			// they never see the hotbar. The growth start below mirrors the end of TryPlant (FieldPlot.h is out of this item's scope).
+			if (UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>())
+			{
+				if (IsReadyToPlant() && Hotbar->TrySpendPlayerResource(EResourceType::Seed, SeedCost))
+				{
+					GetWorldTimerManager().SetTimer(GrowthTimerHandle, this, &AFieldPlot::OnGrowthComplete, GrowthDuration, false);
+					SetState(EFieldState::Growing);
+				}
+			}
 			break;
 		case EFieldState::Growing:
 			// Rien pour le moment

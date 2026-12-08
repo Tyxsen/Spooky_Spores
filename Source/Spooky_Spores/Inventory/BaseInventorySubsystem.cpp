@@ -263,6 +263,134 @@ bool UBaseInventorySubsystem::TryRemoveFromSlot(int32 SlotIndex, int32 Amount, F
 	return true;
 }
 
+bool UBaseInventorySubsystem::TryAddToSlot(int32 SlotIndex, EResourceType Type, int32 Amount)
+{
+	if (Amount <= 0)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("TryAddToSlot called with a non-positive amount (%d), refused"), Amount);
+		return false;
+	}
+	if (!Slots.IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	FInventorySlot& Slot = Slots[SlotIndex];
+	const bool bIsEmpty = Slot.Amount <= 0;
+	if (!bIsEmpty && Slot.Type != Type)
+	{
+		return false;
+	}
+
+	const int32 Room = GetStackMax(Type) - (bIsEmpty ? 0 : Slot.Amount);
+	if (Amount > Room)
+	{
+		return false;
+	}
+
+	Slot.Type = Type;
+	Slot.Amount = (bIsEmpty ? 0 : Slot.Amount) + Amount;
+
+	TSet<EResourceType> TouchedTypes;
+	TouchedTypes.Add(Type);
+	BroadcastChanged(TouchedTypes);
+	return true;
+}
+
+bool UBaseInventorySubsystem::TryMoveBetweenSlots(int32 FromIndex, int32 ToIndex)
+{
+	if (FromIndex == ToIndex || !Slots.IsValidIndex(FromIndex) || !Slots.IsValidIndex(ToIndex))
+	{
+		return false;
+	}
+
+	FInventorySlot& Source = Slots[FromIndex];
+	FInventorySlot& Target = Slots[ToIndex];
+	if (Source.Amount <= 0)
+	{
+		return false;
+	}
+
+	int32 Moved = 0;
+	if (Target.Amount <= 0)
+	{
+		Moved = Source.Amount;
+		Target.Type = Source.Type;
+		Target.Amount = 0;
+	}
+	else if (Target.Type == Source.Type)
+	{
+		Moved = FMath::Min(Source.Amount, GetStackMax(Source.Type) - Target.Amount);
+		if (Moved <= 0)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	Target.Amount += Moved;
+	Source.Amount -= Moved;
+
+	TSet<EResourceType> TouchedTypes;
+	TouchedTypes.Add(Target.Type);
+	BroadcastChanged(TouchedTypes);
+	return true;
+}
+
+int32 UBaseInventorySubsystem::CompleteStacks(TArray<FInventorySlot>& WorkSlots, EResourceType Type, int32 Amount) const
+{
+	const int32 StackMax = GetStackMax(Type);
+	int32 Remaining = Amount;
+
+	for (FInventorySlot& Slot : WorkSlots)
+	{
+		if (Remaining <= 0)
+		{
+			break;
+		}
+		if (Slot.Amount > 0 && Slot.Type == Type && Slot.Amount < StackMax)
+		{
+			const int32 Added = FMath::Min(StackMax - Slot.Amount, Remaining);
+			Slot.Amount += Added;
+			Remaining -= Added;
+		}
+	}
+	return Remaining;
+}
+
+int32 UBaseInventorySubsystem::FillEmptySlots(TArray<FInventorySlot>& WorkSlots, EResourceType Type, int32 Amount) const
+{
+	const int32 StackMax = GetStackMax(Type);
+	int32 Remaining = Amount;
+
+	for (FInventorySlot& Slot : WorkSlots)
+	{
+		if (Remaining <= 0)
+		{
+			break;
+		}
+		if (Slot.Amount <= 0)
+		{
+			Slot.Type = Type;
+			Slot.Amount = FMath::Min(StackMax, Remaining);
+			Remaining -= Slot.Amount;
+		}
+	}
+	return Remaining;
+}
+
+void UBaseInventorySubsystem::CommitSlotsAfterAddition(const TArray<FInventorySlot>& NewSlots, EResourceType Type)
+{
+	Slots = NewSlots;
+
+	TSet<EResourceType> TouchedTypes;
+	TouchedTypes.Add(Type);
+	BroadcastChanged(TouchedTypes);
+}
+
 int32 UBaseInventorySubsystem::GetResourceCount(EResourceType Type) const
 {
 	int32 Total = 0;
@@ -303,39 +431,8 @@ void UBaseInventorySubsystem::Configure(int32 InSlotCount, int32 InDefaultStackM
 
 bool UBaseInventorySubsystem::FitInto(TArray<FInventorySlot>& WorkSlots, EResourceType Type, int32 Amount) const
 {
-	const int32 StackMax = GetStackMax(Type);
-	int32 Remaining = Amount;
-
-	// 1. Complete the stacks of the same type that are not full
-	for (FInventorySlot& Slot : WorkSlots)
-	{
-		if (Remaining <= 0)
-		{
-			break;
-		}
-		if (Slot.Amount > 0 && Slot.Type == Type && Slot.Amount < StackMax)
-		{
-			const int32 Added = FMath::Min(StackMax - Slot.Amount, Remaining);
-			Slot.Amount += Added;
-			Remaining -= Added;
-		}
-	}
-
-	// 2. Then open empty slots
-	for (FInventorySlot& Slot : WorkSlots)
-	{
-		if (Remaining <= 0)
-		{
-			break;
-		}
-		if (Slot.Amount <= 0)
-		{
-			Slot.Type = Type;
-			Slot.Amount = FMath::Min(StackMax, Remaining);
-			Remaining -= Slot.Amount;
-		}
-	}
-
+	// 1. Complete the stacks of the same type that are not full, 2. then open empty slots
+	const int32 Remaining = FillEmptySlots(WorkSlots, Type, CompleteStacks(WorkSlots, Type, Amount));
 	return Remaining <= 0;
 }
 
