@@ -373,6 +373,30 @@ void FHotbarUISpec::Define()
 			ExpectDrop(TEXT("merge 7 onto 6 with a stack max of 10"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 1, Expected);
 		});
 
+		// Mutation (critical): the cell does not use the swap of TryTransfer (it refuses a different type, or moves the stack by itself and
+		//           overwrites the target) -> the state lines red; the cell swaps with the Remote slot across containers -> the refusal test red.
+		It("Criterion 10: dropping on a stack of a different type swaps the two stacks and the Remote swaps with a bar stack", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
+			if (!HotbarTest::PutInHotbar(*this, World, EResourceType::Seed, 3, 0) || !HotbarTest::PutInHotbar(*this, World, EResourceType::Wood, 7, 2)) { return; }
+			if (!HotbarTest::PutInInventory(*this, World, EResourceType::Wheat, 5, 0)) { return; }
+			FUIState Expected = CaptureState();
+
+			SetInv(Expected, 0, EResourceType::Seed, 3);
+			SetBar(Expected, 0, EResourceType::Wheat, 5);
+			ExpectDrop(TEXT("inventory Wheat 5 onto bar Seed 3"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 0, Expected);
+
+			SetBar(Expected, 0, EResourceType::Wood, 7);
+			SetBar(Expected, 2, EResourceType::Wheat, 5);
+			ExpectDrop(TEXT("bar Wood 7 onto bar Wheat 5"), EItemContainer::Hotbar, 2, EItemContainer::Hotbar, 0, Expected);
+
+			// The Remote (bar index 8) dropped on the bar stack of slot 2: the stack goes to the old slot of the Remote.
+			Expected.Bar[2] = FHotbarSlot();
+			Expected.Bar[2].Kind = EHotbarItemKind::Remote;
+			SetBar(Expected, 8, EResourceType::Wheat, 5);
+			ExpectDrop(TEXT("Remote cell onto the bar Wheat 5"), EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 2, Expected);
+		});
+
 		// Mutation (critical): a refusal of the subsystem is not respected (the cell forces the move, swaps the stacks or lets the item vanish)
 		//           -> the state lines red; a refusal that broadcasts a signal -> the "nothing heard" lines red;
 		//           the cell answers false on a refused item drag (the item then "falls" on the parent widget) -> the "handled" line red.
@@ -384,7 +408,6 @@ void FHotbarUISpec::Define()
 			const FUIState Before = CaptureState();
 			ClearHeard();
 
-			ExpectDrop(TEXT("different type (Wheat onto Seed)"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 0, Before);
 			ExpectDrop(TEXT("full target (Stone 10 onto Stone 10)"), EItemContainer::Inventory, 1, EItemContainer::Hotbar, 3, Before);
 			ExpectDrop(TEXT("the Remote onto an empty inventory cell"), EItemContainer::Hotbar, 8, EItemContainer::Inventory, 2, Before);
 			ExpectDrop(TEXT("a resource onto the Remote cell"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 8, Before);

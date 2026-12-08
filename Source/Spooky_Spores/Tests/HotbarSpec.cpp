@@ -68,6 +68,7 @@ namespace HotbarSpecPrivate
 		int32 FromIndex;
 		EItemContainer To;
 		int32 ToIndex;
+		bool bAccepted;
 	};
 
 	struct FHotbarSaveVariant
@@ -763,42 +764,122 @@ void FHotbarSpec::Define()
 			ExpectRefusal(TEXT("full target bar -> bar"), EItemContainer::Hotbar, 2, EItemContainer::Hotbar, 3);
 		});
 
-		// Mutation (critical): a different type is swapped (right click behaviour, item 9) or overwrites the target -> the state lines red;
-		//           the refusal is signalled -> the signal lines red; the refusal is not atomic (the source is emptied first) -> state red.
-		It("Criterion 3: a different type refuses the transfer for each of the 4 combinations and nothing moves", [this]()
+		// Spec since 2026-12-08 ("Oui j'aimerais que quand je drop un slot sur un autre, ca l'echange"): a different type SWAPS the two stacks.
+		// Different amounts on each side, so a swap that copies one stack or loses a quantity cannot hide. Expected states are written by hand.
+		// Signals (spec: one per touched element): the bar slots touched, and OnResourceChanged for each inventory type whose slot changed.
+		// Assumption flagged in the report: for inventory <-> inventory both types are announced although their totals do not change (the
+		// existing move test already announces the moved type in that case).
+		// Mutation (critical): the swap writes only one side (the source keeps its stack: the total of one type doubles, the other is lost) or
+		//           writes the same quantity on both sides -> the state / totals lines red; the swap is refused as before -> the accepted line red;
+		//           the signal is sent before the second container is written -> the "final state" lines red; a slot is announced twice -> red.
+		It("Criterion 3: a different type swaps the two stacks for each of the 4 combinations and keeps the totals", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
-			if (!PutInBar(EResourceType::Seed, 3, 0) || !PutInBar(EResourceType::Seed, 5, 1)
-				|| !PutInBar(EResourceType::Wood, 2, 2) || !PutInBar(EResourceType::Stone, 1, 3)) { return; }
-			if (!PutInInv(EResourceType::Wheat, 5, 0) || !PutInInv(EResourceType::Wheat, 2, 1)
-				|| !PutInInv(EResourceType::Stone, 3, 2) || !PutInInv(EResourceType::Wood, 4, 3)) { return; }
+			// The bar first: PutInBar needs a free scratch inventory slot.
+			if (!PutInBar(EResourceType::Seed, 3, 0) || !PutInBar(EResourceType::Wood, 7, 2)
+				|| !PutInBar(EResourceType::Bone, 6, 4) || !PutInBar(EResourceType::Potion, 8, 5)) { return; }
+			if (!PutInInv(EResourceType::Wheat, 5, 0) || !PutInInv(EResourceType::Stone, 9, 1)
+				|| !PutInInv(EResourceType::Necrospore, 2, 2) || !PutInInv(EResourceType::Potion, 4, 3)) { return; }
+			FHotbarSpecState Expected = CaptureState();
 
-			ExpectRefusal(TEXT("other type inventory -> bar"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 0);
-			ExpectRefusal(TEXT("other type bar -> inventory"), EItemContainer::Hotbar, 1, EItemContainer::Inventory, 1);
-			ExpectRefusal(TEXT("other type inventory -> inventory"), EItemContainer::Inventory, 2, EItemContainer::Inventory, 3);
-			ExpectRefusal(TEXT("other type bar -> bar"), EItemContainer::Hotbar, 2, EItemContainer::Hotbar, 3);
+			SetInv(Expected, 0, EResourceType::Seed, 3);
+			SetBar(Expected, 0, EResourceType::Wheat, 5);
+			ExpectTransfer(TEXT("swap inventory -> bar"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 0, Expected,
+			               TArray<int32>{ 0 }, TArray<EResourceType>{ EResourceType::Wheat, EResourceType::Seed });
+
+			SetBar(Expected, 2, EResourceType::Stone, 9);
+			SetInv(Expected, 1, EResourceType::Wood, 7);
+			ExpectTransfer(TEXT("swap bar -> inventory"), EItemContainer::Hotbar, 2, EItemContainer::Inventory, 1, Expected,
+			               TArray<int32>{ 2 }, TArray<EResourceType>{ EResourceType::Wood, EResourceType::Stone });
+
+			SetInv(Expected, 2, EResourceType::Potion, 4);
+			SetInv(Expected, 3, EResourceType::Necrospore, 2);
+			ExpectTransfer(TEXT("swap inventory -> inventory"), EItemContainer::Inventory, 2, EItemContainer::Inventory, 3, Expected,
+			               TArray<int32>(), TArray<EResourceType>{ EResourceType::Necrospore, EResourceType::Potion });
+
+			SetBar(Expected, 4, EResourceType::Potion, 8);
+			SetBar(Expected, 5, EResourceType::Bone, 6);
+			ExpectTransfer(TEXT("swap bar -> bar"), EItemContainer::Hotbar, 4, EItemContainer::Hotbar, 5, Expected,
+			               TArray<int32>{ 4, 5 }, TArray<EResourceType>());
+		});
+
+		// Mutation: the second drop swaps again in the same direction instead of restoring (a stale copy of one stack: a quantity changes), or
+		//           the swap leaves a ghost (a slot emptied then rewritten with the wrong type) -> the second ExpectTransfer lines red.
+		It("Criterion 3: swapping twice gives back the initial state for the inventory-bar and bar-bar combinations", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
+			if (!PutInBar(EResourceType::Seed, 3, 0) || !PutInBar(EResourceType::Potion, 8, 5)) { return; }
+			if (!PutInInv(EResourceType::Wheat, 5, 0)) { return; }
+			const FHotbarSpecState Initial = CaptureState();
+			FHotbarSpecState Expected = Initial;
+
+			SetInv(Expected, 0, EResourceType::Seed, 3);
+			SetBar(Expected, 0, EResourceType::Wheat, 5);
+			ExpectTransfer(TEXT("first swap inventory -> bar"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 0, Expected,
+			               TArray<int32>{ 0 }, TArray<EResourceType>{ EResourceType::Wheat, EResourceType::Seed });
+			ExpectTransfer(TEXT("second swap bar -> inventory (back)"), EItemContainer::Hotbar, 0, EItemContainer::Inventory, 0, Initial,
+			               TArray<int32>{ 0 }, TArray<EResourceType>{ EResourceType::Wheat, EResourceType::Seed });
+
+			Expected = Initial;
+			SetBar(Expected, 0, EResourceType::Potion, 8);
+			SetBar(Expected, 5, EResourceType::Seed, 3);
+			ExpectTransfer(TEXT("first swap bar -> bar"), EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 5, Expected,
+			               TArray<int32>{ 0, 5 }, TArray<EResourceType>());
+			ExpectTransfer(TEXT("second swap bar -> bar (back)"), EItemContainer::Hotbar, 5, EItemContainer::Hotbar, 0, Initial,
+			               TArray<int32>{ 0, 5 }, TArray<EResourceType>());
+		});
+
+		// The capacity that counts is the one of the TYPE: a stack keeps its quantity when swapped onto a slot that held a type with a smaller max.
+		// Mutation: the swap checks the quantity against the target's OLD type (Potion max 16: the Seed 64 is refused or clamped to 16) -> the
+		//           accepted line / the amount lines red; the quantities are exchanged instead of the stacks -> the type lines red.
+		It("Criterion 3: a swap keeps the quantity of a stack above the stack max of the type it replaces", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 64)) { return; }
+			TMap<EResourceType, int32> Overrides;
+			Overrides.Add(EResourceType::Potion, 16);
+			Inventory->Configure(4, 64, Overrides);
+			ClearHeard();
+			if (!PutInBar(EResourceType::Potion, 16, 0) || !PutInInv(EResourceType::Seed, 64, 0)) { return; }
+			FHotbarSpecState Expected = CaptureState();
+
+			SetInv(Expected, 0, EResourceType::Potion, 16);
+			SetBar(Expected, 0, EResourceType::Seed, 64);
+			ExpectTransfer(TEXT("Seed 64 swapped onto a Potion slot (max 16)"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 0, Expected,
+			               TArray<int32>{ 0 }, TArray<EResourceType>{ EResourceType::Seed, EResourceType::Potion });
+			SetInv(Expected, 0, EResourceType::Seed, 64);
+			SetBar(Expected, 0, EResourceType::Potion, 16);
+			ExpectTransfer(TEXT("and swapped back"), EItemContainer::Hotbar, 0, EItemContainer::Inventory, 0, Expected,
+			               TArray<int32>{ 0 }, TArray<EResourceType>{ EResourceType::Seed, EResourceType::Potion });
 		});
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
 	Describe("The Remote (criterion 4)", [this]()
 	{
-		// Mutation (critical): the Remote is accepted in the inventory (it vanishes from the bar: no Remote left) or on an occupied slot
-		//           (it replaces or merges with the stack) -> the refusal lines / the state lines / the Remote count red;
-		//           a resource is merged onto the Remote slot -> red; the accepted move to an empty bar slot is refused -> the accepted line red;
-		//           the move leaves a copy behind (two Remotes) -> the count line red.
-		It("Criterion 4: the Remote goes only to an empty bar slot and is refused in the inventory and on any occupied slot", [this]()
+		// Mutation (critical): the Remote is accepted in the inventory (it vanishes from the bar: no Remote left) or swapped with an inventory
+		//           stack (either direction) -> the refusal lines / the Remote count red; the Remote merges with a stack or replaces it on the
+		//           bar (the stack is lost) -> the swap state lines red; the swap with a bar stack is refused -> the accepted lines red;
+		//           the stack does not go to the old slot of the Remote -> the state lines red; the move leaves a copy (two Remotes) -> count red.
+		It("Criterion 4: the Remote goes to an empty bar slot or swaps with a bar stack and is refused with the inventory in both directions", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
 			if (!PutInBar(EResourceType::Wheat, 3, 0) || !PutInInv(EResourceType::Wheat, 2, 0)) { return; }
 
 			ExpectRefusal(TEXT("Remote -> empty inventory slot"), EItemContainer::Hotbar, 8, EItemContainer::Inventory, 1);
-			ExpectRefusal(TEXT("Remote -> occupied inventory slot"), EItemContainer::Hotbar, 8, EItemContainer::Inventory, 0);
-			ExpectRefusal(TEXT("Remote -> occupied bar slot"), EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 0);
-			ExpectRefusal(TEXT("resource of the inventory -> Remote slot (merge target)"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 8);
-			ExpectRefusal(TEXT("resource of the bar -> Remote slot (merge target)"), EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 8);
+			ExpectRefusal(TEXT("Remote -> occupied inventory slot (no swap with the inventory)"), EItemContainer::Hotbar, 8, EItemContainer::Inventory, 0);
+			ExpectRefusal(TEXT("inventory stack -> Remote slot (no swap with the inventory)"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 8);
 
 			FHotbarSpecState Expected = CaptureState();
+			SetBarRemote(Expected, 0);
+			SetBar(Expected, 8, EResourceType::Wheat, 3);
+			ExpectTransfer(TEXT("Remote -> occupied bar slot swaps"), EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 0, Expected,
+			               TArray<int32>{ 8, 0 }, TArray<EResourceType>());
+
+			SetBarRemote(Expected, 8);
+			SetBar(Expected, 0, EResourceType::Wheat, 3);
+			ExpectTransfer(TEXT("bar stack -> Remote slot swaps back"), EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 8, Expected,
+			               TArray<int32>{ 0, 8 }, TArray<EResourceType>());
+
 			SetBarEmpty(Expected, 8);
 			SetBarRemote(Expected, 4);
 			ExpectTransfer(TEXT("Remote -> empty bar slot"), EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 4, Expected,
@@ -833,38 +914,43 @@ void FHotbarSpec::Define()
 			ExpectRefusal(TEXT("Remote onto itself"), EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 8);
 		});
 
-		// Mutation (critical): any transfer duplicates or deletes the Remote in some corner (the Remote is "moved" onto itself, merged away,
-		//           or left in the source after a move) -> the Remote count turns red at the step; a resource gets lost -> the totals line red.
-		It("Criterion 4: exactly one Remote and conserved totals after a mixed sequence of accepted and refused transfers", [this]()
+		// Mutation (critical): any transfer duplicates or deletes the Remote in some corner (the Remote is swapped onto itself, merged away,
+		//           or left in the source after a move or a swap) -> the Remote count turns red at the step; a resource gets lost in a swap or a
+		//           merge -> the totals / final state lines red; a refused step is accepted (or the reverse) -> the accepted line red.
+		It("Criterion 4: exactly one Remote and conserved totals after a mixed sequence of moves swaps merges and refusals", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
 			if (!PutInBar(EResourceType::Wheat, 3, 0) || !PutInInv(EResourceType::Wheat, 2, 0)) { return; }
 			const TMap<EResourceType, int32> TotalsBefore = PlayerTotals();
+			FHotbarSpecState Expected = CaptureState();
 
 			const FHotbarSequenceStep Steps[] = {
-				{ EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 0 },          // refused: occupied
-				{ EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 5 },          // ok
-				{ EItemContainer::Inventory, 0, EItemContainer::Hotbar, 5 },       // refused: the Remote is the target
-				{ EItemContainer::Hotbar, 5, EItemContainer::Inventory, 1 },       // refused: to the inventory
-				{ EItemContainer::Hotbar, 5, EItemContainer::Hotbar, 2 },          // ok
-				{ EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 5 },          // ok: the Wheat moves
-				{ EItemContainer::Hotbar, 2, EItemContainer::Hotbar, 0 },          // ok: the Remote takes the slot the Wheat left
-				{ EItemContainer::Hotbar, 5, EItemContainer::Hotbar, 0 },          // refused: the Remote is the target
-				{ EItemContainer::Inventory, 0, EItemContainer::Hotbar, 5 },       // ok: merges with the Wheat of slot 5
-				{ EItemContainer::Hotbar, 5, EItemContainer::Inventory, 2 },       // ok
-				{ EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 8 },          // ok: back home
-				{ EItemContainer::Inventory, 2, EItemContainer::Hotbar, 8 },       // refused: the Remote is the target
+				{ EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 0, true },          // swap: Remote to 0, Wheat 3 to 8
+				{ EItemContainer::Inventory, 0, EItemContainer::Hotbar, 0, false },      // refused: inventory stack onto the Remote
+				{ EItemContainer::Hotbar, 0, EItemContainer::Inventory, 1, false },      // refused: Remote to the inventory
+				{ EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 5, true },          // move: Remote to the empty slot 5
+				{ EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 5, true },          // swap: Wheat 3 to 5, Remote back to 8
+				{ EItemContainer::Inventory, 0, EItemContainer::Hotbar, 5, true },       // merge: Wheat 2 joins the Wheat 3 of slot 5
+				{ EItemContainer::Hotbar, 5, EItemContainer::Inventory, 2, true },       // move: Wheat 5 to the inventory
+				{ EItemContainer::Hotbar, 8, EItemContainer::Inventory, 2, false },      // refused: Remote onto an inventory stack
+				{ EItemContainer::Inventory, 2, EItemContainer::Hotbar, 8, false },      // refused: inventory stack onto the Remote
+				{ EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 8, false },         // refused: the Remote onto itself
+				{ EItemContainer::Inventory, 2, EItemContainer::Hotbar, 0, true },       // move: Wheat 5 to the empty slot 0
+				{ EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 0, true },          // swap: Remote to 0, Wheat 5 to 8
+				{ EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 8, true },          // swap back: Remote home, Wheat 5 at 0
 			};
 			int32 StepNumber = 0;
 			for (const FHotbarSequenceStep& Step : Steps)
 			{
-				Hotbar->TryTransfer(Step.From, Step.FromIndex, Step.To, Step.ToIndex);
 				const FString What = FString::Printf(TEXT("after step %d"), StepNumber++);
+				TestEqual(*FString::Printf(TEXT("%s: the step is %s"), *What, Step.bAccepted ? TEXT("accepted") : TEXT("refused")),
+				          Hotbar->TryTransfer(Step.From, Step.FromIndex, Step.To, Step.ToIndex), Step.bAccepted);
 				TestEqual(*FString::Printf(TEXT("%s: exactly one Remote"), *What), CountRemotes(), 1);
 				ExpectTotals(What, TotalsBefore);
 			}
-			FHotbarSlot Home;
-			TestTrue(TEXT("the sequence ends with the Remote back at index 8"), Hotbar->GetSlotAt(8, Home) && Home.Kind == EHotbarItemKind::Remote);
+			SetInv(Expected, 0, EResourceType::Wheat, 0);
+			SetBar(Expected, 0, EResourceType::Wheat, 5);
+			ExpectState(TEXT("end of the sequence: the 5 Wheat in bar slot 0, the Remote home"), Expected);
 		});
 	});
 
