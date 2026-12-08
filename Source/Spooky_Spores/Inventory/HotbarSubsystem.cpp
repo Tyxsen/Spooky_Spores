@@ -172,6 +172,13 @@ bool UHotbarSubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 	}
 	Slots = MoveTemp(Restored);
 	BroadcastSlotsChanged(ChangedIndices);
+
+	// The active slot is UI state, not saved: a successful load puts it back on the first slot
+	if (ActiveSlot != 0)
+	{
+		ActiveSlot = 0;
+		OnActiveSlotChanged.Broadcast(ActiveSlot);
+	}
 	return true;
 }
 
@@ -322,23 +329,23 @@ bool UHotbarSubsystem::TryAddPlayerResource(EResourceType Type, int32 Amount)
 		bInventoryTouched = Remaining < RemainingBefore;
 	}
 
-	// 2. The first empty hotbar slot (an empty slot is never the one of the Remote: it has Kind Remote)
-	if (Remaining > 0)
+	// 2. Each new stack (the remainder included) opens the first empty hotbar slot, in index order (a Remote slot is not empty)
+	for (FHotbarSlot& Slot : WorkHotbar)
 	{
-		for (FHotbarSlot& Slot : WorkHotbar)
+		if (Remaining <= 0)
 		{
-			if (Slot.Kind == EHotbarItemKind::Empty)
-			{
-				Slot.Kind = EHotbarItemKind::Resource;
-				Slot.Type = Type;
-				Slot.Amount = FMath::Min(StackMax, Remaining);
-				Remaining -= Slot.Amount;
-				break;
-			}
+			break;
+		}
+		if (Slot.Kind == EHotbarItemKind::Empty)
+		{
+			Slot.Kind = EHotbarItemKind::Resource;
+			Slot.Type = Type;
+			Slot.Amount = FMath::Min(StackMax, Remaining);
+			Remaining -= Slot.Amount;
 		}
 	}
 
-	// 3. Then the empty inventory slots, top left to bottom right
+	// 3. The hotbar is full: the empty inventory slots, top left to bottom right
 	if (Remaining > 0)
 	{
 		Remaining = Inventory->FillEmptySlots(WorkInventory, Type, Remaining);

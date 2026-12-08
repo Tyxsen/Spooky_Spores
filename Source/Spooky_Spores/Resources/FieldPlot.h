@@ -71,6 +71,9 @@ protected:
 
 private:
 	void OnGrowthComplete();
+
+	// Starts the growth timer and enters the Growing state (the seeds are already paid).
+	void StartGrowth();
 	void Harvest(AActor* HarvestingActor);
 
 	// Only place that changes CurrentState: tells the field subsystem so that servants react without polling.

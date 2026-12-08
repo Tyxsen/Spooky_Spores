@@ -36,13 +36,12 @@ void AFieldPlot::OnInteract_Implementation(AActor* InteractingActor)
 	{
 		case EFieldState::Empty:
 			// The player plants with the seeds of his stock, hotbar first. TryPlant(inventory) stays for the servants:
-			// they never see the hotbar. The growth start below mirrors the end of TryPlant (FieldPlot.h is out of this item's scope).
+			// they never see the hotbar.
 			if (UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>())
 			{
 				if (IsReadyToPlant() && Hotbar->TrySpendPlayerResource(EResourceType::Seed, SeedCost))
 				{
-					GetWorldTimerManager().SetTimer(GrowthTimerHandle, this, &AFieldPlot::OnGrowthComplete, GrowthDuration, false);
-					SetState(EFieldState::Growing);
+					StartGrowth();
 				}
 			}
 			break;
@@ -90,6 +89,12 @@ bool AFieldPlot::TryPlant(UBaseInventorySubsystem* SeedSource)
 		return false;
 	}
 
+	StartGrowth();
+	return true;
+}
+
+void AFieldPlot::StartGrowth()
+{
 	GetWorldTimerManager().SetTimer(
 		GrowthTimerHandle,
 		this,
@@ -98,7 +103,6 @@ bool AFieldPlot::TryPlant(UBaseInventorySubsystem* SeedSource)
 		false
 	);
 	SetState(EFieldState::Growing);
-	return true;
 }
 
 void AFieldPlot::BeginPlay()
