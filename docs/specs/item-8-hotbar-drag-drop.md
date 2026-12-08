@@ -1,5 +1,5 @@
 # Spec — Barre de raccourcis + glisser-déposer (item 8)
-Item TODO : 8 | Branche : feature/hotbar-drag-drop | Statut : à valider (2 questions en fin de fichier) | Découpage : 8a logique + ramassage + sauvegarde, 8b UI, 8c molette (8c après 8a : `Spooky_SporesCharacter.cpp` commun)
+Item TODO : 8 | Branche : feature/hotbar-drag-drop | Statut : validée par Timéo (2026-12-08) | Découpage : 8a logique + ramassage + sauvegarde, 8b UI, 8c molette (8c après 8a : `Spooky_SporesCharacter.cpp` commun)
 
 ## Objectif
 Donner au joueur une barre de 9 emplacements (4ᵉ barre, `GDD.md` « Inventaire partagé ») que le serviteur ne voit pas : il y met à l'abri ce qu'il ne veut pas lui laisser. Dépend de 7a/7b (`UBaseInventorySubsystem`, écran à onglets) ; prépare les items 9, 10, 15.
@@ -39,7 +39,7 @@ Donner au joueur une barre de 9 emplacements (4ᵉ barre, `GDD.md` « Inventaire
 - [ ] Tout plein ou rendement trop gros : aucun changement ni signal (atomique sur deux conteneurs) ; le drop attendant est ramassé après une dépense qui ne touche que la barre.
 - [ ] Serviteur : un crédit direct (`TryAddResources`) et `TryPlant(Inventaire)` ne touchent jamais la barre (graines de la barre invisibles, faux sans modification) ; `TrySpendPlayerResource` dépense barre puis inventaire, tout ou rien ; plantation, chaudron et `DoPlaceServant` du joueur l'utilisent.
 - [ ] Sauvegarde : écrire puis relire restitue la barre, `Remote` compris ; chaque cas de refus rend faux et laisse la barre intacte ; l'emplacement actif n'est pas écrit.
-- [ ] `StepActiveSlot(±1)` reste dans 0..8 (bouclage : Q1 en fin de fichier), émet `OnActiveSlotChanged` une fois ; `DoSelectHotbarSlot` agit sur le signe de la valeur, 0 ne fait rien.
+- [ ] `StepActiveSlot(±1)` reste dans 0..8 (bouclage 1 ↔ 9, voir Décisions), émet `OnActiveSlotChanged` une fois ; `DoSelectHotbarSlot` agit sur le signe de la valeur, 0 ne fait rien.
 - [ ] (8b) Un `UItemDragDropOperation` déposé sur une cellule appelle `TryTransfer` avec les bons conteneurs et index, une autre opération est ignorée ; `UHotbarWidget` émet son refresh à chaque signal (sans barre : sans erreur) ; Specs existantes des serviteurs et de l'écran inventaire vertes.
 
 ## API exposée
@@ -70,6 +70,6 @@ Aucune : 9 emplacements et `Remote` au 9ᵉ viennent du GDD ; stacks = ceux de l
 - `WBP_ResourceCounter` inchangé ; à terme remplacé par une mini apparition latérale au ramassage (joueur ou serviteur), pas maintenant.
 - Roue de sorts (item 10), refonte visuelle de la grille, jeter un objet, moitié de stack, Maj-clic.
 
-## Questions pour Timéo
-1. **Molette** : dans Minecraft elle sélectionne l'emplacement du HUD en jeu et ne fait rien dans l'écran d'inventaire ; « dans l'inventaire » pourrait aussi signifier défiler la grille. → J'ai retenu la sélection du HUD, en jeu seulement, avec surbrillance. Bouclage 1 ↔ 9 comme Minecraft, un cran = un emplacement (même si plusieurs crans dans une frame), haut = précédent. Qu'en penses-tu ?
-2. **Serviteur affamé** : avec ta règle de ramassage, un type que le joueur n'a pas encore va d'abord dans la barre, donc invisible du serviteur (une graine ramassée ne sera replantée qu'après un glisser-déposer). → Je l'applique tel que décidé, mais c'est le contraire du flux « le joueur sécurise ce qu'il veut cacher ». Confirmes-tu ?
+## Décisions de validation (2026-12-08)
+- Molette : bouclage 1 ↔ 9, un cran = un emplacement, haut = précédent, sélection du HUD en jeu seulement. Timéo : « exactement ce que je veux ».
+- Ramassage : ordre de la règle Q3 confirmé. Timéo : « Oui je confirme comme ça mais je pense que plus tard j'accepterai que le serviteur prenne dans la barre de raccourcis. » (évolution future, pas dans l'item 8)
