@@ -25,6 +25,7 @@
 #include "Tests/ServantFieldTestHelpers.h"
 #include "Tests/FieldPlotTestHelpers.h"
 #include "Tests/ServantWanderTestHelpers.h"
+#include "Tests/HotbarTestHelpers.h"
 #include "Inventory/BaseInventorySubsystem.h"
 #include "Resources/Cauldron.h"
 #include "Resources/FieldPlot.h"
@@ -894,6 +895,8 @@ void FBaseInventorySpec::Define()
 		{
 			if (!RequireWorld() || !UseInventory(1, 10)) { return; }
 			TestTrue(TEXT("harness: Wheat 8 (room 2)"), Inventory->TryAddResource(EResourceType::Wheat, 8));
+			// Item 8a: a player pickup tries the hotbar before the inventory. A full bar restores "the player has no room besides the inventory".
+			if (!HotbarTest::FillBar(*this, World)) { return; }
 			SFT::SpawnPlayer(World, false, 0, 0);
 			AActor* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 			if (!TestNotNull(TEXT("harness: player pawn"), Pawn)) { return; }
@@ -914,6 +917,8 @@ void FBaseInventorySpec::Define()
 		{
 			if (!RequireWorld() || !UseInventory(1, 10)) { return; }
 			TestTrue(TEXT("harness: Wheat 8 (room 2)"), Inventory->TryAddResource(EResourceType::Wheat, 8));
+			// Item 8a: the full bar keeps the inventory as the only place that can take the drop, so the "fits exactly" boundary stays the tested one.
+			if (!HotbarTest::FillBar(*this, World)) { return; }
 			SFT::SpawnPlayer(World, false, 0, 0);
 			AActor* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 			if (!TestNotNull(TEXT("harness: player pawn"), Pawn)) { return; }
@@ -934,6 +939,9 @@ void FBaseInventorySpec::Define()
 		It("Criterion 10: a pawn that is not player controlled (enemy stand-in servant) does not pick a drop up the player does", [this]()
 		{
 			if (!RequireWorld() || !UseInventory(3, 10)) { return; }
+			// Item 8a: with a full bar the player's pickup of the control line lands in the inventory (the asserted place), and a wrongly
+			// accepted drop of the enemy would land there too.
+			if (!HotbarTest::FillBar(*this, World)) { return; }
 			SFT::SpawnPlayer(World, false, 0, 0);
 			AActor* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
 			FActorSpawnParameters Params;
@@ -972,6 +980,8 @@ void FBaseInventorySpec::Define()
 		{
 			if (!UseInventory(1, 10)) { return nullptr; }
 			TestTrue(TEXT("harness: Wheat 10 (inventory full)"), Inventory->TryAddResource(EResourceType::Wheat, 10));
+			// Item 8a: the bar is full too ("everything full"): the retries below are about the inventory room only.
+			if (!HotbarTest::FillBar(*this, World)) { return nullptr; }
 			SFT::SpawnPlayer(World, false, 0, 0);
 			AActor* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 			TestNotNull(TEXT("harness: player pawn"), Pawn);

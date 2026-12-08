@@ -26,7 +26,9 @@
 #include "Tests/InventoryTestListener.h"
 #include "Tests/ServantFieldTestHelpers.h"
 #include "Tests/ServantWanderTestHelpers.h"
+#include "Tests/HotbarTestHelpers.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Narrative/StoryTrigger.h"
 #include "Resources/ResourceDrop.h"
 #include "Resources/ResourceTypes.h"
@@ -962,13 +964,15 @@ void FSaveDemoParticipantsSpec::Define()
 		ServantFieldTest::SpawnPlayer(World, false, 0, 0);
 		AActor* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 		UBaseInventorySubsystem* Inventory = World->GetSubsystem<UBaseInventorySubsystem>();
-		if (!TestTrue(TEXT("harness: player pawn and inventory"), Pawn != nullptr && Inventory != nullptr)) { return; }
+		// Item 8a: a player pickup lands in the first empty bar slot, so the credit is read on the player's stock (bar + inventory), not on the inventory.
+		UHotbarSubsystem* Hotbar = World->GetSubsystem<UHotbarSubsystem>();
+		if (!TestTrue(TEXT("harness: player pawn, inventory and hotbar"), Pawn != nullptr && Inventory != nullptr && Hotbar != nullptr)) { return; }
 		Inventory->Configure(27, 64, TMap<EResourceType, int32>());
 
 		AResourceDrop* Fresh = SpawnDrop(AResourceDrop::StaticClass(), EResourceType::Wheat, 4, FTransform(FVector(0.0, 0.0, 50.0)));
 		if (!TestNotNull(TEXT("harness: fresh drop spawned"), Fresh)) { return; }
 		SimulateOverlap(Fresh, Pawn);
-		TestEqual(TEXT("control: a fresh drop is not collected before its PickupDelay"), Inventory->GetResourceCount(EResourceType::Wheat), 0);
+		TestEqual(TEXT("control: a fresh drop is not collected before its PickupDelay"), Hotbar->GetPlayerResourceCount(EResourceType::Wheat), 0);
 		TestTrue(TEXT("control: it is still there"), IsValid(Fresh));
 		Fresh->Destroy();
 
@@ -980,7 +984,7 @@ void FSaveDemoParticipantsSpec::Define()
 		if (!TestEqual(TEXT("one live drop"), Live.Num(), 1)) { return; }
 		const TWeakObjectPtr<AResourceDrop> Weak(Live[0]);
 		SimulateOverlap(Live[0], Pawn); // no tick in between: the restored drop must not wait
-		TestEqual(TEXT("the restored drop credited its 4 Wheat at once"), Inventory->GetResourceCount(EResourceType::Wheat), 4);
+		TestEqual(TEXT("the restored drop credited its 4 Wheat at once"), Hotbar->GetPlayerResourceCount(EResourceType::Wheat), 4);
 		TestFalse(TEXT("and was destroyed by the pickup"), Weak.IsValid() && IsValid(Weak.Get()));
 	});
 
@@ -999,6 +1003,9 @@ void FSaveDemoParticipantsSpec::Define()
 		AActor* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 		UBaseInventorySubsystem* Inventory = UseInventory(1);
 		if (!TestTrue(TEXT("harness: player pawn and inventory"), Pawn != nullptr && Inventory != nullptr)) { return; }
+		// Item 8a: the player's pickup tries the hotbar first, so "no room" needs a full bar as well as a full inventory. The hotbar is not a save
+		// participant of this harness (no GameInstance at world creation): the full bar survives the load, like the premise needs.
+		if (!HotbarTest::FillBar(*this, World, EResourceType::Stone)) { return; }
 
 		AResourceDrop* Drop = SpawnDrop(AResourceDrop::StaticClass(), EResourceType::Wheat, 4, FTransform(FVector(0.0, 0.0, 50.0)));
 		if (!TestNotNull(TEXT("harness: drop spawned"), Drop)) { return; }
