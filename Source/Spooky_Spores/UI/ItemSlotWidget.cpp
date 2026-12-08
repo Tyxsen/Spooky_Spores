@@ -35,17 +35,20 @@ void UItemSlotWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FP
 	Operation->Index = Index;
 
 	// The cell itself stays in place: only this visual follows the mouse
-	APlayerController* OwningController = GetOwningPlayer();
-	if (DragVisualClass && OwningController)
+	if (UItemDragVisualWidget* Visual = CreateDragVisual())
 	{
-		UItemDragVisualWidget* Visual = CreateWidget<UItemDragVisualWidget>(OwningController, DragVisualClass);
-		if (Visual)
-		{
-			Visual->SetDraggedContent(Content.Type, Content.Amount, Content.Kind == EHotbarItemKind::Remote);
-			Operation->DefaultDragVisual = Visual;
-		}
+		Visual->SetDraggedContent(Content.Type, Content.Amount, Content.Kind == EHotbarItemKind::Remote);
+		Operation->DefaultDragVisual = Visual;
 	}
 	OutOperation = Operation;
+}
+
+UItemDragVisualWidget* UItemSlotWidget::CreateDragVisual()
+{
+	APlayerController* OwningController = GetOwningPlayer();
+	if (!DragVisualClass || !OwningController) return nullptr;
+
+	return CreateWidget<UItemDragVisualWidget>(OwningController, DragVisualClass);
 }
 
 bool UItemSlotWidget::NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
