@@ -1,0 +1,306 @@
+# Remapping des touches : système de contextes d'input
+
+> Document de travail de l'item 9 de `TODO.md` (9a / 9b), pas une spec. Le brief d'origine de Timéo est conservé tel quel (sections 1 à 6) ; les ajouts de Claude sont marqués **[Proposition]** ou **[Question]**, les réponses de Timéo `-->` ou « Réponse ». **Les décisions finales sont en section 11**, base de la spec du 9a.
+
+## 1. Objectif
+
+Mettre en place un système d'input **modulaire et générique** : la même touche peut déclencher des actions différentes selon l'état du jeu, sans que les états se gênent entre eux.
+
+Exemple de référence : en gameplay, le clic droit utilise l'objet tenu en main. Dans l'inventaire, le clic droit sert à manipuler les slots et **ne doit pas** utiliser l'objet tenu en main.
+
+Je veux ajouter d'autres features plus tard **sans repasser sur ce système**. Ajouter un mapping doit être simple et lisible.
+
+Je veux également que le joueur puisse remapper ses touches ou les remettre à leur état par défaut lui même dans un nouvel onglet ("Contrôles") à côté de l'onglet de sauvegardes dans les paramètres.
+
+**[Proposition : périmètre] (--> Ok pour ce que tu proposes)** `TODO.md` sépare déjà deux items : le **9** (contextes) et le **4b** (remappage par le joueur, « après l'item 9 »). Ce document les mélange. Je propose :
+- **Item 9** : le système de contextes, les Input Actions, les IMC par défaut, l'activation de l'emplacement actif de la barre et de la télécommande, le remplacement de la touche provisoire **O**. Les bindings restent des assets IMC, mais le système est pensé pour que le 4b n'ait rien à refaire.
+- **Item 4b** : l'onglet « Contrôles », la sauvegarde des bindings du joueur, la détection de conflits, le retour aux défauts.
+
+Pourquoi : un item « contextes + remappage + refonte de l'inventaire + équipables » est trop gros pour une seule branche (`CLAUDE.md` section 9 : une mécanique par tâche, livrée entière). Le 4b se bâtit sur le 9 sans rien jeter.
+
+## 2. Principe : les contextes d'input
+
+Un **contexte d'input** correspond à un état du jeu (gameplay, inventaire, onglet Serviteurs, menu pause…). Chaque contexte déclare ses propres **actions logiques** et les touches qui les déclenchent.
+
+Règles du système :
+- Les contextes forment une **pile** : le dernier ouvert est au sommet.
+- Chaque contexte a une **priorité**. L'input est proposé d'abord au contexte le plus prioritaire (sommet de pile).
+- Si ce contexte gère l'input, il le **consomme** : les contextes en dessous ne le reçoivent pas.
+- Si ce contexte ne gère pas l'input, il est transmis au suivant, selon que le contexte laisse « passer » ou « bloque » les inputs non gérés (propriété configurable par contexte).
+- Échap ferme toujours le contexte au sommet de pile en premier. Le menu pause ne s'ouvre que s'il n'y a plus aucun contexte au-dessus du gameplay.
+- Le code métier (inventaire, serviteurs…) ne lit jamais les touches directement. Il réagit uniquement à des **Input Actions** Enhanced Input (ex. `IA_Inventory_Toggle`, `IA_Inventory_QuickMove`), regroupées par **Input Mapping Context**. Les noms ci-dessus sont des exemples : respecte les conventions de nommage déjà présentes dans le projet.
+
+### 2.1 [Proposition] (--> J'aimerais bien que tu me rééxpliques cette section plus simplement.) Architecture : une fine couche au-dessus d'Enhanced Input, pas un second système
+
+**En une image** : Enhanced Input fonctionne par **calques de touches**. Un calque (un IMC) dit « telle touche → telle action ». On peut superposer plusieurs calques ; si deux calques veulent la même touche, celui du dessus gagne.
+
+Ce qu'il fait déjà : superposer des calques avec une priorité, et empêcher qu'une touche prise par un calque du dessus serve aussi à un calque du dessous (`bConsumeInput`). Ce qu'il **ne fait pas** : savoir qu'un menu ouvert doit **cacher tout le gameplay**, mettre le jeu en **pause**, et réagir à **Échap**. C'est tout ce qu'on ajoute, et rien de plus.
+
+**Ce qu'on ajoute : une liste d'états actifs et une fiche par état.**
+- Une **fiche** (un Data Asset, `UInputContextDefinition`) décrit un état : quels calques il active, sa priorité, s'il cache ce qui est dessous, s'il met le jeu en pause, si Échap peut le fermer.
+- Un **gestionnaire** (petite classe sans aucun lien avec les autres systèmes du jeu) tient la liste des états actifs : `PushContext`, `PopContext`. À chaque changement il active les bons calques et retire les autres.
+
+**Exemple** : tu es en gameplay (seul état actif). Tu appuies sur la touche d'inventaire → le gestionnaire empile la fiche « Inventaire » (cache le dessous, pause). Le calque Gameplay est retiré, le calque Inventaire est ajouté, le jeu est en pause : plus aucune action de gameplay ne peut partir. Tu refermes → la fiche est retirée, Gameplay revient, la pause est levée.
+
+**Branchement avec l'UI existante** : le PlayerController possède déjà la liste des UI (`FUIWidgetEntry`). Chaque entrée pointe vers sa fiche : ouvrir l'UI empile la fiche, la fermer la retire. Une nouvelle feature = une nouvelle fiche + un nouveau calque, **sans modifier le reste**. C'est le critère d'acceptation de la section 4.
+
+**Deux mécanismes distincts, à ne pas confondre** (ton exemple de la section 2.2) :
+1. **Les contextes (cette section)** répondent à « *dans quel état est le jeu ?* » : gameplay, inventaire, objet saisi, roue des sorts. Ils changent **quels calques sont actifs**.
+2. **L'action contextuelle selon la cible** répond à « *qu'est-ce que je vise ?* » : clic gauche sur un champ = récolter, clic gauche dans le vide = attaquer. C'est **une seule action** (même touche, même calque), et c'est le Character qui arbitre d'après le trace de détection, comme il le fait déjà pour E (`CLAUDE.md` section 4). On ne crée **pas** de contexte « je vise un champ » : ce serait empiler/dépiler à chaque frame de visée.
+
+À vérifier dans le code moteur 5.8.3 avant la spec : `FModifyContextOptions` (notamment `bIgnoreAllPressedKeysUntilRelease`, utile pour qu'un même appui sur une touche ne ferme pas aussitôt le contexte qu'il vient d'ouvrir) ; comportement de `bConsumeInput` entre deux IMC de priorités différentes.
+
+### 2.2 [Proposition] (--> Okay pour moi, l'important c'est de pouvoir utiliser la même touche en fonction de ce que le joueur fait également, comme utiliser clic gauche pendant qu'il vise un champ ça le récupère alors que si il vise du vide, ça attaque.)Pourquoi « pile + priorités » reste utile alors que l'inventaire met déjà le jeu en pause
+
+Pendant la pause, les Input Actions sans `bTriggerWhenPaused` ne se déclenchent déjà plus : le clic droit « lancer » ne peut pas partir depuis l'inventaire. Les écrans pausés sont donc déjà à moitié isolés. La vraie valeur des contextes est pour les états **sans pause** : tenir un objet saisi, la roue des sorts (item 10), la vue de gestion (item 13), les objets équipés. C'est là que le conflit du clic droit se joue (voir section 5).
+
+## 3. Bindings modifiables par le joueur
+
+- Les touches ne sont **jamais codées en dur** dans la logique. Elles sont définies dans une **table de bindings** (action logique → touche ou combinaison), chargée depuis une configuration.
+- Le joueur peut modifier ces bindings, qui sont sauvegardés et rechargés.
+- Il faut des **valeurs par défaut** (celles de ce document) et une façon de revenir aux défauts.
+- Les touches sont identifiées par leur **position physique** (code de touche), pas par le caractère produit, pour fonctionner pareil en AZERTY et QWERTY. *(À valider avec moi.)*
+- Gérer les **conflits** : deux actions du **même contexte** ne peuvent pas partager la même touche (à signaler au joueur). Le même binding dans des contextes différents est autorisé, c'est le but du système.
+
+**[Proposition] (--> Okay pour moi tant que ça fonctionne)** Cette section est le travail du **4b**, mais elle contraint déjà le 9 :
+- La « table de bindings » existe déjà : ce sont les IMC. Pour le remappage joueur, UE propose le système d'**Enhanced Input User Settings** (Player Mappable Keys, déjà cité dans `TODO.md` 4b) : il sauvegarde et recharge les bindings. À vérifier : comment il se range avec notre sauvegarde maison (il écrit son propre fichier ; or `CLAUDE.md` section 8 déconseille `USaveGame` pour une donnée modifiable à la main). C'est un réglage, pas un slot de sauvegarde : probablement acceptable, à trancher dans la spec du 4b.
+- Pour que le 4b soit possible, **chaque mapping remappable porte dès le 9 un nom et une catégorie** (`PlayerMappableKeySettings` sur l'action ou le mapping). Coût : zéro maintenant, évite de repasser sur tous les IMC ensuite.
+- **Position physique** : voir question 4.
+
+## 4. Critères d'acceptation (extensibilité)
+
+Le système est réussi seulement si :
+1. Ajouter une feature = déclarer un nouveau contexte, ses actions et ses bindings par défaut **à un seul endroit**, sans modifier le code des autres contextes ni le cœur du système.
+
+**[Proposition] Critères mesurables en plus** (pour que ce soit testable) :
+2. Item 9 livré avec les contextes de la section 7 ; **la roue des sorts (item 10) et la vue de gestion (item 13) doivent s'ajouter sans toucher au gestionnaire de pile**. C'est le vrai test de la généricité : on les déclare comme contextes « prévus » dans la doc, et on vérifie à l'item 10.
+3. Deux écrans empilés : fermer le dernier laisse le jeu en pause, fermer le premier le relance. --> Je pense qu'on ne devrait pas pouvoir ouvrir quelconque autre écran sans revenir au gameplay, par exemple je suis dans l'inventaire, j'appuie sur la touche pour accéder aux settings, ça ne fonctionne pas, il faut être dans le gameplay principal.
+4. Un appui sur E (ou Tab) qui ouvre un contexte ne le referme pas dans la même frame.
+5. Aucun `BindAction` ne lit une touche (`FKey`) en dur dans le C++ du jeu.
+
+## 5. Contexte Gameplay
+
+**[Proposition]** État de base, toujours en bas de pile (priorité 0), jamais fermé. Reprend le contenu actuel de `IMC_Default` (et `IMC_MouseLook`, exclu du mobile).
+
+| Action logique | Input Action | Défaut | Statut |
+|---|---|---|---|
+| Se déplacer | `IA_Move` | Z Q S D | existant |
+| Regarder | `IA_Look` / `IA_MouseLook` | Souris | existant |
+| Sauter | `IA_Jump` | Espace | existant |
+| Courir | `IA_Sprint` | Maj gauche | existant |
+| Interagir / saisir / relâcher (contextuel, arbitré par le Character) | `IA_Interact` | E | existant | --> Je veux supprimer ça.
+| Utiliser l'objet actif de la barre | à décider (question 1) | à décider | **nouveau** | --> Clic droit (avec le futur item du baton des sorts, ça activera la roue pour choisir le sort et le lancer avec clic gauche)
+| Lancer un sort | `IA_CastSpell` | Clic gauche | existant (à rattacher à « utiliser l'objet actif » ?) |
+| Poser une Necrospore | `IA_PlaceServant` | L | existant (à rattacher à « utiliser l'objet actif » ?) | --> Clic droit, ce sera un item basique de l'inventaire, le l est juste pour le test pour l'instant
+| Emplacement précédent / suivant de la barre | `IA_SelectHotbarSlot` | Molette (bouclage 1 ↔ 9) | existant |
+| Choisir directement l'emplacement N de la barre | `IA_SelectHotbar1` … `9` | 1 à 9 | **nouveau** |
+| Ouvrir l'écran Inventaire / Serviteurs | `IA_ToggleInventory` | Tab | existant | --> Utiliser "E" pour l'inventaire, touche serviteurs à définir.
+| Ouvrir le menu Paramètres / pause | `IA_ToggleSettings` | **Échap** (remplace O) | existant, touche à changer |
+| Panneau de contrôles | `IA_ToggleControls` | Entrée | existant (voir question 8) | --> A supprimer et mettre en nouvel onglet dans les paramètres.
+
+Détails :
+- **Nommage** : les IA existantes suivent `IA_<Verbe><Objet>` (`IA_ToggleInventory`, `IA_SelectHotbarSlot`), pas `IA_Inventory_Toggle` comme dans l'exemple du document. Je suis la convention du projet : `IA_SelectHotbar1..9` en gameplay, `IA_SwapHotbar1..9` en inventaire.
+- **1 à 9 : neuf Input Actions, un seul handler.** Une IA par touche se remappe simplement (une ligne = une touche dans le futur onglet). Côté C++ une seule fonction reçoit l'index en payload, comme `HandleToggleInput` reçoit déjà l'`Id` de l'entrée.
+- **Souris et molette** : `IA_SelectHotbarSlot` utilise `MouseWheelAxis` avec modificateur `Negate` ; à reprendre tel quel dans le nouvel IMC.
+- **Renommer `IMC_Default` en `IMC_Gameplay`** : renommage d'asset, donc Fix Up Redirectors depuis le Content Browser (`CLAUDE.md` section 7).
+
+### 5.1 [Proposition] (--> Pour le clic droit, il utilise l'objet sélectionné dans la hotbar, si c'est des graines ne fait rien logique, sauf dans le cas où je regarde un champ par exemple, est-ce plus clair ?) Le conflit du clic droit : un contexte « Grab » plutôt qu'un test dans le Character
+
+Rôles du clic droit aujourd'hui / prévus : lancer l'objet saisi (README) ; maintenir pour la roue des sorts (item 10) ; et, d'après l'exemple de ce document, utiliser l'objet en main. Trois rôles sur une touche, c'est trop (`CLAUDE.md` : « n'ajoute pas de rôle sans en discuter »).
+
+Je propose de résoudre ça **par l'état** et pas par des `if` :
+
+- **Contexte `Grab`** (priorité 10, **passe** les inputs non gérés : on marche et on regarde en tenant l'objet) : poussé quand le joueur saisit un objet, retiré quand il le relâche ou le lance. Il mappe **Clic droit → `IA_LaunchObjects`** et consomme le clic droit.
+- **Sans objet saisi**, le contexte `Grab` n'est pas actif : le clic droit appartient à la roue des sorts (item 10), qui sera son propre contexte. 
+- Le clic droit n'a donc **jamais deux sens au même moment**. Le Character n'a plus à demander « est-ce que je tiens quelque chose ? » avant de router le clic.
+
+Limite honnête : `UGrabComponent` doit pouvoir signaler « saisie commencée / terminée » (un delegate existe-t-il déjà ? à vérifier), et c'est **le Character qui pousse/retire le contexte** (aucun composant n'en appelle un autre, `CLAUDE.md` section 4).
+
+## 6. Contexte « Inventaire (référence : Minecraft Java Edition) / Serviteurs » 
+
+Faire en sorte que l'inventaire se contrôle comme celui de Minecraft, avec ces bindings par défaut :
+
+**Onglet Inventaire :** 
+
+**Ouverture / fermeture**
+- Ouvrir ou fermer l'inventaire : E (Échap ferme aussi)
+- À la fermeture : les objets maintenus sont remis à leur slot d'origine
+
+**Manipulation avec le curseur**
+- Clic gauche : prendre toute la pile / la poser / échanger avec l'objet visé / fusionner si même objet
+- Clic droit : prendre la moitié (arrondie au supérieur) / poser un seul objet
+
+**Raccourcis clavier**
+- Shift + clic : transfert rapide (inventaire <-> hotbar, vers le conteneur ouvert)
+- Touches 1 à 9 : échange l'objet survolé avec le slot correspondant de la hotbar
+- A : jette un objet de la pile survolée ; Ctrl + A : jette toute la pile
+- Molette ou 1 à 9 (hors inventaire, contexte gameplay) : choisir le slot actif de la hotbar
+
+**Onglet Serviteurs :**
+
+- Touche d'ouverture directe du menu : **à ne pas inventer**. La laisser configurable et me demander ; le menu reste aussi accessible depuis l'inventaire.
+- Drag and drop sur clic gauche pour déplacer un serviteur vers une tâche précise (Pour l'instant, recolte de champ ou attaque/défense), remettre à sa position d'origine du début du drag and drop si relacher en dehors d'une tâche.
+
+### 6.1 [Proposition] Ce que je propose de faire de chaque ligne
+
+**Écran (contexte parent `InventoryScreen`, bloque tout ce qui est dessous, pause le jeu)**
+
+| Action | Défaut | Remarque |
+|---|---|---|
+| Ouvrir (depuis le gameplay) | **Tab** | **Pas E** : voir question 3 | --> Si il faut garder "E". 
+| Fermer | **E**, **Échap** | E ferme sans conflit : dans l'écran, le contexte Gameplay est retiré, donc E n'est plus « interagir ». Chaque touche est une ligne distincte dans l'IMC. |
+| À la fermeture, objet en cours de glisser | annulé, retour au slot d'origine | **Déjà implémenté** à l'item 8 (README : « fermer l'écran pendant un glisser l'annule »). À conserver, juste le couvrir par un test. |
+
+**Onglet Inventaire (contexte `InventoryTab`, poussé au-dessus de l'écran quand l'onglet est affiché ; changer d'onglet = pop de l'un, push de l'autre)**
+
+| Action | Défaut | Remarque |
+|---|---|---|
+| Échanger le slot survolé avec le slot N de la barre | **1 à 9** (`IA_SwapHotbar1..9`) | Mêmes touches que « choisir l'emplacement actif » en gameplay, sens différent : c'est l'illustration exacte du besoin de contextes. |
+| Jeter 1 objet de la pile survolée | **A** | Doit créer un `ResourceDrop` aux pieds du joueur. À vérifier : le spawn alors que le jeu est en pause. |
+| Jeter toute la pile survolée | **Ctrl + A** | Combinaison : un mapping avec modificateur (Chord) dans l'IMC, pas un test de Ctrl dans le code. |
+| Transfert rapide inventaire ↔ barre | **Maj + clic gauche** | Clic de souris : voir 6.2. |
+| Prendre / poser (souris) | Clic gauche, clic droit | Voir 6.2, ne se mappe pas comme un clavier. | --> Existe déjà actuellement.
+
+**Onglet Serviteurs (contexte `ServantsTab`)**
+
+| Action | Défaut | Remarque |
+|---|---|---|
+| Glisser un serviteur vers une tâche | Clic gauche maintenu | Souris, géré par le widget. Annulation si relâché hors d'une tâche. **Reporté** dans `TODO.md` (dette technique de l'item 8), à faire quand on y revient. |
+| Ouvrir directement l'onglet Serviteurs | **non assignée** | Comme tu l'as demandé, je n'invente pas de touche. Voir question 6. |
+
+### 6.2 [Proposition] Les clics de souris dans un écran ne sont pas des Input Actions
+
+Un clic sur une case d'inventaire est un événement **UMG/Slate** (`NativeOnMouseButtonDown`, `NativeOnDrop`), pas un événement Enhanced Input : le widget reçoit le clic parce que le curseur est dessus. Mettre les clics dans un IMC obligerait à refaire du « quel widget est sous la souris » à la main. Conséquence :
+
+- **Clavier** (E, Tab, 1 à 9, A, Ctrl + A, Échap) : Input Actions dans les IMC, remappables au 4b.
+- **Souris et modificateurs de clic** (clic gauche, clic droit, Maj + clic) : lus par les widgets (`FPointerEvent`), **non remappables**. Minecraft fait pareil. Je le note explicitement pour ne pas promettre au joueur un remappage du clic. --> Oui je confirme que les raccourcis type Maj + clic ne peuvent pas être remappés par le joueur. 
+
+## 7. [Proposition] Liste des contextes de l'item 9
+
+| Contexte | IMC | Priorité | Bloque dessous ? | Pause ? | Échap le ferme ? | Poussé par |
+|---|---|---|---|---|---|---|
+| `Gameplay` | `IMC_Gameplay` (+ `IMC_MouseLook`) | 0 | n/a (base) | non | non | démarrage |
+| `Grab` | `IMC_Grab` | 10 | non (on bouge et on regarde) | non | non | Character, sur saisie |
+| `InventoryScreen` | `IMC_InventoryScreen` | 100 | **oui** | **oui** | oui | entrée `Inventory` de `UIEntries` |
+| `InventoryTab` | `IMC_InventoryTab` | 110 | oui | (hérité) | oui (ferme tout l'écran) | écran, au changement d'onglet |
+| `ServantsTab` | `IMC_ServantsTab` | 110 | oui | (hérité) | oui | écran, au changement d'onglet |
+| `Settings` (= menu pause) | `IMC_Settings` | 200 | **oui** | **oui** | oui | entrée `Settings` de `UIEntries` |
+
+Déclarés mais **pas livrés** (pour prouver l'extensibilité à leur item) :
+
+| Contexte | Item | Idée |
+|---|---|---|
+| `SpellWheel` | 10 | Clic droit maintenu. Priorité 20, passe le déplacement, consomme la souris (la sélection du secteur remplace le regard). Relâcher valide ; Échap annule. | --> Il faut effectivement que le maintien du clic droit ouvre la roue et qu'avec la souris le joueur sélectionne un sort et a juste à relacher la touche pour sélectionner le sort.
+| `ManagementView` | 13 | Vue top-down, pause à l'entrée. Bloque le gameplay. Touche d'entrée **à définir avec toi à ce moment**. |
+| `RebindCapture` | 4b | Pendant qu'on capture une nouvelle touche : bloque tout, Échap annule. |
+
+**Échap, règle précise** : « ferme le contexte au sommet de pile *s'il est fermable* ; sinon, s'il ne reste que `Gameplay`, ouvre `Settings` ». J'ajoute `bClosableByCancel` parce que fermer `Grab` avec Échap (donc lâcher l'objet) serait une surprise ; l'Échap du joueur qui tient un objet doit ouvrir la pause, pas le lâcher. La règle du document (« ferme **toujours** le contexte au sommet ») est donc **nuancée** ici : à valider (question 7).
+
+## 8. [Proposition] Tests (rigoureux, pas de complaisance)
+
+Le gestionnaire de pile est de la logique pure : il se teste en Automation Spec sans éditeur. Cas à couvrir, chacun doit **échouer** si on casse le code (contrôle par mutation) :
+- empiler A (bloquant) puis B (non bloquant) : l'ensemble actif contient B et A, pas Gameplay ; retirer B : A seul.
+- deux contextes pausants empilés, retirer le premier fermé : toujours en pause ; retirer le second : plus en pause. (**Mutation** : remplacer le recalcul par un simple `SetPause(false)` à la fermeture → ce test doit passer au rouge.)
+- Échap sur un contexte non fermable : il reste en place ; sur `Gameplay` seul : ouvre `Settings`.
+- pousser deux fois le même `Id` : pas de doublon.
+- retirer un `Id` absent : sans effet, sans crash.
+
+Non automatisable (à tester par toi en PIE, listé dans la dette) : le « même appui ouvre puis referme », le clic droit réellement exclusif entre Grab et roue, les clics dans l'inventaire.
+
+## 9. [Question] Points restant à trancher (refaits après tes réponses)
+
+**Déjà tranché, pris en compte** : périmètre 9 / 4b séparés ; clic gauche = action contextuelle selon la cible (récolter un champ / attaquer dans le vide) ; clic droit = utiliser l'objet actif de la barre, et avec le futur bâton, **maintenir** ouvre la roue puis **relâcher** valide le sort (lancé au clic gauche) ; Necrospore = objet basique de la barre utilisé au clic droit, L est provisoire ; **E ouvre / ferme l'inventaire** (Échap ferme aussi), E « interagir » est **supprimé** ; Entrée (panneau de contrôles) à supprimer au profit d'un onglet des paramètres ; clics et Maj + clic non remappables ; **un écran ne s'ouvre que depuis le gameplay** (pas de pile d'écrans).
+
+**Conséquence sur la section 4, critère 3** : « deux écrans empilés » disparaît, la pause dérivée devient un simple « en pause si un contexte actif pause » (aucun cas d'empilement d'écrans à gérer). Le gestionnaire reste une pile, mais pour les états non-écrans (objet saisi, roue des sorts, onglets d'un écran).
+
+1. **E « interagir » supprimé : comment saisir, utiliser le chaudron, la télécommande ?**
+   Problème : aujourd'hui `DoInteractAction` sur E arbitre tout : planter ou récolter un champ (`AFieldPlot::OnInteract`), saisir ou relâcher un objet, chaudron, télécommande. Si E devient l'inventaire, ces usages n'ont plus de touche.
+   Proposition : tout ce qui est « interaction avec la cible visée » passe sur le **clic gauche** (récolter, chaudron, télécommande, **saisir** un objet saisissable) ; dans le vide, clic gauche = attaque. Objet saisi : **clic gauche relâche**, **clic droit lance** (contexte `Grab`). Le clic droit n'a donc que : utiliser l'objet actif, lancer (si saisi), roue (si bâton actif).
+   Risque : clic gauche cumule « attaquer » et « interagir » ; en combat, viser un champ par erreur déclenche une récolte. Acceptable ? Sinon on garde une touche dédiée d'interaction (laquelle ?). 
+   
+   Réponse : Le chaudron plus tard devra ouvrir un menu lorsque l'on fera clic droit dessus avec rien ou un objet qui n'a pas d'utilité sur le clic droit. Donc pour ça pour l'instant on le met juste de côté je ne peux plus y accéder tant que cette feature n'est pas passée, c'est pas grave, pour la télécommande, il faut la sélectionner dans la main et faire clic droit avec pour ouvrir l'inventaire. Pour planter, il faut faire clic droit avec une graine dans la main. Pour saisir et relacher des objets il faudra utiliser le sort qui va pour cette action. Tout va être refait pour libérer la touche E qui était simplement là le temps de l'ajout des features du gameplay. La pose de necrospore ou même l'ingestion de potion par exemple se passe par le clic droit lorsque je l'ai en main et que je regarde le sol comme le faisait la touche "L" pour les nécrospores ou que je regarde rien qui n'est interactable pour la potion. Chaque item va avoir une action spécifique sur le clic droit ou non, la stone ou le bois par exemple ne servent à rien dans la main du joueur et ne font rien si on clic droit avec.
+
+2. **Découper l'item 9 en 9a / 9b ?** (suffixes comme le reste de `TODO.md`)
+   Problème : supprimer E « interagir » oblige à déplacer en même temps l'interaction, le grab, la plantation, la pose de Necrospore et l'usage de l'objet actif. C'est plus gros que « les contextes », et cela touche `AFieldPlot`, `UGrabComponent`, le Character et le jeu de test de tous ces systèmes.
+   Proposition : **9a** = le système de contextes, Échap / menu des paramètres (fin de la touche O), 1 à 9, jeter avec A, **sans changer** E ni le clic droit (E reste « interagir », Tab reste l'inventaire en attendant). **9b** = les objets équipables : E devient l'inventaire, interaction sur clic gauche, usage de l'objet actif sur clic droit, `Grab`, fin de L. Intérêt : le 9a prouve le critère d'extensibilité (le 9b ne fait que **changer des IMC et ajouter des contextes**).
+   Qu'en penses-tu ?
+
+   Réponse : Ce découpage me convient totalement.
+
+3. **Planter et télécommande : conséquences de « clic droit = objet actif ».**
+   Problème : aujourd'hui E sur un champ plante avec les graines du stock (barre d'abord, sans les sélectionner). Avec « clic droit = objet actif », il faudra **sélectionner les graines dans la barre** pour planter. Les serviteurs ne changent pas (ils piochent dans l'inventaire). De plus, E ouvrant l'inventaire partout, la **télécommande** (objet de la barre, et télécommande posée dans la cabane) devient redondante.
+   Proposition : planter = graines en main + clic droit sur le champ ; la télécommande garde un sens seulement comme objet diégétique de la cabane. Je ne sais pas si tu veux la **conserver** ou la **supprimer** : c'est une décision de gameplay.
+
+   Réponse : Exactement ce que je veux pour les graines et pour la télécommande il faut clic droit avec pour accéder à l'inventaire, c'est utile pour quand le joueur est loin de la base.
+
+4. **Rôle du clic droit dans l'inventaire** (`TODO.md` item 9, « à redéfinir » depuis l'item 8).
+   Proposition : **glisser la moitié** de la pile (arrondie au supérieur) au clic droit maintenu ; on garde le glisser-déposer de l'item 8 (gauche = toute la pile, échange / fusion au dépôt). On renonce à « poser un seul objet ». Tu valides, ou tu veux autre chose ?
+
+   Réponse : Quand le joueur clic droit sur une pile, ça divise au supérieur et fait un drag and drop classique (il n'a pas besoin de maintenir), c'est simplement pour prendre la moitié d'une pile. Si il refait clic droit sur un slot, ça transfére 1 par clic dans ce slot ou bien si il le fait en dehors de l'inventaire, ça jette 1 par clic. Et si il fait clic gauche avec le drag and drop du clic droit qui a divisé, ça fusionne la pile et laisse le reste dans le drag and drop. Comme dans minecraft finalement.
+
+5. **Touche des Serviteurs.**
+   Tab est libéré si E ouvre l'inventaire. Proposition (pas un choix) : **Tab ouvre l'écran directement sur l'onglet Serviteurs**, ce qui garde la touche que tu connais. La vue de gestion (item 13) reste à décider à ce moment. Tu en veux une autre, ou aucune ?
+
+   Réponse : Cette touche me conviendrait oui. Dans tous les cas je pourrais la remappe quand je veux si j'ai envie.
+
+6. **Écrans, objet saisi et Échap.**
+   Problème : si les écrans ne s'ouvrent que depuis le gameplay, que se passe-t-il quand on **tient un objet saisi** (le contexte `Grab` est au-dessus de Gameplay) ? Impossible d'ouvrir la pause ou l'inventaire serait frustrant.
+   Proposition : la règle est « un écran s'ouvre si aucun **écran** n'est ouvert » (`Grab` ne compte pas). L'objet reste tenu pendant l'écran. À vérifier : le comportement de `UGrabComponent` en pause. Échap ne ferme jamais `Grab` ; il ferme l'écran ouvert, sinon ouvre la pause. **Piège de test** : en PIE, Échap arrête la session (`CLAUDE.md` section 6) ; il faudra changer le raccourci « Stop Play in Editor » dans l'éditeur (emplacement exact à confirmer) ou tester en *Standalone*.
+
+   Réponse : Oui le grab ne devrait pas bloquer, surtout maintenant que c'est un sort spécifique au baton.
+
+7. **« Position physique » des touches** (pas encore répondu).
+   À ma connaissance (non vérifié dans le code moteur), les touches d'Unreal suivent le **caractère** de la disposition du joueur, pas la position physique : un joueur QWERTY aurait Z et Q mal placés. Proposition : **ne pas faire de position physique** ; au 4b, un bouton « Disposition QWERTY (WASD) » dans l'onglet Contrôles remplace d'un coup les défauts de déplacement. Je vérifie dans le code moteur avant la spec. D'accord ?
+
+   Réponse : Oui très bien ça me va.
+
+8. **Deux petits points.**
+   - **« Conteneur »** : ce mot vient de la liste Minecraft de ton document (« vers le conteneur ouvert » = un coffre). **Il n'y a aucun conteneur dans ton jeu** : le seul au sens du code est la barre de raccourcis (`UHotbarSubsystem`, séparée des 27 slots). Proposition : Maj + clic ne transfère qu'**inventaire ↔ barre**, et on retire le conteneur du document. D'accord ?
+
+   Réponse : Oui évidemment que de l'inventaire vers la hotbar et inversement.
+
+   - **Entrée (panneau de contrôles)** : tu veux le supprimer au profit d'un onglet. Cet onglet est le 4b. Proposition : le supprimer **au 4b** (avant, le joueur n'aurait plus aucun rappel des touches). Ou tu préfères le supprimer dès l'item 9 ?
+
+   Réponse : On peut le supprimer dès l'item 9.
+
+
+## 10. Risques
+
+- **Hot spots** : `Lvl_Principal.umap` (cabane, télécommande) ne doit pas être touché ; `Default*.ini` (Enhanced Input, éventuel réglage User Settings) et `*.Build.cs` (module `EnhancedInput` déjà là ; `SlateCore` si les widgets lisent des `FPointerEvent`) sont à sérialiser.
+- **Assets** : la refonte touche `IMC_Default`, `IMC_MouseLook`, les `IA_*`, `BP_FirstPersonCharacter`, le BP du PlayerController et `WBP_InventoryScreen` : **une seule branche à la fois**, pas d'item 19 (refonte visuelle des menus) en parallèle sur les mêmes `.uasset`.
+- **Régression de mécaniques** (à tester en PIE par toi avant fusion) : déplacement, saisir/lancer, interaction E, sorts, molette de la barre, Tab, menu de paramètres, sauvegarde/chargement (rechargement de niveau pendant qu'un contexte est empilé : la pile doit se vider proprement, sinon l'IMC d'un écran fermé reste actif).
+
+## 11. Décisions finales (base de la spec, fin de session du 2026-12-08)
+
+**Découpage** (suffixes comme dans `TODO.md`) : **9a** puis **9b**, puis 4b (remappage). L'ancien « 9c » (manipulation Minecraft de l'inventaire) est **fusionné dans le 9a** à la demande de Timéo. Règle de `CLAUDE.md` section 10 : une spec fait ≤ 100 lignes, sinon on découpe. Si la spec du 9a dépasse, la coupe se fait entre « système de contextes + écrans + Échap » et « manipulation de l'inventaire », sans rediscuter.
+
+**9a : contenu**
+- Système de contextes (section 2.1) : fiches `UInputContextDefinition`, gestionnaire de pile, branchement sur `FUIWidgetEntry`. Contextes livrés : `Gameplay`, `InventoryScreen`, `InventoryTab`, `ServantsTab`, `Settings`. Critère d'extensibilité (section 4).
+- Échap ouvre le menu des paramètres depuis le gameplay et ferme l'écran ouvert ; **fin de la touche O**. Un écran ne s'ouvre que si aucun autre écran n'est ouvert (un objet saisi ne compte pas, il reste tenu).
+- **Fin du panneau de contrôles (Entrée)**, dès le 9a. Pas de remplaçant avant le 4b.
+- Touches 1 à 9 en gameplay (emplacement actif de la barre) ; en inventaire, 1 à 9 échangent le slot survolé avec la barre.
+- Manipulation de l'inventaire : voir « pile au curseur » ci-dessous, A / Ctrl + A (jeter), Maj + clic (transfert **inventaire ↔ barre seulement**, pas de conteneur dans le jeu).
+- **Ne change pas** : E (reste « interagir »), Tab (reste l'inventaire), clic gauche, clic droit en gameplay, L.
+
+**Pile au curseur (inventaire, Minecraft)**, en plus du glisser-déposer de l'item 8 (clic gauche : toute la pile, déplacer / fusionner / échanger au dépôt) :
+- Clic droit sur une pile : prend la **moitié arrondie au supérieur** dans une pile au curseur (sans maintenir).
+- Clic droit sur un slot (vide ou même type) : y dépose **1** par clic. Clic droit hors de l'inventaire : **jette 1** par clic.
+- Clic gauche sur un slot avec la pile au curseur : fusion si même type, le reste demeure au curseur.
+- **Fermeture de l'écran : la pile au curseur retourne à son slot d'origine** (Timéo).
+- À définir dans la spec : touches 1 à 9, A, Ctrl + A pendant qu'on porte une pile (proposition : ignorées). La pile au curseur n'est jamais sauvegardée : un écran ne s'ouvre que depuis le gameplay, donc aucune sauvegarde ne peut avoir lieu écran ouvert.
+- Clics et Maj + clic : lus par les widgets, **non remappables**. Clavier (E, Tab, 1 à 9, A, Échap) : Input Actions, remappables au 4b.
+
+**Drops jetés depuis l'inventaire** (Timéo : un petit bump dans la direction du regard ; il proposait de les mémoriser et de les faire apparaître au retour en gameplay) : **recommandation de Claude, retenue par défaut** : faire apparaître le drop **immédiatement**, devant le joueur (pas sous ses pieds), avec l'impulsion dirigée selon `GetActorEyesViewPoint()`, plutôt que de le mettre en file d'attente.
+- Raisons : (1) une file d'attente fait disparaître l'objet à la fois de l'inventaire et du monde pendant l'écran, et exige de la sérialiser ou de la perdre si le niveau se recharge ; un drop spawné est déjà couvert par le participant de sauvegarde de `AResourceDrop`. (2) `AResourceDrop` a déjà une impulsion de spawn (`AddImpulse(DropVector…)`) et un `PickupDelay` par timer : les timers s'arrêtent en pause, donc le délai de ramassage ne court qu'après le retour au gameplay, le joueur ne reprend pas l'objet pendant l'écran.
+- **À vérifier en PIE** (non vérifié) : qu'une impulsion appliquée pendant la pause s'exerce bien à la reprise de la simulation. Si non, repli sur l'idée de Timéo : mémoriser (type, quantité, direction) et spawner au retour en gameplay, la file étant vidée à la fermeture de l'écran.
+
+**9b : contenu** (objets équipables, après le 9a)
+- **E ouvre / ferme l'inventaire** (Échap ferme aussi) ; E « interagir » **supprimé**. **Tab ouvre l'écran directement sur l'onglet Serviteurs** (remappable ensuite). Entrée déjà supprimée au 9a.
+- **Clic gauche** : action contextuelle selon la cible visée (champ prêt = récolter, vide = attaquer ; arbitrée par le Character).
+- **Clic droit** : utilise l'objet actif de la barre, **spécifique à chaque objet**, ou ne fait rien (bois, pierre : rien). Graines : planter sur un champ. Necrospore : poser un serviteur en visant le sol (comme L). Potion : la boire en ne visant rien d'interactif. Télécommande : l'avoir en main puis clic droit ouvre l'inventaire (utile loin de la base). **L est supprimé.**
+- **Chaudron et grab débranchés** (Timéo accepte qu'ils soient inutilisables jusqu'à leurs features : menu du chaudron au clic droit sur lui à mains vides ou objet sans usage ; grab = sort du bâton, items 10 à 12). **Le code et les Input Actions sont conservés** (pas de suppression), sans touche par défaut : à lister dans la dette de `TODO.md` pour la boucle principale (potions) et le test du 3C.
+- Le contexte « objet équipé » est poussé selon l'emplacement actif de la barre ; la roue des sorts (item 10) s'ajoutera comme contexte sans toucher au gestionnaire (clic droit maintenu ouvre la roue, relâcher valide, clic gauche lance).
+
+**Hors périmètre** : l'onglet « Contrôles » et le remappage joueur (4b), la disposition QWERTY (4b, après vérification dans le code moteur), la vue de gestion (13), la roue des sorts (10), le glisser-déposer du menu des serviteurs (dette de l'item 8).
+
+**À reporter dans `TODO.md` / `README.md` à la fin des branches** (par `consistency-keeper`) : la table des contrôles change (O, Entrée, E, Tab, L, clic droit), l'item 9 devient 9a + 9b, le 4b garde le remappage.
