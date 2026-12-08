@@ -17,7 +17,7 @@ Comment un orchestrateur (la session Claude Code principale) délègue à des so
 
 **Frontière agents / humain**
 - Les agents produisent : specs, C++, tests, checklists, documentation ; et, par `bp-integrator` seul, l'intégration éditeur via le MCP Unreal (Blueprints enfants, composants, valeurs par défaut, placement), limitée aux étapes [MCP] d'une checklist.
-- L'humain fait : valider la spec, **compiler** (fermer l'éditeur, rebuild dans Rider, rouvrir sur la branche), lancer les Automation Specs, **relire les graphes** écrits par `bp-integrator`, ce que les outils ne couvrent pas (bindings de propriétés UMG, éclairage, level design, jugements à l'œil), le **test PIE**, **ouvrir la PR et fusionner**.
+- L'humain fait : valider la spec, **compiler** (fermer l'éditeur, rebuild dans Rider, rouvrir sur la branche), lancer les Automation Specs (`powershell -File scripts/run-tests.ps1`, éditeur fermé : headless, résumé des échecs ; la suite de Rider est le repli), **relire les graphes** écrits par `bp-integrator`, ce que les outils ne couvrent pas (bindings de propriétés UMG, éclairage, level design, jugements à l'œil), le **test PIE**, **ouvrir la PR et fusionner**.
 - Seul `bp-integrator` écrit des `.uasset`. L'implémenteur expose une API propre (`BlueprintCallable`, `EditAnywhere`, `BlueprintImplementableEvent`) pour que l'éditeur se réduise à du câblage.
 
 ---
@@ -67,9 +67,9 @@ TODO.md (item) ──► game-designer ──┬─ décision de gameplay ouvert
                                                                                      ▼
                                                          ╔══════════════════════════════════════════════════════╗
                                                          ║ HUMAIN n°2 : compile (ferme l'éditeur, rebuild dans  ║
-                                                         ║   Rider, rouvre sur la branche), puis lance les      ║
-                                                         ║   Automation Specs (clic droit sur Tests/ > Run Unit ║
-                                                         ║   Tests) : tout vert avant de continuer              ║
+                                                         ║   Rider), puis lance, éditeur fermé :                ║
+                                                         ║   powershell -File scripts/run-tests.ps1             ║
+                                                         ║   (headless, ~1 min) : tout vert avant de continuer  ║
                                                          ╚═══════════════════════════╤══════════════════════════╝
                                                                                      ▼
                                                        bp-integrator (préconditions, étapes [MCP]) — sauté si < 5 étapes [MCP] :

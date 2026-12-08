@@ -32,7 +32,7 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 
 - Unreal Engine **5.8.3** (le `.uproject` référence `"5.8"`). **Les deux ordinateurs doivent être sur le même hotfix.** IDE : Rider. Git LFS installé sur chaque machine (`git lfs install` avant le clone).
 - Logique et systèmes en C++ ; Blueprints pour configurer et polir. Module `Spooky_Spores`, macro `SPOOKY_SPORES_API`. Base : template First Person. Carte par défaut : `Lvl_Principal` ; `Lvl_FirstPerson` reste un niveau de test.
-- **Code** (`Source/Spooky_Spores/`) : un dossier par domaine fonctionnel (liste dans `documentation-technique.md` section 2, sinon sur le disque). Un nouveau domaine = un nouveau dossier ; sous-dossiers seulement au-delà de 6-8 fichiers. Fichiers du module et `CollisionChannels.h` à la racine. `Tests/` : Automation Specs, un fichier par système (Rider : clic droit sur le dossier > *Run Unit Tests*, ou panneau Automation, filtre `SpookySpores`).
+- **Code** (`Source/Spooky_Spores/`) : un dossier par domaine fonctionnel (liste dans `documentation-technique.md` section 2, sinon sur le disque). Un nouveau domaine = un nouveau dossier ; sous-dossiers seulement au-delà de 6-8 fichiers. Fichiers du module et `CollisionChannels.h` à la racine. `Tests/` : Automation Specs, un fichier par système (lancement normal : `powershell -File scripts/run-tests.ps1`, éditeur et Rider fermés, headless, environ 1 min, résumé des échecs, filtre optionnel `-Filter SpookySpores.Save` ; repli : Rider, clic droit sur le dossier > *Run Unit Tests*, ou panneau Automation, filtre `SpookySpores`).
 - **Content** (`Content/Spooky_Spores/`) : inspiré du style guide d'Allar. `Core/` (ce qu'on ne modifie pas à la légère), `Placeables/`, `UI/Widgets/`, `Maps/`.
 - **`__ExternalActors__` / `__ExternalObjects__` ne sont pas inutilisés** : `Lvl_FirstPerson` utilise One File Per Actor. `Lvl_Principal` non : ses acteurs sont dans `Lvl_Principal.umap` (point chaud, jamais modifié sur deux branches en parallèle).
 
@@ -154,7 +154,7 @@ Détail : `docs/WORKFLOW_AGENTS.md`. Agents dans `.claude/agents/`. La session p
 | Câblage d'un asset existant | `bp-integration-planner` → `bp-integrator` → `editor-verifier` |
 | Valeur d'équilibrage, réécriture de docs | `consistency-keeper` seul |
 
-**Arrêts obligatoires** (même sans demande) : 1. après la spec ; 2. avant `bp-integrator` (Timéo compile **et lance les Automation Specs**) ; 3. après `editor-verifier` (test PIE de la feature et des mécaniques impactées, par Timéo) ; 4. avant le push (l'orchestrateur pousse la branche sur go de Timéo ; Timéo ouvre la PR et la fusionne, l'orchestrateur ne le fait jamais). « Fais la tâche X » = jusqu'au prochain arrêt.
+**Arrêts obligatoires** (même sans demande) : 1. après la spec ; 2. avant `bp-integrator` (Timéo compile **et lance les Automation Specs** via `scripts/run-tests.ps1`) ; 3. après `editor-verifier` (test PIE de la feature et des mécaniques impactées, par Timéo) ; 4. avant le push (l'orchestrateur pousse la branche sur go de Timéo ; Timéo ouvre la PR et la fusionne, l'orchestrateur ne le fait jamais). « Fais la tâche X » = jusqu'au prochain arrêt.
 
 **Règles**
 - Une unité de travail = une branche depuis `dev`. Avant d'accepter le travail d'un agent, comparer `git diff --name-only` au « Périmètre de fichiers » de la spec. Avant deux branches parallèles, vérifier que leurs périmètres ne se recoupent pas.
