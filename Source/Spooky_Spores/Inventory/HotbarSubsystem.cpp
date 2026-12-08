@@ -14,7 +14,7 @@
 namespace
 {
 	// Saved layout: Slots = [ { Slot, Kind, Type, Amount } ] for the non-empty slots only. Bounded list: a hostile file cannot make us loop forever.
-	constexpr int32 MaxSavedSlotEntries = 64;
+	constexpr int32 MaxSavedHotbarEntries = 64;
 	const FName HotbarSaveKey(TEXT("Hotbar"));
 
 	// Index of the Remote in a new game (the last slot)
@@ -95,7 +95,7 @@ bool UHotbarSubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 
 	// The remote is always there, so "Slots" is always written: absent or not a valid list is a refusal
 	TArray<FSaveSection> Entries;
-	if (!Section.TryGetArray(TEXT("Slots"), Entries, MaxSavedSlotEntries))
+	if (!Section.TryGetArray(TEXT("Slots"), Entries, MaxSavedHotbarEntries))
 	{
 		UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: 'Slots' is absent or not a valid list"));
 		return false;
