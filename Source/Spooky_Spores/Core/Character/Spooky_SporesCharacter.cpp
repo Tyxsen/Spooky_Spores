@@ -151,6 +151,9 @@ void ASpooky_SporesCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 
 		// Place Servant
 		EnhancedInputComponent->BindAction(PlaceServantAction, ETriggerEvent::Started, this, &ASpooky_SporesCharacter::DoPlaceServant);
+
+			// Hotbar selection (mouse wheel)
+			EnhancedInputComponent->BindAction(SelectHotbarAction, ETriggerEvent::Triggered, this, &ASpooky_SporesCharacter::SelectHotbarInput);
 	}
 	else
 	{
@@ -176,6 +179,23 @@ void ASpooky_SporesCharacter::LookInput(const FInputActionValue& Value)
 	// pass the axis values to the aim input
 	DoAim(LookAxisVector.X, LookAxisVector.Y);
 
+}
+
+void ASpooky_SporesCharacter::SelectHotbarInput(const FInputActionValue& Value)
+{
+	DoSelectHotbarSlot(Value.Get<float>());
+}
+
+void ASpooky_SporesCharacter::DoSelectHotbarSlot(float AxisValue)
+{
+	if (AxisValue == 0.0f) return;
+
+	UWorld* World = GetWorld();
+	UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+	if (!Hotbar) return;
+
+	// One step per event whatever the magnitude; the direction is tuned by a modifier on the mapping
+	Hotbar->StepActiveSlot(AxisValue > 0.0f ? 1 : -1);
 }
 
 void ASpooky_SporesCharacter::DoAim(float Yaw, float Pitch)

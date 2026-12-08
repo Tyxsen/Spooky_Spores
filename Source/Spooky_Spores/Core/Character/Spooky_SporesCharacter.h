@@ -72,6 +72,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* PlaceServantAction;
 
+	/** Hotbar slot selection Input Action (Axis1D, mouse wheel; the direction is set by a modifier on the mapping) */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	UInputAction* SelectHotbarAction;
+
 	/** SERVANTS */
 	/** Servant class spawned when a Necrospore is placed (set to the Blueprint child in BP_FirstPersonCharacter) */
 	UPROPERTY(EditAnywhere, Category = "Servants")
@@ -138,6 +142,13 @@ protected:
 	/** Places a servant at the aimed ground point if the player has a Necrospore */
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	virtual void DoPlaceServant();
+
+	/** Called from the hotbar Input Action: forwards the axis value to DoSelectHotbarSlot */
+	void SelectHotbarInput(const FInputActionValue& Value);
+
+	/** Moves the active hotbar slot one step by the sign of the axis value (0 does nothing, several notches in a frame = one step) */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	virtual void DoSelectHotbarSlot(float AxisValue);
 
 	UFUNCTION()
 	void HandleSprintStateChanged(bool bNewIsSprinting);
