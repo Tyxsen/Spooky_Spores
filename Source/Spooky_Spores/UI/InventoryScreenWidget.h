@@ -7,6 +7,7 @@
 #include "UI/PlayerUIWidget.h"
 #include "InventoryScreenWidget.generated.h"
 
+class UHotbarWidget;
 class UInventoryGridWidget;
 class UServantTaskMenuWidget;
 
@@ -32,6 +33,9 @@ public:
 	// IPlayerUIWidget: forwards the call to the tabs that implement it.
 	virtual void InitializeForPlayer_Implementation(APlayerController* Controller, APawn* Pawn) override;
 
+	// Closing the screen (any hidden state) cancels a drag in progress: nothing is moved before the drop, so the item stays in place.
+	virtual void SetVisibility(ESlateVisibility InVisibility) override;
+
 	// Changes the current tab. Fires OnTabChanged only if the tab actually changes.
 	UFUNCTION(BlueprintCallable, Category = "Inventory|UI")
 	void SelectTab(EInventoryTab Tab);
@@ -51,6 +55,10 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UServantTaskMenuWidget> ServantsTab;
+
+	// Hotbar row: the screen covers the HUD hotbar and is the drop target to move items to it.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UHotbarWidget> HotbarRow;
 
 private:
 	UPROPERTY(VisibleInstanceOnly, Category = "Inventory|UI", meta = (AllowPrivateAccess = "true"))

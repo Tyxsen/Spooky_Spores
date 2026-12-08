@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "UI/PlayerUIWidget.h"
 #include "Spooky_Spores.h"
 #include "Widgets/Input/SVirtualJoystick.h"
@@ -149,6 +150,12 @@ UBaseInventorySubsystem* ASpooky_SporesPlayerController::GetBaseInventory() cons
 {
 	const UWorld* World = GetWorld();
 	return World ? World->GetSubsystem<UBaseInventorySubsystem>() : nullptr;
+}
+
+UHotbarSubsystem* ASpooky_SporesPlayerController::GetHotbar() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
 }
 
 UUserWidget* ASpooky_SporesPlayerController::CreateUIWidget(const FUIWidgetEntry& Entry)

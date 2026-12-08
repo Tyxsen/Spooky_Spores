@@ -10,6 +10,7 @@
 #include "Cauldron.generated.h"
 
 class UBaseInventorySubsystem;
+class UHotbarSubsystem;
 
 UENUM()
 enum class ECauldronState : uint8
@@ -78,10 +79,11 @@ private:
 	// Moves the finished brew to the shared inventory. If it does not fit, the cauldron stays Ready and nothing is lost.
 	void CollectOutput();
 
-	bool CanAfford(const FCauldronRecipe& Recipe, const UBaseInventorySubsystem& Inventory) const;
+	// The player's stock is the hotbar plus the inventory.
+	bool CanAfford(const FCauldronRecipe& Recipe, const UHotbarSubsystem& Hotbar) const;
 
 	// Returns the index of the first affordable recipe in array order, INDEX_NONE if none.
-	int32 FindFirstAffordableRecipe(const UBaseInventorySubsystem& Inventory) const;
+	int32 FindFirstAffordableRecipe(const UHotbarSubsystem& Hotbar) const;
 
 // -----------PROPERTIES-----------
 protected:

@@ -1,0 +1,529 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "Inventory/HotbarSubsystem.h"
+
+#include "Engine/World.h"
+#include "GameSave/SaveValidation.h"
+#include "Inventory/BaseInventorySubsystem.h"
+#include "Resources/ResourceTypeParsing.h"
+#include "Save/SaveSubsystem.h"
+#include "Spooky_Spores.h"
+#include "UObject/Class.h"
+
+namespace
+{
+	// Saved layout: Slots = [ { Slot, Kind, Type, Amount } ] for the non-empty slots only. Bounded list: a hostile file cannot make us loop forever.
+	constexpr int32 MaxSavedHotbarEntries = 64;
+	const FName HotbarSaveKey(TEXT("Hotbar"));
+
+	// Index of the Remote in a new game (the last slot)
+	constexpr int32 DefaultRemoteIndex = UHotbarSubsystem::HotbarSlotCount - 1;
+
+	bool IsSameSlot(const FHotbarSlot& A, const FHotbarSlot& B)
+	{
+		return A.Kind == B.Kind && A.Type == B.Type && A.Amount == B.Amount;
+	}
+}
+
+void UHotbarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// The hotbar reads the stack sizes of the inventory: it must be initialized first
+	Collection.InitializeDependency<UBaseInventorySubsystem>();
+
+	Slots.Init(FHotbarSlot(), HotbarSlotCount);
+	Slots[DefaultRemoteIndex].Kind = EHotbarItemKind::Remote;
+	ActiveSlot = 0;
+
+	// This subsystem restarts with the level: it registers again every time (no effect if there is no save subsystem)
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->RegisterParticipant(this);
+	}
+}
+
+void UHotbarSubsystem::Deinitialize()
+{
+	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
+	{
+		SaveSubsystem->UnregisterParticipant(this);
+	}
+
+	Super::Deinitialize();
+}
+
+FName UHotbarSubsystem::GetSaveKey() const
+{
+	return HotbarSaveKey;
+}
+
+int32 UHotbarSubsystem::GetSaveVersion() const
+{
+	return 1;
+}
+
+void UHotbarSubsystem::WriteSave(FSaveSection& Section) const
+{
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		const FHotbarSlot& Slot = Slots[Index];
+		if (Slot.Kind == EHotbarItemKind::Empty)
+		{
+			continue;
+		}
+
+		FSaveSection Entry = Section.AddArrayEntry(TEXT("Slots"));
+		Entry.SetInt(TEXT("Slot"), Index);
+		Entry.SetString(TEXT("Kind"), SaveValidation::EnumToString(Slot.Kind));
+		if (Slot.Kind == EHotbarItemKind::Resource)
+		{
+			Entry.SetString(TEXT("Type"), SaveValidation::EnumToString(Slot.Type));
+			Entry.SetInt(TEXT("Amount"), Slot.Amount);
+		}
+	}
+}
+
+bool UHotbarSubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
+{
+	UBaseInventorySubsystem* Inventory = FindInventory();
+	if (!Inventory)
+	{
+		return false;
+	}
+
+	// The remote is always there, so "Slots" is always written: absent or not a valid list is a refusal
+	TArray<FSaveSection> Entries;
+	if (!Section.TryGetArray(TEXT("Slots"), Entries, MaxSavedHotbarEntries))
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: 'Slots' is absent or not a valid list"));
+		return false;
+	}
+
+	// Everything is checked on a scratch copy; one bad entry refuses the whole section (never trimmed, never clamped)
+	TArray<FHotbarSlot> Restored;
+	Restored.Init(FHotbarSlot(), HotbarSlotCount);
+	int32 RemoteCount = 0;
+	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
+	{
+		const FSaveSection& Entry = Entries[EntryIndex];
+
+		int32 SlotIndex = 0;
+		FString KindName;
+		EHotbarItemKind ReadKind = EHotbarItemKind::Empty;
+		if (!Entry.TryGetInt(TEXT("Slot"), SlotIndex, 0, HotbarSlotCount - 1)
+			|| !Entry.TryGetString(TEXT("Kind"), KindName)
+			|| !SaveValidation::TryParseEnum(KindName, ReadKind)
+			|| ReadKind == EHotbarItemKind::Empty)
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: entry %d has no valid slot index or kind"), EntryIndex);
+			return false;
+		}
+		if (Restored[SlotIndex].Kind != EHotbarItemKind::Empty)
+		{
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: entry %d targets slot %d, already filled"), EntryIndex, SlotIndex);
+			return false;
+		}
+
+		FHotbarSlot& Target = Restored[SlotIndex];
+		if (ReadKind == EHotbarItemKind::Resource)
+		{
+			FString TypeName;
+			EResourceType ReadType = EResourceType::Seed;
+			if (!Entry.TryGetString(TEXT("Type"), TypeName) || !ResourceTypeParsing::TryParse(TypeName, ReadType))
+			{
+				UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: entry %d has an unknown type"), EntryIndex);
+				return false;
+			}
+
+			int32 ReadAmount = 0;
+			if (!Entry.TryGetInt(TEXT("Amount"), ReadAmount, 1, Inventory->GetStackMax(ReadType)))
+			{
+				UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: entry %d has an amount outside 1..%d"),
+					EntryIndex, Inventory->GetStackMax(ReadType));
+				return false;
+			}
+
+			Target.Type = ReadType;
+			Target.Amount = ReadAmount;
+		}
+		else
+		{
+			++RemoteCount;
+		}
+		Target.Kind = ReadKind;
+	}
+
+	if (RemoteCount != 1)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: %d remotes instead of exactly one"), RemoteCount);
+		return false;
+	}
+
+	// Validated: replace everything, then tell about the slots that changed
+	TArray<int32> ChangedIndices;
+	for (int32 Index = 0; Index < HotbarSlotCount; ++Index)
+	{
+		if (!IsSameSlot(Slots[Index], Restored[Index]))
+		{
+			ChangedIndices.Add(Index);
+		}
+	}
+	Slots = MoveTemp(Restored);
+	BroadcastSlotsChanged(ChangedIndices);
+
+	// The active slot is UI state, not saved: a successful load puts it back on the first slot
+	if (ActiveSlot != 0)
+	{
+		ActiveSlot = 0;
+		OnActiveSlotChanged.Broadcast(ActiveSlot);
+	}
+	return true;
+}
+
+int32 UHotbarSubsystem::GetSlotCount() const
+{
+	return Slots.Num();
+}
+
+bool UHotbarSubsystem::GetSlotAt(int32 SlotIndex, FHotbarSlot& Out) const
+{
+	if (!Slots.IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	Out = Slots[SlotIndex];
+	return true;
+}
+
+bool UHotbarSubsystem::TryTransfer(EItemContainer From, int32 FromIndex, EItemContainer To, int32 ToIndex)
+{
+	UBaseInventorySubsystem* Inventory = FindInventory();
+	if (!Inventory || (From == To && FromIndex == ToIndex))
+	{
+		return false;
+	}
+
+	// Inside the inventory: the inventory does the whole move (one signal)
+	if (From == EItemContainer::Inventory && To == EItemContainer::Inventory)
+	{
+		return Inventory->TryMoveBetweenSlots(FromIndex, ToIndex);
+	}
+
+	FHotbarSlot Source;
+	FHotbarSlot Target;
+	if (!ReadContainerSlot(From, FromIndex, Source) || !ReadContainerSlot(To, ToIndex, Target) || Source.Kind == EHotbarItemKind::Empty)
+	{
+		return false;
+	}
+
+	// The remote lives in the hotbar only (it is never in the inventory): it moves to an empty hotbar slot, or swaps with a hotbar
+	// stack (the stack takes its old slot). Never to or from the inventory, never merged.
+	if (Source.Kind == EHotbarItemKind::Remote || Target.Kind == EHotbarItemKind::Remote)
+	{
+		if (From != EItemContainer::Hotbar || To != EItemContainer::Hotbar
+			|| (Source.Kind == EHotbarItemKind::Remote && Target.Kind == EHotbarItemKind::Remote))
+		{
+			return false;
+		}
+
+		return SwapHotbarSlots(FromIndex, ToIndex);
+	}
+
+	// A different type swaps the two stacks (each slot carries one stack, so it always fits)
+	if (Target.Kind == EHotbarItemKind::Resource && Target.Type != Source.Type)
+	{
+		if (From == EItemContainer::Hotbar && To == EItemContainer::Hotbar)
+		{
+			return SwapHotbarSlots(FromIndex, ToIndex);
+		}
+
+		// Inventory <-> hotbar: the hotbar slot is replaced silently, then the inventory slot (it signals once), then the hotbar signal
+		const bool bHotbarIsSource = From == EItemContainer::Hotbar;
+		const int32 HotbarIndex = bHotbarIsSource ? FromIndex : ToIndex;
+		const int32 InventoryIndex = bHotbarIsSource ? ToIndex : FromIndex;
+		const FHotbarSlot& InventoryStack = bHotbarIsSource ? Target : Source;
+		const FHotbarSlot& HotbarStack = bHotbarIsSource ? Source : Target;
+
+		FInventorySlot NewInventoryContent;
+		NewInventoryContent.Type = HotbarStack.Type;
+		NewInventoryContent.Amount = HotbarStack.Amount;
+		FInventorySlot PreviousInventoryContent;
+
+		Slots[HotbarIndex] = InventoryStack;
+		Inventory->ReplaceSlot(InventoryIndex, NewInventoryContent, PreviousInventoryContent);
+
+		TArray<int32> ChangedSwap;
+		ChangedSwap.Add(HotbarIndex);
+		BroadcastSlotsChanged(ChangedSwap);
+		return true;
+	}
+
+	// Same type or empty target: into an empty slot, or merged into a stack of the same type that has room (else refused)
+	const int32 Moved = Target.Kind == EHotbarItemKind::Empty
+		? Source.Amount
+		: FMath::Min(Source.Amount, Inventory->GetStackMax(Source.Type) - Target.Amount);
+	if (Moved <= 0)
+	{
+		return false;
+	}
+
+	// The hotbar slots are updated first and silently, then the inventory (it broadcasts), then the hotbar signals:
+	// a listener woken by any signal sees both containers in their final state.
+	TArray<int32> ChangedIndices;
+	if (To == EItemContainer::Hotbar)
+	{
+		FHotbarSlot& Destination = Slots[ToIndex];
+		Destination.Kind = EHotbarItemKind::Resource;
+		Destination.Type = Source.Type;
+		Destination.Amount += Moved;
+		ChangedIndices.Add(ToIndex);
+	}
+	if (From == EItemContainer::Hotbar)
+	{
+		FHotbarSlot& Origin = Slots[FromIndex];
+		Origin.Amount -= Moved;
+		if (Origin.Amount <= 0)
+		{
+			Origin = FHotbarSlot();
+		}
+		ChangedIndices.Add(FromIndex);
+	}
+
+	if (From == EItemContainer::Inventory)
+	{
+		FInventorySlot Removed;
+		Inventory->TryRemoveFromSlot(FromIndex, Moved, Removed);
+	}
+	else if (To == EItemContainer::Inventory)
+	{
+		Inventory->TryAddToSlot(ToIndex, Source.Type, Moved);
+	}
+
+	BroadcastSlotsChanged(ChangedIndices);
+	return true;
+}
+
+bool UHotbarSubsystem::SwapHotbarSlots(int32 FirstIndex, int32 SecondIndex)
+{
+	Slots.Swap(FirstIndex, SecondIndex);
+
+	TArray<int32> ChangedIndices;
+	ChangedIndices.Add(FirstIndex);
+	ChangedIndices.Add(SecondIndex);
+	BroadcastSlotsChanged(ChangedIndices);
+	return true;
+}
+
+bool UHotbarSubsystem::TryAddPlayerResource(EResourceType Type, int32 Amount)
+{
+	if (Amount <= 0)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("TryAddPlayerResource called with a non-positive amount (%d), refused"), Amount);
+		return false;
+	}
+
+	UBaseInventorySubsystem* Inventory = FindInventory();
+	if (!Inventory)
+	{
+		return false;
+	}
+
+	// Work on copies of both containers: the real ones are only replaced once everything fitted (atomic)
+	const int32 StackMax = Inventory->GetStackMax(Type);
+	TArray<FHotbarSlot> WorkHotbar = Slots;
+	TArray<FInventorySlot> WorkInventory = Inventory->GetSlots();
+	int32 Remaining = Amount;
+
+	// 1. Complete the stacks of the same type that are not full: the hotbar first, then the inventory
+	for (FHotbarSlot& Slot : WorkHotbar)
+	{
+		if (Remaining <= 0)
+		{
+			break;
+		}
+		if (Slot.Kind == EHotbarItemKind::Resource && Slot.Type == Type && Slot.Amount < StackMax)
+		{
+			const int32 Added = FMath::Min(StackMax - Slot.Amount, Remaining);
+			Slot.Amount += Added;
+			Remaining -= Added;
+		}
+	}
+	bool bInventoryTouched = false;
+	{
+		const int32 RemainingBefore = Remaining;
+		Remaining = Inventory->CompleteStacks(WorkInventory, Type, Remaining);
+		bInventoryTouched = Remaining < RemainingBefore;
+	}
+
+	// 2. Each new stack (the remainder included) opens the first empty hotbar slot, in index order (a Remote slot is not empty)
+	for (FHotbarSlot& Slot : WorkHotbar)
+	{
+		if (Remaining <= 0)
+		{
+			break;
+		}
+		if (Slot.Kind == EHotbarItemKind::Empty)
+		{
+			Slot.Kind = EHotbarItemKind::Resource;
+			Slot.Type = Type;
+			Slot.Amount = FMath::Min(StackMax, Remaining);
+			Remaining -= Slot.Amount;
+		}
+	}
+
+	// 3. The hotbar is full: the empty inventory slots, top left to bottom right
+	if (Remaining > 0)
+	{
+		Remaining = Inventory->FillEmptySlots(WorkInventory, Type, Remaining);
+		bInventoryTouched = true;
+	}
+	if (Remaining > 0)
+	{
+		return false;
+	}
+
+	// Everything fitted: the hotbar is replaced silently, then the inventory (it broadcasts), then the hotbar signals
+	TArray<int32> ChangedIndices;
+	for (int32 Index = 0; Index < HotbarSlotCount; ++Index)
+	{
+		if (!IsSameSlot(Slots[Index], WorkHotbar[Index]))
+		{
+			ChangedIndices.Add(Index);
+		}
+	}
+	Slots = MoveTemp(WorkHotbar);
+
+	// The inventory is untouched if the stacks of the hotbar, or the first empty slot of the hotbar, took everything
+	if (bInventoryTouched)
+	{
+		Inventory->CommitSlotsAfterAddition(WorkInventory, Type);
+	}
+
+	BroadcastSlotsChanged(ChangedIndices);
+	return true;
+}
+
+int32 UHotbarSubsystem::GetPlayerResourceCount(EResourceType Type) const
+{
+	int32 Total = 0;
+	for (const FHotbarSlot& Slot : Slots)
+	{
+		if (Slot.Kind == EHotbarItemKind::Resource && Slot.Type == Type)
+		{
+			Total += Slot.Amount;
+		}
+	}
+
+	if (const UBaseInventorySubsystem* Inventory = FindInventory())
+	{
+		Total += Inventory->GetResourceCount(Type);
+	}
+	return Total;
+}
+
+bool UHotbarSubsystem::TrySpendPlayerResource(EResourceType Type, int32 Amount)
+{
+	if (Amount <= 0)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("TrySpendPlayerResource called with a non-positive amount (%d), refused"), Amount);
+		return false;
+	}
+
+	if (GetPlayerResourceCount(Type) < Amount)
+	{
+		return false;
+	}
+
+	// The hotbar first, from the last slot backwards (like the inventory); the rest comes out of the inventory
+	int32 Remaining = Amount;
+	TArray<int32> ChangedIndices;
+	for (int32 Index = Slots.Num() - 1; Index >= 0 && Remaining > 0; --Index)
+	{
+		FHotbarSlot& Slot = Slots[Index];
+		if (Slot.Kind != EHotbarItemKind::Resource || Slot.Type != Type)
+		{
+			continue;
+		}
+
+		const int32 Taken = FMath::Min(Slot.Amount, Remaining);
+		Slot.Amount -= Taken;
+		Remaining -= Taken;
+		if (Slot.Amount <= 0)
+		{
+			Slot = FHotbarSlot();
+		}
+		ChangedIndices.Add(Index);
+	}
+
+	// Cannot fail: the total was checked above
+	if (Remaining > 0)
+	{
+		FindInventory()->TrySpendResource(Type, Remaining);
+	}
+
+	BroadcastSlotsChanged(ChangedIndices);
+	return true;
+}
+
+int32 UHotbarSubsystem::GetActiveSlot() const
+{
+	return ActiveSlot;
+}
+
+void UHotbarSubsystem::StepActiveSlot(int32 Direction)
+{
+	if (Direction == 0)
+	{
+		return;
+	}
+
+	// One step per call whatever the magnitude; wraps 9 <-> 1
+	ActiveSlot = (ActiveSlot + FMath::Sign(Direction) + HotbarSlotCount) % HotbarSlotCount;
+	OnActiveSlotChanged.Broadcast(ActiveSlot);
+}
+
+UBaseInventorySubsystem* UHotbarSubsystem::FindInventory() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetSubsystem<UBaseInventorySubsystem>() : nullptr;
+}
+
+bool UHotbarSubsystem::ReadContainerSlot(EItemContainer Container, int32 SlotIndex, FHotbarSlot& Out) const
+{
+	if (Container == EItemContainer::Hotbar)
+	{
+		if (!Slots.IsValidIndex(SlotIndex))
+		{
+			return false;
+		}
+		Out = Slots[SlotIndex];
+		return true;
+	}
+
+	const UBaseInventorySubsystem* Inventory = FindInventory();
+	if (!Inventory || !Inventory->GetSlots().IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	const FInventorySlot& InventorySlot = Inventory->GetSlots()[SlotIndex];
+	Out = FHotbarSlot();
+	if (InventorySlot.Amount > 0)
+	{
+		Out.Kind = EHotbarItemKind::Resource;
+		Out.Type = InventorySlot.Type;
+		Out.Amount = InventorySlot.Amount;
+	}
+	return true;
+}
+
+void UHotbarSubsystem::BroadcastSlotsChanged(const TArray<int32>& ChangedIndices)
+{
+	for (const int32 Index : ChangedIndices)
+	{
+		OnHotbarChanged.Broadcast(Index);
+	}
+}

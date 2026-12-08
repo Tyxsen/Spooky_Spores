@@ -241,6 +241,8 @@ void FResourceDropLifetimeSpec::Define()
 		ServantFieldTest::ExpectCounters(*this, TEXT("after the expiry"), Counter, 3, 2);
 	});
 
+	// Item 8a: the Wheat of the drop completes the NON FULL Wheat stack already in the inventory (rule: not full stacks first, bar then inventory),
+	// so the counter read here still sees it; no bar change is needed for this test.
 	// Mutation: the pickup does not destroy the drop, or the credit is made twice (pickup + EndPlay/expiry credit) -> 11 instead of 7, red;
 	//           the lifetime timer survives the pickup and credits or errors at D -> the later counters turn red;
 	//           the pickup credits the wrong Type or Amount -> red.

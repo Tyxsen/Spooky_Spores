@@ -63,13 +63,14 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 | Regarder autour de soi | Souris |
 | Panneau de contrôles (met le jeu en pause) | Entrée |
 | Menu des paramètres et des sauvegardes, deux onglets changés à la souris (met le jeu en pause ; touche provisoire) | O |
-| Écran inventaire / gestion des serviteurs (deux onglets changés à la souris ; met le jeu en pause) | Tab |
+| Écran inventaire / gestion des serviteurs (deux onglets changés à la souris ; met le jeu en pause). Dans l'inventaire, glisser un stack à la souris (clic gauche maintenu) vers un autre emplacement ou vers la barre de raccourcis : emplacement vide = déplacement, même type = fusion, type différent = échange ; fermer l'écran pendant un glisser l'annule | Tab |
 | Interagir avec l'environnement / les objets (dont la télécommande de l'inventaire, posée dans la cabane, qui ouvre le même écran) | E |
 | Poser une Necrospore (fait apparaître un serviteur) | L |
 | Attaquer (sort sélectionné) | Clic gauche |
 | Lancer un objet actuellement grab | Clic droit |
 | Sélectionner un sort (roue des sorts) | Maintenir clic droit puis relâcher sur le sort voulu |
-| Barre de raccourcis (9 emplacements) | 1 à 9 (par défaut, remappable) |
+| Barre de raccourcis (9 emplacements, affichée en bas de l'écran) : emplacement précédent / suivant, avec bouclage 1 ↔ 9 | Molette (haut = précédent) ; sans effet quand l'écran Tab est ouvert |
+| Barre de raccourcis : choisir directement un emplacement | 1 à 9 (prévu, pas encore dans le jeu) |
 | Basculer vue joueur ↔ vue de gestion (top-down) | Touche à définir |
 
 L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son et le remappage des touches y seront ajoutés plus tard.
@@ -79,7 +80,7 @@ L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son et le r
 - L'emplacement automatique est écrit à la fin de chaque vague d'ennemis ; on peut seulement le charger, jamais l'écraser ni le supprimer à la main.
 - Pendant une vague, créer et écraser sont impossibles ; charger et supprimer restent possibles. Entre deux vagues, on sauvegarde quand on veut.
 - Écraser, supprimer et charger demandent une confirmation. Charger fait perdre la progression non sauvegardée : « En chargeant cette sauvegarde vous perdrez votre progression non sauvegardée. »
-- La sauvegarde restitue : la position, la santé, l'endurance et la mana du joueur ; l'inventaire ; les serviteurs (position, santé, tâche, numéro) ; l'avancement des vagues et le temps avant la suivante ; les champs et le chaudron (état, temps restant) ; les arbres et pierres déjà récoltés ; les objets déplacés ; les déclencheurs de narration déjà joués ; les ressources tombées au sol. Pas encore sauvegardés : potions, bâtiments, sorts, barre de raccourcis (pas encore dans le jeu), champignons fracturés. Un arbre ou une pierre entamé revient en pleine santé, et un serviteur reprend sans son travail en cours.
+- La sauvegarde restitue : la position, la santé, l'endurance et la mana du joueur ; l'inventaire et la barre de raccourcis (télécommande comprise ; l'emplacement actif repart au premier) ; les serviteurs (position, santé, tâche, numéro) ; l'avancement des vagues et le temps avant la suivante ; les champs et le chaudron (état, temps restant) ; les arbres et pierres déjà récoltés ; les objets déplacés ; les déclencheurs de narration déjà joués ; les ressources tombées au sol. Pas encore sauvegardés : potions, bâtiments, sorts, champignons fracturés. Un arbre ou une pierre entamé revient en pleine santé, et un serviteur reprend sans son travail en cours.
 - Un fichier de sauvegarde illisible s'affiche comme « Sauvegarde illisible » : il ne peut pas être chargé, mais peut être écrasé ou supprimé.
 
 ### Gestion de la base

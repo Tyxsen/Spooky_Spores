@@ -6,6 +6,7 @@
 #include "TimerManager.h"
 #include "GameSave/SaveValidation.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Save/SaveSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "UObject/Class.h"
@@ -106,39 +107,39 @@ void ACauldron::OnBrewComplete()
 	CurrentState = ECauldronState::Ready;
 }
 
-bool ACauldron::CanAfford(const FCauldronRecipe& Recipe, const UBaseInventorySubsystem& Inventory) const
+bool ACauldron::CanAfford(const FCauldronRecipe& Recipe, const UHotbarSubsystem& Hotbar) const
 {
 	for (const TPair<EResourceType, int32>& Ingredient : Recipe.Ingredients)
 	{
-		if (Inventory.GetResourceCount(Ingredient.Key) < Ingredient.Value) return false;
+		if (Hotbar.GetPlayerResourceCount(Ingredient.Key) < Ingredient.Value) return false;
 	}
 	return true;
 }
 
-int32 ACauldron::FindFirstAffordableRecipe(const UBaseInventorySubsystem& Inventory) const
+int32 ACauldron::FindFirstAffordableRecipe(const UHotbarSubsystem& Hotbar) const
 {
 	for (int32 Index = 0; Index < Recipes.Num(); ++Index)
 	{
 		// An empty recipe would be free: treat it as a configuration mistake, not a valid recipe.
 		if (Recipes[Index].Ingredients.Num() == 0) continue;
 
-		if (CanAfford(Recipes[Index], Inventory)) return Index;
+		if (CanAfford(Recipes[Index], Hotbar)) return Index;
 	}
 	return INDEX_NONE;
 }
 
 void ACauldron::TryStartBrewing()
 {
-	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
-	if (!Inventory) return;
+	UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>();
+	if (!Hotbar) return;
 
-	const int32 RecipeIndex = FindFirstAffordableRecipe(*Inventory);
+	const int32 RecipeIndex = FindFirstAffordableRecipe(*Hotbar);
 	if (RecipeIndex == INDEX_NONE) return;
 
 	const FCauldronRecipe& Recipe = Recipes[RecipeIndex];
 	for (const TPair<EResourceType, int32>& Ingredient : Recipe.Ingredients)
 	{
-		Inventory->TrySpendResource(Ingredient.Key, Ingredient.Value);
+		Hotbar->TrySpendPlayerResource(Ingredient.Key, Ingredient.Value);
 	}
 
 	ActiveRecipeIndex = RecipeIndex;

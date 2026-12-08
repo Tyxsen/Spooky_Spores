@@ -4,6 +4,7 @@
 #include "Resources/FieldPlot.h"
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Resources/FieldPlotSubsystem.h"
 #include "GameSave/SaveValidation.h"
 #include "Resources/ResourceDrop.h"
@@ -34,7 +35,15 @@ void AFieldPlot::OnInteract_Implementation(AActor* InteractingActor)
 	switch (CurrentState)
 	{
 		case EFieldState::Empty:
-			TryPlant(GetWorld()->GetSubsystem<UBaseInventorySubsystem>());
+			// The player plants with the seeds of his stock, hotbar first. TryPlant(inventory) stays for the servants:
+			// they never see the hotbar.
+			if (UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>())
+			{
+				if (IsReadyToPlant() && Hotbar->TrySpendPlayerResource(EResourceType::Seed, SeedCost))
+				{
+					StartGrowth();
+				}
+			}
 			break;
 		case EFieldState::Growing:
 			// Rien pour le moment
@@ -80,6 +89,12 @@ bool AFieldPlot::TryPlant(UBaseInventorySubsystem* SeedSource)
 		return false;
 	}
 
+	StartGrowth();
+	return true;
+}
+
+void AFieldPlot::StartGrowth()
+{
 	GetWorldTimerManager().SetTimer(
 		GrowthTimerHandle,
 		this,
@@ -88,7 +103,6 @@ bool AFieldPlot::TryPlant(UBaseInventorySubsystem* SeedSource)
 		false
 	);
 	SetState(EFieldState::Growing);
-	return true;
 }
 
 void AFieldPlot::BeginPlay()

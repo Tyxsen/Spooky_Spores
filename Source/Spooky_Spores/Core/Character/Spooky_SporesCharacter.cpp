@@ -15,7 +15,7 @@
 #include "Engine/World.h"
 #include "GameSave/SaveValidation.h"
 #include "Health/HealthComponent.h"
-#include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Movement/StaminaComponent.h"
 #include "Save/SaveSubsystem.h"
 #include "Servants/Servant.h"
@@ -151,6 +151,9 @@ void ASpooky_SporesCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 
 		// Place Servant
 		EnhancedInputComponent->BindAction(PlaceServantAction, ETriggerEvent::Started, this, &ASpooky_SporesCharacter::DoPlaceServant);
+
+		// Hotbar selection (mouse wheel)
+		EnhancedInputComponent->BindAction(SelectHotbarAction, ETriggerEvent::Triggered, this, &ASpooky_SporesCharacter::SelectHotbarInput);
 	}
 	else
 	{
@@ -176,6 +179,23 @@ void ASpooky_SporesCharacter::LookInput(const FInputActionValue& Value)
 	// pass the axis values to the aim input
 	DoAim(LookAxisVector.X, LookAxisVector.Y);
 
+}
+
+void ASpooky_SporesCharacter::SelectHotbarInput(const FInputActionValue& Value)
+{
+	DoSelectHotbarSlot(Value.Get<float>());
+}
+
+void ASpooky_SporesCharacter::DoSelectHotbarSlot(float AxisValue)
+{
+	if (AxisValue == 0.0f) return;
+
+	UWorld* World = GetWorld();
+	UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+	if (!Hotbar) return;
+
+	// One step per event whatever the magnitude; the direction is tuned by a modifier on the mapping
+	Hotbar->StepActiveSlot(AxisValue > 0.0f ? 1 : -1);
 }
 
 void ASpooky_SporesCharacter::DoAim(float Yaw, float Pitch)
@@ -271,15 +291,15 @@ void ASpooky_SporesCharacter::DoPlaceServant()
 	}
 
 	UInteractionComponent* Interaction = FindComponentByClass<UInteractionComponent>();
-	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
-	if (!Interaction || !Inventory) return;
+	UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>();
+	if (!Interaction || !Hotbar) return;
 
 	// 1. Find a valid ground point first, so aiming at the sky or a wall never costs a Necrospore
 	FVector PlacementPoint;
 	if (!Interaction->GetPlacementPoint(PlacementPoint)) return;
 
-	// 2. The Necrospore comes out of the shared base inventory
-	if (!Inventory->TrySpendResource(EResourceType::Necrospore, 1)) return;
+	// 2. The Necrospore comes out of the player's stock (hotbar first, then the shared base inventory)
+	if (!Hotbar->TrySpendPlayerResource(EResourceType::Necrospore, 1)) return;
 
 	// 3. A Character's origin is the centre of its capsule: raise it by the half height so its feet touch the ground
 	const ACharacter* ServantDefaults = ServantClass->GetDefaultObject<ACharacter>();

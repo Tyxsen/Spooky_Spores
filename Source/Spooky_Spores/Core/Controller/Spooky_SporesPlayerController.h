@@ -8,6 +8,7 @@
 #include "Spooky_SporesPlayerController.generated.h"
 
 class UBaseInventorySubsystem;
+class UHotbarSubsystem;
 class UInputMappingContext;
 class UUserWidget;
 
@@ -52,6 +53,10 @@ public:
 	// The base inventory subsystem of the current world, for widgets that display it (they receive it, they do not look it up). Nullptr outside a world.
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UBaseInventorySubsystem* GetBaseInventory() const;
+
+	// The hotbar subsystem of the current world, for widgets that display it (they receive it, they do not look it up). Nullptr outside a world.
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UHotbarSubsystem* GetHotbar() const;
 
 protected:
 

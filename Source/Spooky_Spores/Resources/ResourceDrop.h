@@ -58,13 +58,17 @@ private:
 	UFUNCTION()
 	void OnInventoryChanged(EResourceType Type, int32 NewCount);
 
+	// Same for the hotbar (spending from it frees room too).
+	UFUNCTION()
+	void OnHotbarSlotChanged(int32 SlotIndex);
+
 	void EnablePickup();
 
-	// Credits the whole drop to the inventory and destroys it, if Actor is a player pawn and everything fits.
-	// Otherwise the drop stays, and a player pawn is remembered to be retried when the inventory changes.
+	// Credits the whole drop to the player's stock (hotbar and inventory) and destroys it, if Actor is a player pawn and everything fits.
+	// Otherwise the drop stays, and a player pawn is remembered to be retried when the inventory or the hotbar changes.
 	bool TryCollect(AActor* Actor);
 
-	// Forgets the waiting pawn and unsubscribes from the inventory (no effect if not waiting).
+	// Forgets the waiting pawn and unsubscribes from the inventory and the hotbar (no effect if not waiting).
 	void StopWaitingForRoom();
 
 // -----------PROPERTIES-----------
@@ -95,10 +99,10 @@ private:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Resources", meta = (AllowPrivateAccess = "true"))
 	int32 Amount = 1;
 
-	// Player pawn whose pickup was refused for lack of room: retried on every inventory change while it overlaps the drop.
+	// Player pawn whose pickup was refused for lack of room: retried on every inventory or hotbar change while it overlaps the drop.
 	TWeakObjectPtr<APawn> WaitingPawn;
 
-	// True while TryCollect runs: the inventory broadcast of our own credit must not re-enter it.
+	// True while TryCollect runs: the inventory and hotbar broadcasts of our own credit must not re-enter it.
 	bool bIsCollecting = false;
 
 	bool bCanBePickedUp = false;

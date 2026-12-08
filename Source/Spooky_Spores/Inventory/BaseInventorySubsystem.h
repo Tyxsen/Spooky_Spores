@@ -28,7 +28,7 @@ struct FInventorySlot
  * The shared, limited inventory of the base (one per world: the subsystem IS the inventory). The player and the servants
  * read and change it "remotely". A fixed number of slots (3 bars of 9), each holding one type up to a per-type stack size.
  * Every addition is atomic: if the whole quantity does not fit, nothing is added and nothing is broadcast.
- * The hotbar (4th bar) is a separate container and is not part of this class.
+ * The hotbar (4th bar) is a separate container (UHotbarSubsystem) that this class does not know.
  * Also a save participant (key "Inventory"): it registers itself in Initialize and leaves in Deinitialize.
  */
 UCLASS(Config = Game, BlueprintType)
@@ -69,6 +69,28 @@ public:
 
 	// Takes at most Amount out of one slot (for the hotbar). False, and nothing changes, on an invalid index or an empty slot.
 	bool TryRemoveFromSlot(int32 SlotIndex, int32 Amount, FInventorySlot& OutRemoved);
+
+	// Adds Amount (> 0) of Type into ONE slot: it must be empty, or hold the same type with enough room. Otherwise false, nothing changes.
+	bool TryAddToSlot(int32 SlotIndex, EResourceType Type, int32 Amount);
+
+	// Moves the whole stack of FromIndex onto ToIndex (inside this inventory): into an empty slot, merged with the same type up to
+	// the stack size (the rest stays in the source), or swapped with a stack of another type. False, nothing changes and nothing
+	// is broadcast, on an invalid or equal index, an empty source or a full target of the same type. Broadcasts each type once.
+	bool TryMoveBetweenSlots(int32 FromIndex, int32 ToIndex);
+
+	// Puts NewContent in ONE slot and gives back what it held (empty included), then broadcasts each type involved once.
+	// For a swap with another container: the caller guarantees NewContent respects the stack size. False on an invalid index.
+	bool ReplaceSlot(int32 SlotIndex, const FInventorySlot& NewContent, FInventorySlot& OutPrevious);
+
+	// The two steps of an addition, for a caller that spreads one quantity over several containers (the hotbar pickup).
+	// Both work on a scratch copy (see GetSlots), never on the real slots, and return the quantity that did NOT fit.
+	// Step 1: completes the not full stacks of the same type, in index order.
+	int32 CompleteStacks(TArray<FInventorySlot>& WorkSlots, EResourceType Type, int32 Amount) const;
+	// Step 2: opens empty slots, in index order.
+	int32 FillEmptySlots(TArray<FInventorySlot>& WorkSlots, EResourceType Type, int32 Amount) const;
+
+	// Replaces the slots with a scratch copy that CompleteStacks / FillEmptySlots filled with Type, then broadcasts Type once.
+	void CommitSlotsAfterAddition(const TArray<FInventorySlot>& NewSlots, EResourceType Type);
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetResourceCount(EResourceType Type) const;
