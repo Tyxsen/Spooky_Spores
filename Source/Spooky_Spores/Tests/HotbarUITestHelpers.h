@@ -15,6 +15,7 @@
 
 #include "CoreMinimal.h"
 #include "Core/Character/Spooky_SporesCharacter.h"
+#include "InputActionValue.h"
 #include "Inventory/HotbarSubsystem.h"
 #include "Input/DragAndDrop.h"
 #include "Input/Events.h"
@@ -39,8 +40,9 @@ public:
 		{
 			++RefreshCount;
 			SeenActiveSlots.Add(GetActiveSlot());
-			FHotbarSlot Slot;
-			SeenSlotZero.Add(GetSlotAt(0, Slot) ? Slot : FHotbarSlot());
+			// Not named Slot: UWidget has a public member Slot (C4458).
+			FHotbarSlot SeenSlot;
+			SeenSlotZero.Add(GetSlotAt(0, SeenSlot) ? SeenSlot : FHotbarSlot());
 			return;
 		}
 		Super::ProcessEvent(Function, Parms);
@@ -100,4 +102,7 @@ class ATestHotbarCharacter : public ASpooky_SporesCharacter
 // -----------FUNCTIONS-----------
 public:
 	void CallSelectHotbarSlot(float AxisValue) { DoSelectHotbarSlot(AxisValue); }
+
+	// The Input Action relay (protected in ASpooky_SporesCharacter): what Enhanced Input calls on Triggered.
+	void CallSelectHotbarInput(const FInputActionValue& Value) { SelectHotbarInput(Value); }
 };

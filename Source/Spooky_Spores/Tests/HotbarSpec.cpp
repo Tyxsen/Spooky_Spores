@@ -1058,9 +1058,13 @@ void FHotbarSpec::Define()
 			TestTrue(TEXT("spend 9 of 15: the 7 of the bar then 2 of the inventory"), Hotbar->TrySpendPlayerResource(EResourceType::Wheat, 9));
 			TestEqual(TEXT("the bar is empty of Wheat"), BarSum(EResourceType::Wheat), 0);
 			TestEqual(TEXT("the inventory gave 2"), Inventory->GetResourceCount(EResourceType::Wheat), 6);
-			const int32 Heard = BarListener->SlotChanges.Num() + InvListener->Changes.Num();
-			TestTrue(TEXT("both containers announced something"), BarListener->SlotChanges.Num() > 0 && InvListener->Changes.Num() > 0);
-			ExpectSignalsSawFinalState(TEXT("spend over both containers"), Heard);
+			// Written by hand (one signal per touched element): the bar slots 0 and 3 are emptied, the inventory announces Wheat once.
+			TArray<int32> HeardSlots = BarListener->SlotChanges;
+			HeardSlots.Sort();
+			TestTrue(TEXT("OnHotbarChanged for the slots 0 and 3, once each"), HeardSlots == TArray<int32>({ 0, 3 }));
+			TestEqual(TEXT("one OnResourceChanged for Wheat"), InvListener->CountOf(EResourceType::Wheat), 1);
+			TestEqual(TEXT("and no other inventory signal"), InvListener->Changes.Num(), 1);
+			ExpectSignalsSawFinalState(TEXT("spend over both containers"), 3);
 		});
 
 		// Mutation (critical): the spend takes what exists then returns false (partial) -> the state / count lines red;
@@ -1504,6 +1508,26 @@ void FHotbarSpec::Define()
 			Player->CallSelectHotbarSlot(-0.3f);
 			TestEqual(TEXT("-0.3: only the sign counts, the slot moves back"), Hotbar->GetActiveSlot(), 0);
 			TestEqual(TEXT("exactly one signal per non-zero call (6 calls)"), BarListener->ActiveChanges.Num(), 6);
+		});
+
+		// Mutation (critical): the relay always passes 1.0 (the -1 line red) or reads the value as a bool (-1 and 3 act as +1: the -1 line red;
+		//           0 acts as no-op either way) or drops it (nothing moves: the +1 line red) -> the matching lines red.
+		It("Criterion 9: the Input Action relay forwards the axis value to the selection", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			ATestHotbarCharacter* Player = MakeCharacter(true);
+			if (!TestNotNull(TEXT("harness: character created"), Player)) { return; }
+
+			Player->CallSelectHotbarInput(FInputActionValue(1.f));
+			TestEqual(TEXT("axis +1 advances one slot"), Hotbar->GetActiveSlot(), 1);
+			Player->CallSelectHotbarInput(FInputActionValue(0.f));
+			TestEqual(TEXT("axis 0 does nothing"), Hotbar->GetActiveSlot(), 1);
+			TestEqual(TEXT("axis 0 broadcasts nothing"), BarListener->ActiveChanges.Num(), 1);
+			Player->CallSelectHotbarInput(FInputActionValue(-1.f));
+			TestEqual(TEXT("axis -1 goes back one slot"), Hotbar->GetActiveSlot(), 0);
+			Player->CallSelectHotbarInput(FInputActionValue(3.f));
+			TestEqual(TEXT("axis +3 is one step"), Hotbar->GetActiveSlot(), 1);
+			TestEqual(TEXT("three non-zero values: three signals"), BarListener->ActiveChanges.Num(), 3);
 		});
 
 		// Mutation: the Character does its own modulo on an index it keeps (it ignores the wrap of StepActiveSlot, or reads a stale copy of the

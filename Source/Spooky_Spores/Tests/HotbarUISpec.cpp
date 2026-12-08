@@ -577,8 +577,9 @@ void FHotbarUISpec::Define()
 			}
 		});
 
-		// Mutation (critical): InitializeForPlayer binds without unbinding the previous subscription (two calls = two bindings) -> two or three
-		//           refreshes per signal: the count lines red; the rebind removes only the first of two bindings -> same.
+		// Mutation (critical): the widget never subscribes, or subscribes to only one of the two signals -> the count lines red.
+		// NOT detected here: a missing unbind before a rebind on the SAME bar. UHotbarWidget subscribes with AddUniqueDynamic, which drops the
+		// duplicate, so the count stays right. The unbind itself is checked by the test "a widget without hotbar ... forgets the old bar".
 		It("Criterion 10: InitializeForPlayer called several times leaves one subscription and a single refresh per signal", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
@@ -596,8 +597,8 @@ void FHotbarUISpec::Define()
 
 		// Header contract (NativeDestruct unbinds, NativeConstruct rebinds after RemoveFromParent + AddToViewport; not stated in the spec).
 		// Mutation: NativeDestruct does not unbind (a removed widget keeps refreshing) -> the "+0" line red; NativeConstruct does not rebind
-		//           (a widget put back on the screen stays frozen) -> the rebind lines red; NativeConstruct binds again without unbinding (the
-		//           controller initialises the widget then the viewport constructs it) -> two refreshes per signal: the last lines red.
+		//           (a widget put back on the screen stays frozen) -> the rebind lines red.
+		// NOT detected: NativeConstruct subscribing again without unbinding first (AddUniqueDynamic dedups on the same bar: still one refresh).
 		It("Criterion 10: the widget stops refreshing when destroyed on screen and refreshes once per signal when constructed again", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
