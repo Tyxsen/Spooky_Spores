@@ -1,0 +1,103 @@
+// Test-only classes for the hotbar Automation Specs, items 8b (widgets) and 8c (Character) (docs/specs/item-8-hotbar-drag-drop.md, removed at merge).
+// UHT does not accept a UCLASS inside #if WITH_DEV_AUTOMATION_TESTS, so these classes are compiled in every configuration;
+// they are NotBlueprintable / NotBlueprintType and never used by the game (same approach as InventoryUITestHelpers.h).
+//
+// - UTestHotbarWidget: UHotbarWidget is Abstract; CLASS_Abstract is not inherited, so this subclass is instantiable with NewObject.
+//   OnHotbarRefreshRequested is a BlueprintImplementableEvent: UHT generates no _Implementation, a C++ subclass cannot override it. Its generated
+//   body is ProcessEvent(FindFunctionChecked(Name), Parms), ProcessEvent being a public virtual of UObject: the subclass intercepts it by function
+//   name to count the events and to read what the widget exposes at that very moment (GetActiveSlot, GetSlotAt(0)).
+// - UTestItemSlotWidget: UItemSlotWidget finds the hotbar through GetOwningPlayer() (spec note of the developer). A test world has no LocalPlayer,
+//   so the real GetOwningPlayer() is always null there: the subclass returns the controller given by the test instead (virtual of UUserWidget).
+//   It also opens the protected NativeOnDrop / NativeOnDragDetected, which are what Slate calls.
+// - ATestHotbarCharacter: ASpooky_SporesCharacter is UCLASS(abstract); concrete subclass that opens the protected DoSelectHotbarSlot.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/Character/Spooky_SporesCharacter.h"
+#include "Inventory/HotbarSubsystem.h"
+#include "Input/DragAndDrop.h"
+#include "Input/Events.h"
+#include "Layout/Geometry.h"
+#include "UI/HotbarWidget.h"
+#include "UI/ItemSlotWidget.h"
+#include "GameFramework/PlayerController.h"
+#include "UObject/Object.h"
+#include "UObject/UObjectGlobals.h"
+#include "HotbarUITestHelpers.generated.h"
+
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestHotbarWidget : public UHotbarWidget
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	virtual void ProcessEvent(UFunction* Function, void* Parms) override
+	{
+		if (Function != nullptr && Function->GetFName() == FName(TEXT("OnHotbarRefreshRequested")))
+		{
+			++RefreshCount;
+			SeenActiveSlots.Add(GetActiveSlot());
+			FHotbarSlot Slot;
+			SeenSlotZero.Add(GetSlotAt(0, Slot) ? Slot : FHotbarSlot());
+			return;
+		}
+		Super::ProcessEvent(Function, Parms);
+	}
+
+	// What the viewport does when the widget is added to the screen / removed from it (protected in UUserWidget).
+	void CallNativeConstruct() { NativeConstruct(); }
+	void CallNativeDestruct() { NativeDestruct(); }
+
+// -----------PROPERTIES-----------
+public:
+	// Number of OnHotbarRefreshRequested events since creation. Not UPROPERTY on purpose: owned by the test.
+	int32 RefreshCount = 0;
+
+	// GetActiveSlot() read at every refresh event, in order.
+	TArray<int32> SeenActiveSlots;
+
+	// GetSlotAt(0) read at every refresh event, in order (an empty slot when the widget has no hotbar).
+	TArray<FHotbarSlot> SeenSlotZero;
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestItemSlotWidget : public UItemSlotWidget
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	// The player this cell reports as its owner (null = a cell without owning player).
+	virtual APlayerController* GetOwningPlayer() const override
+	{
+		return TestOwner.Get();
+	}
+
+	bool CallNativeOnDrop(UDragDropOperation* Operation)
+	{
+		return NativeOnDrop(FGeometry(), FDragDropEvent(FPointerEvent(), nullptr), Operation);
+	}
+
+	UDragDropOperation* CallNativeOnDragDetected()
+	{
+		UDragDropOperation* Operation = nullptr;
+		NativeOnDragDetected(FGeometry(), FPointerEvent(), Operation);
+		return Operation;
+	}
+
+// -----------PROPERTIES-----------
+public:
+	TWeakObjectPtr<APlayerController> TestOwner;
+};
+
+UCLASS(NotBlueprintable, NotPlaceable, Transient, HideDropdown)
+class ATestHotbarCharacter : public ASpooky_SporesCharacter
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	void CallSelectHotbarSlot(float AxisValue) { DoSelectHotbarSlot(AxisValue); }
+};

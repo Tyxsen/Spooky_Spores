@@ -42,6 +42,39 @@ namespace HotbarTest
 		return Test.TestTrue(TEXT("harness: the bar is full (no empty slot left)"), bFull)
 			&& Test.TestEqual(TEXT("harness: the filler did not spill into the inventory"), Inventory->GetResourceCount(FillerType), InventoryCountBefore);
 	}
+
+	// Parks a stack in one inventory slot (TryAddToSlot: the slot must be empty or hold the same type with room).
+	inline bool PutInInventory(FAutomationTestBase& Test, UWorld* World, EResourceType Type, int32 Amount, int32 InventoryIndex)
+	{
+		UBaseInventorySubsystem* Inventory = World != nullptr ? World->GetSubsystem<UBaseInventorySubsystem>() : nullptr;
+		return Test.TestTrue(*FString::Printf(TEXT("harness: %d of resource %d placed in inventory slot %d"), Amount, static_cast<int32>(Type), InventoryIndex),
+		                     Inventory != nullptr && Inventory->TryAddToSlot(InventoryIndex, Type, Amount));
+	}
+
+	// Parks a stack in one EMPTY bar slot, through the public API only: a scratch inventory slot receives it (TryAddToSlot), then TryTransfer
+	// moves it. Needs one free inventory slot (it is left empty again afterwards).
+	inline bool PutInHotbar(FAutomationTestBase& Test, UWorld* World, EResourceType Type, int32 Amount, int32 HotbarIndex)
+	{
+		UBaseInventorySubsystem* Inventory = World != nullptr ? World->GetSubsystem<UBaseInventorySubsystem>() : nullptr;
+		UHotbarSubsystem* Hotbar = World != nullptr ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+		if (!Test.TestTrue(TEXT("harness: the world has a hotbar and an inventory"), Hotbar != nullptr && Inventory != nullptr))
+		{
+			return false;
+		}
+		int32 Scratch = INDEX_NONE;
+		const TArray<FInventorySlot>& Slots = Inventory->GetSlots();
+		for (int32 Index = 0; Index < Slots.Num() && Scratch == INDEX_NONE; ++Index)
+		{
+			Scratch = Slots[Index].Amount == 0 ? Index : INDEX_NONE;
+		}
+		if (!Test.TestTrue(TEXT("harness: a scratch inventory slot is free"), Scratch != INDEX_NONE))
+		{
+			return false;
+		}
+		return PutInInventory(Test, World, Type, Amount, Scratch)
+			&& Test.TestTrue(*FString::Printf(TEXT("harness: %d of resource %d moved into the EMPTY bar slot %d"), Amount, static_cast<int32>(Type), HotbarIndex),
+			                 Hotbar->TryTransfer(EItemContainer::Inventory, Scratch, EItemContainer::Hotbar, HotbarIndex));
+	}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

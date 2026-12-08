@@ -16,8 +16,13 @@
 //   - the save entries write Kind and Type as enum names (strings), like the inventory section; a Remote entry has Slot and Kind only.
 //     The "valid section" controls of the save tests fail first if the real format differs, before any refusal test can be misread;
 //   - a pickup into the inventory broadcasts OnResourceChanged once per type.
+//   - the active slot logic of the Character (8c) is tested through a concrete test subclass (Tests/HotbarUITestHelpers.h) created with NewObject
+//     (no BeginPlay, no controller): DoSelectHotbarSlot is assumed to need only the world of the actor.
+// Signals: every OnHotbarChanged / OnResourceChanged callback snapshots BOTH containers (UHotbarTestListener); the accepted transfers, pickups and
+// spends check that each snapshot is the FINAL state (a signal sent before the second container is updated shows up).
 // Not covered here: DoPlaceServant (abstract character, needs a concrete subclass and a servant set-up), the count limit of 64 entries on its
-// own (the 9 slots make any 65 entries a duplicate too), the Blueprint pins, a section absent from the file (USaveSubsystem never calls ReadSave).
+// own (the 9 slots make any 65 entries a duplicate too), the Blueprint pins, a section absent from the file (USaveSubsystem never calls ReadSave),
+// the log text of a refusal (the spec does not state any: nothing is expected, nothing is masked).
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
@@ -31,6 +36,7 @@
 #include "Tests/FieldPlotTestHelpers.h"
 #include "Inventory/BaseInventorySubsystem.h"
 #include "Inventory/HotbarSubsystem.h"
+#include "Tests/HotbarUITestHelpers.h"
 #include "Resources/Cauldron.h"
 #include "Resources/FieldPlot.h"
 #include "Resources/ResourceDrop.h"
@@ -66,8 +72,15 @@ namespace HotbarSpecPrivate
 
 	struct FHotbarSaveVariant
 	{
-		const TCHAR* Name;
+		FString Name;
 		TFunction<FSaveSection()> Build;
+	};
+
+	// One way to spoil a single entry. bLast tells which entry is spoiled (the first one or the last one), for the faults that depend on it.
+	struct FHotbarEntryFault
+	{
+		const TCHAR* Name;
+		TFunction<void(FSaveSection& Entry, bool bLast)> Apply;
 	};
 
 	const EResourceType AllTypes[] = { EResourceType::Seed, EResourceType::Wheat, EResourceType::Wood, EResourceType::Stone,
@@ -247,6 +260,7 @@ BEGIN_DEFINE_SPEC(FHotbarSpec, "SpookySpores.Inventory.Hotbar",
 	UHotbarSubsystem* Hotbar = nullptr;
 	TStrongObjectPtr<UInventoryTestListener> InvListener;
 	TStrongObjectPtr<UHotbarTestListener> BarListener;
+	TStrongObjectPtr<ATestHotbarCharacter> Character;
 
 	bool RequireWorld();
 	// Finds the subsystems and listens to them. The inventory keeps its default configuration (27 slots of 64).
@@ -254,7 +268,10 @@ BEGIN_DEFINE_SPEC(FHotbarSpec, "SpookySpores.Inventory.Hotbar",
 	// Bind, then Configure (EMPTIES the inventory) with SlotCount slots of DefaultStackMax.
 	bool UseWorld(int32 SlotCount, int32 DefaultStackMax);
 	void ClearHeard();
-	void IgnoreWarnings();
+	// Every signal heard since ClearHeard carried the FINAL state of both containers (the state now), and there were ExpectedSignals of them.
+	void ExpectSignalsSawFinalState(const FString& What, int32 ExpectedSignals);
+	// A character that is not spawned (no BeginPlay, no controller): inside the test world, or in the transient package (no world at all).
+	ATestHotbarCharacter* MakeCharacter(bool bInWorld);
 
 	HotbarSpecPrivate::FHotbarSpecState CaptureState() const;
 	void ExpectState(const FString& What, const HotbarSpecPrivate::FHotbarSpecState& Expected);
@@ -305,10 +322,14 @@ bool FHotbarSpec::BindWorld()
 	Inventory->OnResourceChanged.RemoveAll(InvListener.Get());
 	Hotbar->OnHotbarChanged.RemoveAll(BarListener.Get());
 	Hotbar->OnActiveSlotChanged.RemoveAll(BarListener.Get());
+	Inventory->OnResourceChanged.RemoveAll(BarListener.Get());
 	InvListener->Watched = Inventory;
+	BarListener->WatchedBar = Hotbar;
+	BarListener->WatchedInventory = Inventory;
 	Inventory->OnResourceChanged.AddDynamic(InvListener.Get(), &UInventoryTestListener::HandleChanged);
 	Hotbar->OnHotbarChanged.AddDynamic(BarListener.Get(), &UHotbarTestListener::HandleSlotChanged);
 	Hotbar->OnActiveSlotChanged.AddDynamic(BarListener.Get(), &UHotbarTestListener::HandleActiveChanged);
+	Inventory->OnResourceChanged.AddDynamic(BarListener.Get(), &UHotbarTestListener::HandleInventoryChanged);
 	ClearHeard();
 	return true;
 }
@@ -330,10 +351,43 @@ void FHotbarSpec::ClearHeard()
 	BarListener->Reset();
 }
 
-void FHotbarSpec::IgnoreWarnings()
+void FHotbarSpec::ExpectSignalsSawFinalState(const FString& What, int32 ExpectedSignals)
 {
-	// A refusal may log a warning: not what these tests judge.
-	AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	using namespace HotbarSpecPrivate;
+	const FHotbarSpecState Final = CaptureState();
+	// A count first: without it a listener that heard nothing would make the loop below vacuous.
+	TestEqual(*FString::Printf(TEXT("%s: one snapshot per signal (bar + inventory)"), *What), BarListener->Snapshots.Num(), ExpectedSignals);
+	for (int32 Signal = 0; Signal < BarListener->Snapshots.Num(); ++Signal)
+	{
+		const HotbarTest::FSignalSnapshot& Seen = BarListener->Snapshots[Signal];
+		FString Difference;
+		if (Seen.Inv.Num() != Final.Inv.Num() || Seen.Bar.Num() != Final.Bar.Num())
+		{
+			Difference = TEXT("container size");
+		}
+		for (int32 Index = 0; Difference.IsEmpty() && Index < Final.Inv.Num(); ++Index)
+		{
+			if (!SameInv(Seen.Inv[Index], Final.Inv[Index]))
+			{
+				Difference = FString::Printf(TEXT("inventory slot %d seen %s final %s"), Index, *SlotText(Seen.Inv[Index]), *SlotText(Final.Inv[Index]));
+			}
+		}
+		for (int32 Index = 0; Difference.IsEmpty() && Index < Final.Bar.Num(); ++Index)
+		{
+			if (!SameBar(Seen.Bar[Index], Final.Bar[Index]))
+			{
+				Difference = FString::Printf(TEXT("bar slot %d seen %s final %s"), Index, *SlotText(Seen.Bar[Index]), *SlotText(Final.Bar[Index]));
+			}
+		}
+		TestTrue(*FString::Printf(TEXT("%s: signal %d was sent with the final state of both containers (%s)"), *What, Signal, *Difference), Difference.IsEmpty());
+	}
+}
+
+ATestHotbarCharacter* FHotbarSpec::MakeCharacter(bool bInWorld)
+{
+	UObject* Outer = bInWorld ? static_cast<UObject*>(World->PersistentLevel.Get()) : static_cast<UObject*>(GetTransientPackage());
+	Character.Reset(NewObject<ATestHotbarCharacter>(Outer, ATestHotbarCharacter::StaticClass(), NAME_None, RF_Transient));
+	return Character.Get();
 }
 
 HotbarSpecPrivate::FHotbarSpecState FHotbarSpec::CaptureState() const
@@ -431,25 +485,12 @@ int32 FHotbarSpec::BarSum(EResourceType Type) const
 
 bool FHotbarSpec::PutInInv(EResourceType Type, int32 Amount, int32 InvIndex)
 {
-	return TestTrue(*FString::Printf(TEXT("harness: %d %s placed in inventory slot %d"), Amount, *HotbarSpecPrivate::TypeName(Type), InvIndex),
-	                Inventory->TryAddToSlot(InvIndex, Type, Amount));
+	return HotbarTest::PutInInventory(*this, World, Type, Amount, InvIndex);
 }
 
 bool FHotbarSpec::PutInBar(EResourceType Type, int32 Amount, int32 BarIndex)
 {
-	int32 Scratch = INDEX_NONE;
-	const TArray<FInventorySlot>& Slots = Inventory->GetSlots();
-	for (int32 Index = 0; Index < Slots.Num() && Scratch == INDEX_NONE; ++Index)
-	{
-		Scratch = Slots[Index].Amount == 0 ? Index : INDEX_NONE;
-	}
-	if (!TestTrue(TEXT("harness: a scratch inventory slot is free"), Scratch != INDEX_NONE))
-	{
-		return false;
-	}
-	return PutInInv(Type, Amount, Scratch)
-		&& TestTrue(*FString::Printf(TEXT("harness: %d %s moved into the EMPTY bar slot %d"), Amount, *HotbarSpecPrivate::TypeName(Type), BarIndex),
-		            Hotbar->TryTransfer(EItemContainer::Inventory, Scratch, EItemContainer::Hotbar, BarIndex));
+	return HotbarTest::PutInHotbar(*this, World, Type, Amount, BarIndex);
 }
 
 void FHotbarSpec::ExpectTransfer(const FString& What, EItemContainer From, int32 FromIndex, EItemContainer To, int32 ToIndex,
@@ -461,6 +502,7 @@ void FHotbarSpec::ExpectTransfer(const FString& What, EItemContainer From, int32
 	ExpectState(What, Expected);
 	ExpectTotals(What, TotalsBefore);
 	ExpectHeard(What, BarSlots, InvTypes);
+	ExpectSignalsSawFinalState(What, BarSlots.Num() + InvTypes.Num());
 	TestEqual(*FString::Printf(TEXT("%s: exactly one Remote"), *What), CountRemotes(), 1);
 }
 
@@ -484,6 +526,7 @@ void FHotbarSpec::ExpectPickup(const FString& What, EResourceType Type, int32 Am
 	ExpectState(What, Expected);
 	ExpectTotals(What, TotalsWanted);
 	ExpectHeard(What, BarSlots, InvTypes);
+	ExpectSignalsSawFinalState(What, BarSlots.Num() + InvTypes.Num());
 }
 
 void FHotbarSpec::ExpectPickupRefused(const FString& What, EResourceType Type, int32 Amount)
@@ -561,6 +604,7 @@ void FHotbarSpec::Define()
 
 	AfterEach([this]()
 	{
+		Character.Reset(); // before the world: its outer may be the world's level
 		InvListener.Reset();
 		BarListener.Reset();
 		Inventory = nullptr;
@@ -940,7 +984,6 @@ void FHotbarSpec::Define()
 		It("Criterion 6: a pickup or a spend of zero or a negative amount is refused and changes nothing", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
-			IgnoreWarnings();
 			if (!PutInBar(EResourceType::Wheat, 5, 0)) { return; }
 			const FHotbarSpecState Before = CaptureState();
 			ClearHeard();
@@ -1000,6 +1043,24 @@ void FHotbarSpec::Define()
 			TestEqual(TEXT("the inventory announced once"), InvListener->Changes.Num(), 1);
 			TestEqual(TEXT("with its new total"), InvListener->LastCountOf(EResourceType::Wheat), 1);
 			TestEqual(TEXT("the Remote is still there"), CountRemotes(), 1);
+		});
+
+		// Mutation (critical): OnHotbarChanged is broadcast before the inventory part of the spend is done (the snapshot taken in the bar callback
+		//           still shows the old inventory Wheat) -> the matching "signal N was sent with the final state" line red; the same with
+		//           OnResourceChanged sent before the bar slots are emptied; a spend that broadcasts nothing -> the snapshot count line red.
+		It("Criterion 7: the signals of a spend over both containers are sent once the two containers are updated", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
+			if (!PutInBar(EResourceType::Wheat, 4, 0) || !PutInBar(EResourceType::Wheat, 3, 3)) { return; }
+			if (!PutInInv(EResourceType::Wheat, 6, 0) || !PutInInv(EResourceType::Wheat, 2, 1)) { return; }
+			ClearHeard();
+
+			TestTrue(TEXT("spend 9 of 15: the 7 of the bar then 2 of the inventory"), Hotbar->TrySpendPlayerResource(EResourceType::Wheat, 9));
+			TestEqual(TEXT("the bar is empty of Wheat"), BarSum(EResourceType::Wheat), 0);
+			TestEqual(TEXT("the inventory gave 2"), Inventory->GetResourceCount(EResourceType::Wheat), 6);
+			const int32 Heard = BarListener->SlotChanges.Num() + InvListener->Changes.Num();
+			TestTrue(TEXT("both containers announced something"), BarListener->SlotChanges.Num() > 0 && InvListener->Changes.Num() > 0);
+			ExpectSignalsSawFinalState(TEXT("spend over both containers"), Heard);
 		});
 
 		// Mutation (critical): the spend takes what exists then returns false (partial) -> the state / count lines red;
@@ -1266,14 +1327,15 @@ void FHotbarSpec::Define()
 			TestEqual(TEXT("the active slot is back to 0 (not saved, not 3, not 5)"), Hotbar->GetActiveSlot(), 0);
 		});
 
-		// Mutation (critical): a clamp instead of a refusal (Slot 9 -> 8, Amount 65 -> 64, Necrospore 6 -> 5) or applying the valid entries before
-		//           meeting the bad one -> ReadSave returns true or the bar changed: the matching lines red; one variant accepted -> its line red;
+		// Mutation (critical): a clamp instead of a refusal (Slot 9 -> 8, Amount 65 -> 64, Necrospore 6 -> 5) -> ReadSave returns true: the "refuses" line red;
+		//           the valid entries applied on the fly before the bad one is met (the file is validated and applied entry by entry) -> ReadSave
+		//           returns false but the bar changed: the "bar is intact" lines of the "last entry" variants red (Wheat 7 at 0 and the Remote
+		//           at 3 were applied), the "first entry" variants alone would not see it; one variant accepted -> its line red;
 		//           the active slot is reset by a refused read -> the active line red; the stack max is one global value (64) instead of the
 		//           per-type one -> the Necrospore variant red.
 		It("Criterion 8: every invalid section is refused whole and leaves the bar and the active slot intact", [this]()
 		{
 			if (!RequireWorld() || !BindWorld()) { return; }
-			IgnoreWarnings();
 
 			// Control first: the base section is valid (and the same one the variants tamper with), so a refusal below is about the tampering
 			// and not about the format of the section. It also sets the live state: Remote at 3, Wheat 7 at 0, Necrospore 5 at 6.
@@ -1296,17 +1358,37 @@ void FHotbarSpec::Define()
 			Hotbar->StepActiveSlot(1);
 			TestEqual(TEXT("harness: the active slot is 2"), Hotbar->GetActiveSlot(), 2);
 
+			// Every fault of one entry is applied to the FIRST entry (nothing was applied before it) and to the LAST one (two valid entries come
+			// before it: Wheat 7 at 0 and the Remote at 3, which would change the live state if they were applied on the fly).
+			const FHotbarEntryFault Faults[] = {
+				{ TEXT("Slot above the range (9)"), [](FSaveSection& Entry, bool) { Entry.SetInt(TEXT("Slot"), 9); } },
+				{ TEXT("Slot below the range (-1)"), [](FSaveSection& Entry, bool) { Entry.SetInt(TEXT("Slot"), -1); } },
+				// First entry: takes the slot of the last one (6). Last entry: takes the slot of the first one (0).
+				{ TEXT("duplicate Slot"), [](FSaveSection& Entry, bool bLast) { Entry.SetInt(TEXT("Slot"), bLast ? 0 : 6); } },
+				{ TEXT("unknown Kind"), [](FSaveSection& Entry, bool) { Entry.SetString(TEXT("Kind"), TEXT("Banana")); } },
+				{ TEXT("unknown Type"), [](FSaveSection& Entry, bool) { Entry.SetString(TEXT("Type"), TEXT("Banana")); } },
+				{ TEXT("Amount 0"), [](FSaveSection& Entry, bool) { Entry.SetInt(TEXT("Amount"), 0); } },
+				{ TEXT("negative Amount"), [](FSaveSection& Entry, bool) { Entry.SetInt(TEXT("Amount"), -4); } },
+				{ TEXT("Amount above the stack max of Wheat (65)"), [](FSaveSection& Entry, bool)
+					{ Entry.SetString(TEXT("Type"), TypeName(EResourceType::Wheat)); Entry.SetInt(TEXT("Amount"), 65); } },
+				{ TEXT("Amount above the stack max of Necrospore (6 > 5)"), [](FSaveSection& Entry, bool)
+					{ Entry.SetString(TEXT("Type"), TypeName(EResourceType::Necrospore)); Entry.SetInt(TEXT("Amount"), 6); } },
+				{ TEXT("two Remotes"), [](FSaveSection& Entry, bool) { Entry.SetString(TEXT("Kind"), KindName(EHotbarItemKind::Remote)); } },
+			};
+
 			TArray<FHotbarSaveVariant> Variants;
-			Variants.Add({ TEXT("Slot above the range (9)"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetInt(TEXT("Slot"), 9); }); } });
-			Variants.Add({ TEXT("Slot below the range (-1)"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetInt(TEXT("Slot"), -1); }); } });
-			Variants.Add({ TEXT("duplicate Slot"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetInt(TEXT("Slot"), 6); }); } });
-			Variants.Add({ TEXT("unknown Kind"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetString(TEXT("Kind"), TEXT("Banana")); }); } });
-			Variants.Add({ TEXT("unknown Type"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetString(TEXT("Type"), TEXT("Banana")); }); } });
-			Variants.Add({ TEXT("Amount 0"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetInt(TEXT("Amount"), 0); }); } });
-			Variants.Add({ TEXT("negative Amount"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetInt(TEXT("Amount"), -4); }); } });
-			Variants.Add({ TEXT("Amount above the stack max of Wheat (65)"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetInt(TEXT("Amount"), 65); }); } });
-			Variants.Add({ TEXT("Amount above the stack max of Necrospore (6 > 5)"), []() { return Tampered([](TArray<FSaveSection>& E) { E.Last().SetInt(TEXT("Amount"), 6); }); } });
-			Variants.Add({ TEXT("two Remotes"), []() { return Tampered([](TArray<FSaveSection>& E) { E[0].SetString(TEXT("Kind"), KindName(EHotbarItemKind::Remote)); }); } });
+			for (const bool bLast : { false, true })
+			{
+				for (const FHotbarEntryFault& Fault : Faults)
+				{
+					const TFunction<void(FSaveSection&, bool)> Apply = Fault.Apply;
+					Variants.Add({ FString::Printf(TEXT("%s on the %s entry"), Fault.Name, bLast ? TEXT("last") : TEXT("first")), [Apply, bLast]()
+					{
+						return Tampered([&Apply, bLast](TArray<FSaveSection>& Entries) { Apply(bLast ? Entries.Last() : Entries[0], bLast); });
+					} });
+				}
+			}
+			// Faults of the whole section. "no Remote" is only seen once every entry has been read: the two valid ones must not have been applied.
 			Variants.Add({ TEXT("no Remote"), []() { return BuildBaseSection(false); } });
 			Variants.Add({ TEXT("Slots absent"), []() { return FSaveSection(); } });
 			Variants.Add({ TEXT("Slots is not a list"), []() { FSaveSection Section; Section.SetInt(TEXT("Slots"), 3); return Section; } });
@@ -1322,9 +1404,9 @@ void FHotbarSpec::Define()
 			for (const FHotbarSaveVariant& Variant : Variants)
 			{
 				const FSaveSection Section = Variant.Build();
-				TestFalse(*FString::Printf(TEXT("%s: ReadSave refuses"), Variant.Name), Hotbar->ReadSave(Section, 1));
-				ExpectState(FString::Printf(TEXT("%s: the bar is intact"), Variant.Name), Before);
-				TestEqual(*FString::Printf(TEXT("%s: the active slot is intact"), Variant.Name), Hotbar->GetActiveSlot(), 2);
+				TestFalse(*FString::Printf(TEXT("%s: ReadSave refuses"), *Variant.Name), Hotbar->ReadSave(Section, 1));
+				ExpectState(FString::Printf(TEXT("%s: the bar is intact"), *Variant.Name), Before);
+				TestEqual(*FString::Printf(TEXT("%s: the active slot is intact"), *Variant.Name), Hotbar->GetActiveSlot(), 2);
 			}
 		});
 
@@ -1388,6 +1470,71 @@ void FHotbarSpec::Define()
 			Hotbar->StepActiveSlot(1);
 			Hotbar->StepActiveSlot(-1);
 			TestEqual(TEXT("mixed steps: 0 + 3 - 1"), Hotbar->GetActiveSlot(), 2);
+		});
+
+		// ---- 8c: the Character turns the mouse wheel axis into one step ----
+		// Mutation (critical): the step is the axis value (3.0 moves three slots, -2.5 two) or its rounding (0.3 rounds to 0 and does nothing)
+		//           -> the "3.0" / "0.3" lines red; the direction is inverted (positive goes back) -> the first lines red;
+		//           an axis of 0 still steps (the test is >= 0 instead of > 0) -> the "0 does nothing" lines red;
+		//           the Character broadcasts by itself on top of StepActiveSlot -> the signal count lines red.
+		It("Criterion 9: DoSelectHotbarSlot moves one slot by the sign of the axis and 0 does nothing", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			ATestHotbarCharacter* Player = MakeCharacter(true);
+			if (!TestNotNull(TEXT("harness: character created"), Player)) { return; }
+
+			Player->CallSelectHotbarSlot(1.0f);
+			TestEqual(TEXT("+1.0 goes to the next slot"), Hotbar->GetActiveSlot(), 1);
+			TestTrue(TEXT("one OnActiveSlotChanged carrying 1"), BarListener->ActiveChanges == TArray<int32>({ 1 }));
+
+			Player->CallSelectHotbarSlot(0.0f);
+			TestEqual(TEXT("0.0 does nothing"), Hotbar->GetActiveSlot(), 1);
+			TestEqual(TEXT("0.0 broadcasts nothing"), BarListener->ActiveChanges.Num(), 1);
+
+			Player->CallSelectHotbarSlot(-1.0f);
+			TestEqual(TEXT("-1.0 goes back to the previous slot"), Hotbar->GetActiveSlot(), 0);
+			TestTrue(TEXT("a second signal carrying 0"), BarListener->ActiveChanges == TArray<int32>({ 1, 0 }));
+
+			Player->CallSelectHotbarSlot(3.0f);
+			TestEqual(TEXT("+3.0 (several notches in one value) is ONE step: slot 1, not 3"), Hotbar->GetActiveSlot(), 1);
+			Player->CallSelectHotbarSlot(-2.5f);
+			TestEqual(TEXT("-2.5 is ONE step back: slot 0, not wrapped by two"), Hotbar->GetActiveSlot(), 0);
+			Player->CallSelectHotbarSlot(0.3f);
+			TestEqual(TEXT("+0.3: only the sign counts, the slot moves"), Hotbar->GetActiveSlot(), 1);
+			Player->CallSelectHotbarSlot(-0.3f);
+			TestEqual(TEXT("-0.3: only the sign counts, the slot moves back"), Hotbar->GetActiveSlot(), 0);
+			TestEqual(TEXT("exactly one signal per non-zero call (6 calls)"), BarListener->ActiveChanges.Num(), 6);
+		});
+
+		// Mutation: the Character does its own modulo on an index it keeps (it ignores the wrap of StepActiveSlot, or reads a stale copy of the
+		//           active slot) -> the wrap lines red; no wrap at the end (stays on 8) or a modulo of a negative number (-1) -> red.
+		It("Criterion 9: DoSelectHotbarSlot wraps from the ninth slot to the first and from the first to the ninth", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			ATestHotbarCharacter* Player = MakeCharacter(true);
+			if (!TestNotNull(TEXT("harness: character created"), Player)) { return; }
+
+			Player->CallSelectHotbarSlot(-1.0f);
+			TestEqual(TEXT("-1 from the first slot gives the ninth (index 8)"), Hotbar->GetActiveSlot(), 8);
+			Player->CallSelectHotbarSlot(1.0f);
+			TestEqual(TEXT("+1 from the ninth slot gives the first (index 0)"), Hotbar->GetActiveSlot(), 0);
+			TestTrue(TEXT("the two signals carry 8 then 0"), BarListener->ActiveChanges == TArray<int32>({ 8, 0 }));
+		});
+
+		// Mutation: the Character dereferences the world's hotbar without a check, or reaches another world through a global (the test world's
+		//           hotbar moves) -> a crash or the "world untouched" lines red.
+		// A Game test world always has its UHotbarSubsystem: the case "no subsystem" is reached with a character that has no world at all.
+		It("Criterion 9: DoSelectHotbarSlot of a character without world does not crash and touches no hotbar", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			ATestHotbarCharacter* Lost = MakeCharacter(false);
+			if (!TestNotNull(TEXT("harness: character created"), Lost)) { return; }
+			TestNull(TEXT("harness: this character has no world (so no hotbar subsystem to find)"), Lost->GetWorld());
+
+			Lost->CallSelectHotbarSlot(1.0f);
+			Lost->CallSelectHotbarSlot(-1.0f);
+			TestEqual(TEXT("the test world's active slot is untouched"), Hotbar->GetActiveSlot(), 0);
+			TestEqual(TEXT("and nothing was announced"), BarListener->ActiveChanges.Num(), 0);
 		});
 	});
 }
