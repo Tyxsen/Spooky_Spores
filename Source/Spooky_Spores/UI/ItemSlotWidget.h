@@ -7,9 +7,12 @@
 #include "Inventory/HotbarSubsystem.h"
 #include "ItemSlotWidget.generated.h"
 
+class UItemDragVisualWidget;
+
 /**
  * One item cell (parent of WBP_InventorySlot), in the inventory grid or in the hotbar: knows its container and index,
  * starts a drag with the left mouse button and moves the dragged stack onto itself at drop time (UHotbarSubsystem::TryTransfer).
+ * An empty cell starts no drag (what moves is its content, not the cell).
  * The Blueprint child only does the look. It must not be focusable (a focusable cell would eat the Tab key that closes the screen).
  */
 UCLASS(Abstract)
@@ -26,6 +29,11 @@ protected:
 	// True if the operation is an item drag (whatever the result of the transfer, which may be refused). Other operations are ignored.
 	virtual bool NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 
+private:
+	// Reads what the cell holds right now (inventory slot or hotbar slot). False without controller / container or on an invalid index.
+	// Out.Kind is Empty for an empty cell.
+	bool ReadContent(FHotbarSlot& OutContent) const;
+
 // -----------PROPERTIES-----------
 public:
 	// Set by the Blueprint that creates the cell (Expose on Spawn).
@@ -34,4 +42,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|UI", meta = (ExposeOnSpawn = "true"))
 	int32 Index = 0;
+
+	// Widget that follows the mouse during a drag (shows the dragged content). None: no visual.
+	UPROPERTY(EditAnywhere, Category = "Drag")
+	TSubclassOf<UItemDragVisualWidget> DragVisualClass = nullptr;
 };

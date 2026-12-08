@@ -33,6 +33,9 @@ public:
 	// IPlayerUIWidget: forwards the call to the tabs that implement it.
 	virtual void InitializeForPlayer_Implementation(APlayerController* Controller, APawn* Pawn) override;
 
+	// Closing the screen (any hidden state) cancels a drag in progress: nothing is moved before the drop, so the item stays in place.
+	virtual void SetVisibility(ESlateVisibility InVisibility) override;
+
 	// Changes the current tab. Fires OnTabChanged only if the tab actually changes.
 	UFUNCTION(BlueprintCallable, Category = "Inventory|UI")
 	void SelectTab(EInventoryTab Tab);
