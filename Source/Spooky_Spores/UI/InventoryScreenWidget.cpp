@@ -4,6 +4,7 @@
 #include "UI/InventoryScreenWidget.h"
 
 #include "Servants/ServantTaskMenuWidget.h"
+#include "UI/HotbarWidget.h"
 #include "UI/InventoryGridWidget.h"
 
 void UInventoryScreenWidget::InitializeForPlayer_Implementation(APlayerController* Controller, APawn* Pawn)
@@ -16,6 +17,10 @@ void UInventoryScreenWidget::InitializeForPlayer_Implementation(APlayerControlle
 	if (ServantsTab)
 	{
 		IPlayerUIWidget::Execute_InitializeForPlayer(ServantsTab, Controller, Pawn);
+	}
+	if (HotbarRow)
+	{
+		IPlayerUIWidget::Execute_InitializeForPlayer(HotbarRow, Controller, Pawn);
 	}
 }
 

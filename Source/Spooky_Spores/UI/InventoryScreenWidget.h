@@ -7,6 +7,7 @@
 #include "UI/PlayerUIWidget.h"
 #include "InventoryScreenWidget.generated.h"
 
+class UHotbarWidget;
 class UInventoryGridWidget;
 class UServantTaskMenuWidget;
 
@@ -51,6 +52,10 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UServantTaskMenuWidget> ServantsTab;
+
+	// Hotbar row: the screen covers the HUD hotbar and is the drop target to move items to it.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UHotbarWidget> HotbarRow;
 
 private:
 	UPROPERTY(VisibleInstanceOnly, Category = "Inventory|UI", meta = (AllowPrivateAccess = "true"))
