@@ -54,13 +54,13 @@ Aucune : 9 emplacements et `Remote` au 9ᵉ viennent du GDD ; stacks = ceux de l
 ## Cas limites
 - Un grand nombre de Specs existantes supposent que « inventaire plein » laisse le drop au sol (`ResourceDropLifetimeSpec`, `SaveDemoParticipantsSpec`, scénarios serviteur) : la barre vide du monde de test accepte désormais ces drops, il faut remplir la barre dans ces tests.
 - Un échec de ramassage ne diffuse rien ; le drop s'abonne aux deux signaux (garde `bIsCollecting` à étendre à `OnHotbarChanged`).
-- Fermer l'écran (Tab) pendant un glisser doit annuler sans effet (non vérifié dans le code moteur, à tester en PIE).
+- Fermer l'écran (Tab) pendant un glisser ANNULE le glisser, l'objet reste à sa place (exigence de Timéo, voir « Compléments 8b »).
 - Une sauvegarde sans section `Hotbar` (antérieure à l'item 8) rend la barre par défaut ; la conservation des totaux avec l'inventaire n'est pas vérifiée au chargement. `USaveSubsystem` ne rappelle pas `ReadSave` pour une section absente : la barre garde son état courant (défauts après un rechargement de niveau, qui recrée le sous-système).
 - Rechargement de niveau : `UHotbarWidget` passe par `InitializeForPlayer` (garde de démontage) ; pas de création de cellules hors de ce chemin.
 
 ## Périmètre de fichiers
 - **8a, à créer** : `Inventory/HotbarSubsystem.{h,cpp}`, `Tests/HotbarSpec.cpp`. **À modifier** : `Inventory/BaseInventorySubsystem.{h,cpp}`, `Resources/ResourceDrop.{h,cpp}`, `Resources/FieldPlot.{h,cpp}` (helper privé de démarrage de la pousse, partagé par `OnInteract` et `TryPlant`), `Resources/Cauldron.{h,cpp}`, `Core/Character/Spooky_SporesCharacter.cpp`, Specs existantes de drops et de serviteurs à ajuster (voir ci-dessus).
-- **8b, à créer** : `UI/HotbarWidget.{h,cpp}`, `UI/ItemSlotWidget.{h,cpp}`, `UI/ItemDragDropOperation.{h,cpp}`, `Tests/HotbarUISpec.cpp`. **À modifier** : `UI/InventoryScreenWidget.{h,cpp}`, `Core/Controller/Spooky_SporesPlayerController.{h,cpp}`.
+- **8b, à créer** : `UI/HotbarWidget.{h,cpp}`, `UI/ItemSlotWidget.{h,cpp}`, `UI/ItemDragDropOperation.{h,cpp}`, `UI/ItemDragVisualWidget.{h,cpp}` (compléments), `Tests/HotbarUISpec.cpp`. **À modifier** : `UI/InventoryScreenWidget.{h,cpp}`, `Core/Controller/Spooky_SporesPlayerController.{h,cpp}`.
 - **8c, à modifier** : `Core/Character/Spooky_SporesCharacter.{h,cpp}`, `Tests/HotbarSpec.cpp` (critère molette). **Assets** : `IA_SelectHotbarSlot` (nouveau), `IMC_Default` (mapping `MouseWheelAxis`), `BP_FirstPersonCharacter` (champ `SelectHotbarAction`).
 - **Blueprints 8b** : `WBP_Hotbar` (nouveau), `WBP_InventorySlot` (reparentage, étape humaine probable), `WBP_InventoryGrid`, `WBP_InventoryScreen`, `WBP_ServantTaskMenu`, `BP_FirstPersonPlayerController` (entrée `Hotbar`).
 - **Points chauds** : aucun par le code (`EResourceType`, `Build.cs`, `Default*.ini`, `.umap` intacts). Fin de branche, `consistency-keeper` : `documentation-technique.md` sections 4, 15, 17 ; `TODO.md` (« barre de raccourcis » de « Reste à couvrir », limite « Inventaire »).
@@ -68,9 +68,18 @@ Aucune : 9 emplacements et `Remote` au 9ᵉ viennent du GDD ; stacks = ceux de l
 ## Hors périmètre
 - Clic droit (échange de stacks) et activation de l'emplacement actif (télécommande comprise) : item 9.
 - `WBP_ResourceCounter` inchangé ; à terme remplacé par une mini apparition latérale au ramassage (joueur ou serviteur), pas maintenant.
-- Sortie du chaudron (`CollectOutput`) : reste sur l'inventaire seul (à revoir avec l'item 15).
+- Sortie du chaudron (`CollectOutput`) et récolte directe d'un champ (`AFieldPlot::Harvest`, refusée si l'inventaire est plein même quand la barre a de la place) : restent sur l'inventaire seul ; Timéo : « ok ça me va de refaire ça à l'item 15 » ; à noter pour la session de l'item 15.
 - Roue de sorts (item 10), refonte visuelle de la grille, jeter un objet, moitié de stack, Maj-clic.
 
 ## Décisions de validation (2026-12-08)
 - Molette : bouclage 1 ↔ 9, un cran = un emplacement, haut = précédent, sélection du HUD en jeu seulement. Timéo : « exactement ce que je veux ».
 - Ramassage : ordre de la règle Q3 confirmé. Timéo : « Oui je confirme comme ça mais je pense que plus tard j'accepterai que le serviteur prenne dans la barre de raccourcis. » (évolution future, pas dans l'item 8)
+
+## Compléments 8b (retours de Timéo, 2026-12-08, avant le test en éditeur)
+- « Quand je drag and drop, il faut que ce qu'il y a dans la cellule suive ma souris, pour l'instant si il y a pas encore d'icone c'est pas grave mais le compte doit suivre aussi. »
+- « Par contre si j'essaie de drag and drop une cellule vide, rien ne se passe, normal il y a rien dedans. Je ne dois pas déplacer la cellule en elle même mais plutôt son intérieur. »
+- « quand je ferme l'écran tab pendant un glisser déposer, le drag and drop s'annule et l'objet retourne à sa place. »
+- Comportement : `UItemDragVisualWidget` (`UCLASS(Abstract)`, parent d'un `WBP_ItemDragVisual`) reçoit via un événement Blueprint `SetDraggedContent(EResourceType Type, int32 Amount, bool bIsRemote)` le contenu de la cellule au début du glisser ; la cellule porte `TSubclassOf<UItemDragVisualWidget> DragVisualClass` (`EditAnywhere`), crée le widget avec le joueur propriétaire comme owner et le pose en `DefaultDragVisual` de l'opération. La cellule d'origine ne bouge pas. Sans classe renseignée : pas de visuel, pas d'erreur.
+- Cellule vide (inventaire ou barre) : aucun glisser, aucune opération créée.
+- Annulation : fermer l'écran inventaire (Tab) pendant un glisser annule l'opération (API Slate d'annulation à vérifier dans le code moteur UE 5.8, au chemin de fermeture de l'écran : `UInventoryScreenWidget` / PlayerController). Rien n'est déplacé tant qu'il n'y a pas de dépôt (la quantité est lue au dépôt), donc l'objet « retourne à sa place ».
+- Critères : cellule vide = pas d'opération ; cellule occupée = opération avec le bon conteneur/index ET visuel reçoit type et quantité ; fermer l'écran pendant un glisser annule (testable seulement ce que Slate permet en test ; sinon PIE).
