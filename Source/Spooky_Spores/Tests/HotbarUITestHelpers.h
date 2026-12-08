@@ -80,6 +80,18 @@ public:
 		return TestOwner.Get();
 	}
 
+	// Test seam of UItemSlotWidget: CreateWidget refuses a controller without ULocalPlayer, so the visual is made with NewObject.
+	// Same contract as the real one: nullptr without DragVisualClass or without owning player (the "no class" test stays discriminant).
+	virtual UItemDragVisualWidget* CreateDragVisual() override
+	{
+		APlayerController* VisualOwner = GetOwningPlayer();
+		if (*DragVisualClass == nullptr || VisualOwner == nullptr)
+		{
+			return nullptr;
+		}
+		return NewObject<UItemDragVisualWidget>(VisualOwner, *DragVisualClass, NAME_None, RF_Transient);
+	}
+
 	bool CallNativeOnDrop(UDragDropOperation* Operation)
 	{
 		return NativeOnDrop(FGeometry(), FDragDropEvent(FPointerEvent(), nullptr), Operation);

@@ -537,7 +537,10 @@ void FHotbarUISpec::Define()
 		});
 
 		// Mutation: a missing class is dereferenced (crash) or the operation is not created without a visual -> the "operation" line red;
-		//           a default visual is invented -> the "no visual" line red; a cell without owner crashes at the visual creation -> the test dies.
+		//           a default visual is invented -> the "no visual" line red.
+		// The second half (cell without owner) is weak: the content cannot even be read without an owning player, so the drag is refused before
+		// any visual is considered. It only proves that nothing crashes and nothing moves; it cannot tell a missing owner check at the visual
+		// creation from a refusal upstream.
 		It("Criterion 10: without DragVisualClass the drag has no visual and a cell without owning player does not crash", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
@@ -590,13 +593,10 @@ void FHotbarUISpec::Define()
 			ExpectDrop(TEXT("the drop after the drag"), EItemContainer::Hotbar, 3, EItemContainer::Inventory, 0, Expected);
 		});
 
-		// What is testable out of a running Slate application: the override must still set the visibility (a forgotten Super call is caught)
-		// and must not crash with no drag in progress, nor in a world that is tearing down (the guard of the developer).
-		// NOT testable here (PIE): that a real drag in progress is cancelled (FSlateApplication::CancelDragDrop needs a live drag started by the
-		// mouse), that the item then stays in place on screen, and the cancel on the real Tab key. No test of the cancel itself is written: it
-		// could never fail without a live drag.
-		// Mutation: SetVisibility does not call Super (the screen is never collapsed) -> the visibility lines red; the override calls into Slate
-		//           with an unguarded pointer while the world is tearing down -> an ensure or a crash.
+		// Honest scope: the ONLY mutation detected here is an override that forgets Super::SetVisibility (the visibility lines stay unset).
+		// The calls with no drag in progress and with bIsTearingDown set merely show that nothing crashes: they do not prove that the teardown
+		// guard exists, nor that a drag is cancelled. Both, plus the real cancel (FSlateApplication::CancelDragDrop needs a live drag started by
+		// the mouse), the item staying in place on screen and the Tab key, are checked in PIE. No cancel test is written: it could not fail.
 		It("Criterion 10: closing the inventory screen sets its visibility without a drag and in a world that is tearing down", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
