@@ -74,7 +74,7 @@ protected:
 
 	/** Hotbar slot selection Input Action (Axis1D, mouse wheel; the direction is set by a modifier on the mapping) */
 	UPROPERTY(EditAnywhere, Category ="Input")
-	UInputAction* SelectHotbarAction;
+	UInputAction* SelectHotbarAction = nullptr;
 
 	/** SERVANTS */
 	/** Servant class spawned when a Necrospore is placed (set to the Blueprint child in BP_FirstPersonCharacter) */
