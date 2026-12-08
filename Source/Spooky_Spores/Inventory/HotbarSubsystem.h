@@ -82,9 +82,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Hotbar")
 	bool GetSlotAt(int32 SlotIndex, FHotbarSlot& Out) const;
 
-	// Moves the whole stack of one slot onto another one, whatever the containers (left click). Empty target: move.
-	// Same type: merge up to the stack size, the rest stays in the source. Different type, full target, invalid or equal
-	// index, empty source: refused (false), nothing changes and nothing is broadcast. The Remote only goes to an EMPTY hotbar slot.
+	// Moves the whole stack of one slot onto another one, whatever the containers (drop of a drag). Empty target: move.
+	// Same type: merge up to the stack size, the rest stays in the source (full target: refused). Different type: the two stacks
+	// are swapped. Invalid or equal index, empty source: refused (false), nothing changes and nothing is broadcast.
+	// The Remote goes to an EMPTY hotbar slot or swaps with a hotbar stack; never to or from the inventory, never merged.
 	UFUNCTION(BlueprintCallable, Category = "Hotbar")
 	bool TryTransfer(EItemContainer From, int32 FromIndex, EItemContainer To, int32 ToIndex);
 
@@ -113,6 +114,9 @@ private:
 
 	// Reads a slot of either container as a hotbar slot (an empty inventory slot gives Kind Empty). False on an invalid index.
 	bool ReadContainerSlot(EItemContainer Container, int32 SlotIndex, FHotbarSlot& Out) const;
+
+	// Exchanges two hotbar slots (an empty one included: that is a move), then signals both. Indices must be valid and different.
+	bool SwapHotbarSlots(int32 FirstIndex, int32 SecondIndex);
 
 	void BroadcastSlotsChanged(const TArray<int32>& ChangedIndices);
 

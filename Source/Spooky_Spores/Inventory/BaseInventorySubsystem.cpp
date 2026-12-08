@@ -328,7 +328,16 @@ bool UBaseInventorySubsystem::TryMoveBetweenSlots(int32 FromIndex, int32 ToIndex
 	}
 	else
 	{
-		return false;
+		// Another type: the two stacks swap places (one signal per type, after both slots are updated)
+		const EResourceType SourceType = Source.Type;
+		const EResourceType TargetType = Target.Type;
+		Swap(Source, Target);
+
+		TSet<EResourceType> SwappedTypes;
+		SwappedTypes.Add(SourceType);
+		SwappedTypes.Add(TargetType);
+		BroadcastChanged(SwappedTypes);
+		return true;
 	}
 
 	Target.Amount += Moved;
@@ -336,6 +345,29 @@ bool UBaseInventorySubsystem::TryMoveBetweenSlots(int32 FromIndex, int32 ToIndex
 
 	TSet<EResourceType> TouchedTypes;
 	TouchedTypes.Add(Target.Type);
+	BroadcastChanged(TouchedTypes);
+	return true;
+}
+
+bool UBaseInventorySubsystem::ReplaceSlot(int32 SlotIndex, const FInventorySlot& NewContent, FInventorySlot& OutPrevious)
+{
+	if (!Slots.IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	OutPrevious = Slots[SlotIndex];
+	Slots[SlotIndex] = NewContent;
+
+	TSet<EResourceType> TouchedTypes;
+	if (OutPrevious.Amount > 0)
+	{
+		TouchedTypes.Add(OutPrevious.Type);
+	}
+	if (NewContent.Amount > 0)
+	{
+		TouchedTypes.Add(NewContent.Type);
+	}
 	BroadcastChanged(TouchedTypes);
 	return true;
 }

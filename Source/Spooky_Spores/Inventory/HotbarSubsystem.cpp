@@ -219,34 +219,52 @@ bool UHotbarSubsystem::TryTransfer(EItemContainer From, int32 FromIndex, EItemCo
 		return false;
 	}
 
-	// The remote lives in the hotbar only (it is never in the inventory), and only goes to an empty hotbar slot
-	if (Source.Kind == EHotbarItemKind::Remote)
+	// The remote lives in the hotbar only (it is never in the inventory): it moves to an empty hotbar slot, or swaps with a hotbar
+	// stack (the stack takes its old slot). Never to or from the inventory, never merged.
+	if (Source.Kind == EHotbarItemKind::Remote || Target.Kind == EHotbarItemKind::Remote)
 	{
-		if (To != EItemContainer::Hotbar || Target.Kind != EHotbarItemKind::Empty)
+		if (From != EItemContainer::Hotbar || To != EItemContainer::Hotbar
+			|| (Source.Kind == EHotbarItemKind::Remote && Target.Kind == EHotbarItemKind::Remote))
 		{
 			return false;
 		}
 
-		Slots[ToIndex] = Source;
-		Slots[FromIndex] = FHotbarSlot();
+		return SwapHotbarSlots(FromIndex, ToIndex);
+	}
 
-		TArray<int32> ChangedRemote;
-		ChangedRemote.Add(FromIndex);
-		ChangedRemote.Add(ToIndex);
-		BroadcastSlotsChanged(ChangedRemote);
+	// A different type swaps the two stacks (each slot carries one stack, so it always fits)
+	if (Target.Kind == EHotbarItemKind::Resource && Target.Type != Source.Type)
+	{
+		if (From == EItemContainer::Hotbar && To == EItemContainer::Hotbar)
+		{
+			return SwapHotbarSlots(FromIndex, ToIndex);
+		}
+
+		// Inventory <-> hotbar: the hotbar slot is replaced silently, then the inventory slot (it signals once), then the hotbar signal
+		const bool bHotbarIsSource = From == EItemContainer::Hotbar;
+		const int32 HotbarIndex = bHotbarIsSource ? FromIndex : ToIndex;
+		const int32 InventoryIndex = bHotbarIsSource ? ToIndex : FromIndex;
+		const FHotbarSlot& InventoryStack = bHotbarIsSource ? Target : Source;
+		const FHotbarSlot& HotbarStack = bHotbarIsSource ? Source : Target;
+
+		FInventorySlot NewInventoryContent;
+		NewInventoryContent.Type = HotbarStack.Type;
+		NewInventoryContent.Amount = HotbarStack.Amount;
+		FInventorySlot PreviousInventoryContent;
+
+		Slots[HotbarIndex] = InventoryStack;
+		Inventory->ReplaceSlot(InventoryIndex, NewInventoryContent, PreviousInventoryContent);
+
+		TArray<int32> ChangedSwap;
+		ChangedSwap.Add(HotbarIndex);
+		BroadcastSlotsChanged(ChangedSwap);
 		return true;
 	}
 
-	// A resource stack: into an empty slot, or merged into a stack of the same type that has room. Anything else is refused.
-	int32 Moved = 0;
-	if (Target.Kind == EHotbarItemKind::Empty)
-	{
-		Moved = Source.Amount;
-	}
-	else if (Target.Kind == EHotbarItemKind::Resource && Target.Type == Source.Type)
-	{
-		Moved = FMath::Min(Source.Amount, Inventory->GetStackMax(Source.Type) - Target.Amount);
-	}
+	// Same type or empty target: into an empty slot, or merged into a stack of the same type that has room (else refused)
+	const int32 Moved = Target.Kind == EHotbarItemKind::Empty
+		? Source.Amount
+		: FMath::Min(Source.Amount, Inventory->GetStackMax(Source.Type) - Target.Amount);
 	if (Moved <= 0)
 	{
 		return false;
@@ -284,6 +302,17 @@ bool UHotbarSubsystem::TryTransfer(EItemContainer From, int32 FromIndex, EItemCo
 		Inventory->TryAddToSlot(ToIndex, Source.Type, Moved);
 	}
 
+	BroadcastSlotsChanged(ChangedIndices);
+	return true;
+}
+
+bool UHotbarSubsystem::SwapHotbarSlots(int32 FirstIndex, int32 SecondIndex)
+{
+	Slots.Swap(FirstIndex, SecondIndex);
+
+	TArray<int32> ChangedIndices;
+	ChangedIndices.Add(FirstIndex);
+	ChangedIndices.Add(SecondIndex);
 	BroadcastSlotsChanged(ChangedIndices);
 	return true;
 }

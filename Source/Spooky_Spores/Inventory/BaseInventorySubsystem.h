@@ -73,10 +73,14 @@ public:
 	// Adds Amount (> 0) of Type into ONE slot: it must be empty, or hold the same type with enough room. Otherwise false, nothing changes.
 	bool TryAddToSlot(int32 SlotIndex, EResourceType Type, int32 Amount);
 
-	// Moves the whole stack of FromIndex onto ToIndex (inside this inventory): into an empty slot, or merged with the same type up to
-	// the stack size (the rest stays in the source). False, nothing changes and nothing is broadcast, on an invalid or equal index,
-	// an empty source, a different type or a full target. Broadcasts the type once.
+	// Moves the whole stack of FromIndex onto ToIndex (inside this inventory): into an empty slot, merged with the same type up to
+	// the stack size (the rest stays in the source), or swapped with a stack of another type. False, nothing changes and nothing
+	// is broadcast, on an invalid or equal index, an empty source or a full target of the same type. Broadcasts each type once.
 	bool TryMoveBetweenSlots(int32 FromIndex, int32 ToIndex);
+
+	// Puts NewContent in ONE slot and gives back what it held (empty included), then broadcasts each type involved once.
+	// For a swap with another container: the caller guarantees NewContent respects the stack size. False on an invalid index.
+	bool ReplaceSlot(int32 SlotIndex, const FInventorySlot& NewContent, FInventorySlot& OutPrevious);
 
 	// The two steps of an addition, for a caller that spreads one quantity over several containers (the hotbar pickup).
 	// Both work on a scratch copy (see GetSlots), never on the real slots, and return the quantity that did NOT fit.
