@@ -21,7 +21,10 @@
 #include "Input/Events.h"
 #include "Layout/Geometry.h"
 #include "UI/HotbarWidget.h"
+#include "UI/ItemDragVisualWidget.h"
 #include "UI/ItemSlotWidget.h"
+#include "Resources/ResourceTypes.h"
+#include "UObject/UnrealType.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
@@ -92,6 +95,63 @@ public:
 // -----------PROPERTIES-----------
 public:
 	TWeakObjectPtr<APlayerController> TestOwner;
+};
+
+// One recorded SetDraggedContent event.
+struct FDragContentCall
+{
+	EResourceType DraggedType = EResourceType::Seed;
+	int32 DraggedAmount = 0;
+	bool bDraggedRemote = false;
+};
+
+// UItemDragVisualWidget is Abstract (this subclass is not) and SetDraggedContent is a BlueprintImplementableEvent: intercepted in ProcessEvent
+// by name. The parameters are read by reflection (by name, from the UFunction), not by an assumed layout of the parameter block.
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestItemDragVisualWidget : public UItemDragVisualWidget
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	virtual void ProcessEvent(UFunction* Function, void* Parms) override
+	{
+		if (Function != nullptr && Function->GetFName() == FName(TEXT("SetDraggedContent")))
+		{
+			FDragContentCall Call;
+			for (TFieldIterator<FProperty> Param(Function); Param && Parms != nullptr && Param->HasAnyPropertyFlags(CPF_Parm); ++Param)
+			{
+				const void* ParamValue = Param->ContainerPtrToValuePtr<void>(Parms);
+				if (Param->GetFName() == FName(TEXT("Type")))
+				{
+					if (const FEnumProperty* AsEnum = CastField<FEnumProperty>(*Param))
+					{
+						Call.DraggedType = static_cast<EResourceType>(AsEnum->GetUnderlyingProperty()->GetSignedIntPropertyValue(ParamValue));
+					}
+					else if (const FByteProperty* AsByte = CastField<FByteProperty>(*Param))
+					{
+						Call.DraggedType = static_cast<EResourceType>(AsByte->GetPropertyValue(ParamValue));
+					}
+				}
+				else if (Param->GetFName() == FName(TEXT("Amount")))
+				{
+					if (const FIntProperty* AsInt = CastField<FIntProperty>(*Param)) { Call.DraggedAmount = AsInt->GetPropertyValue(ParamValue); }
+				}
+				else if (Param->GetFName() == FName(TEXT("bIsRemote")))
+				{
+					if (const FBoolProperty* AsBool = CastField<FBoolProperty>(*Param)) { Call.bDraggedRemote = AsBool->GetPropertyValue(ParamValue); }
+				}
+			}
+			Calls.Add(Call);
+			return;
+		}
+		Super::ProcessEvent(Function, Parms);
+	}
+
+// -----------PROPERTIES-----------
+public:
+	// Every SetDraggedContent received, in order. Not UPROPERTY on purpose: owned by the test.
+	TArray<FDragContentCall> Calls;
 };
 
 UCLASS(NotBlueprintable, NotPlaceable, Transient, HideDropdown)

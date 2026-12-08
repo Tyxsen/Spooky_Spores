@@ -472,6 +472,160 @@ void FHotbarUISpec::Define()
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
+	// Complements 8b (Timeo: the content follows the mouse with its count, an empty cell is not draggable, closing the screen cancels the drag).
+	Describe("Drag start (complements 8b)", [this]()
+	{
+		// Mutation (critical): the empty-cell guard is missing (an operation is built for an empty cell, bar or inventory) -> the "no operation"
+		//           lines red; the guard is too wide (every cell refused, or only the bar ones) -> the control lines red (an occupied cell must
+		//           still start a drag, with the right container and index).
+		It("Criterion 10: an empty cell starts no drag and the same cell once occupied starts one", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
+			UTestItemSlotWidget* EmptyBar = MakeCell(EItemContainer::Hotbar, 3, Controller);
+			UTestItemSlotWidget* EmptyInventory = MakeCell(EItemContainer::Inventory, 2, Controller);
+			TestNull(TEXT("an empty bar cell creates no operation"), EmptyBar->CallNativeOnDragDetected());
+			TestNull(TEXT("an empty inventory cell creates no operation"), EmptyInventory->CallNativeOnDragDetected());
+
+			// Controls: the very same cells, now holding something. The Remote cell (bar index 8) is occupied from the start.
+			if (!HotbarTest::PutInHotbar(*this, World, EResourceType::Wood, 6, 3) || !HotbarTest::PutInInventory(*this, World, EResourceType::Stone, 3, 2)) { return; }
+			UItemDragDropOperation* FromBar = Cast<UItemDragDropOperation>(EmptyBar->CallNativeOnDragDetected());
+			UItemDragDropOperation* FromInventory = Cast<UItemDragDropOperation>(EmptyInventory->CallNativeOnDragDetected());
+			UItemDragDropOperation* FromRemote = Cast<UItemDragDropOperation>(MakeCell(EItemContainer::Hotbar, 8, Controller)->CallNativeOnDragDetected());
+			if (!TestNotNull(TEXT("control: the occupied bar cell starts a drag"), FromBar)
+				|| !TestNotNull(TEXT("control: the occupied inventory cell starts a drag"), FromInventory)
+				|| !TestNotNull(TEXT("control: the Remote cell starts a drag"), FromRemote)) { return; }
+			Keep.Add(TStrongObjectPtr<UObject>(FromBar));
+			Keep.Add(TStrongObjectPtr<UObject>(FromInventory));
+			Keep.Add(TStrongObjectPtr<UObject>(FromRemote));
+			TestTrue(TEXT("control: bar operation holds Hotbar 3"), FromBar->Container == EItemContainer::Hotbar && FromBar->Index == 3);
+			TestTrue(TEXT("control: inventory operation holds Inventory 2"), FromInventory->Container == EItemContainer::Inventory && FromInventory->Index == 2);
+			TestTrue(TEXT("control: Remote operation holds Hotbar 8"), FromRemote->Container == EItemContainer::Hotbar && FromRemote->Index == 8);
+		});
+
+		// Mutation (critical): the visual is not created, or is created but not set as DefaultDragVisual -> the "visual" line red;
+		//           SetDraggedContent is not called, or called with a constant / a stale amount or the wrong type -> the Type / Amount lines red;
+		//           bIsRemote always false (or always true) -> the Remote / resource lines red.
+		It("Criterion 10: the drag visual receives the type and the amount of the dragged cell and the Remote flag", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
+			if (!HotbarTest::PutInHotbar(*this, World, EResourceType::Wood, 6, 3) || !HotbarTest::PutInInventory(*this, World, EResourceType::Stone, 3, 2)) { return; }
+
+			const struct { EItemContainer Where; int32 At; bool bRemote; EResourceType What; int32 HowMany; const TCHAR* Label; } Cases[] = {
+				{ EItemContainer::Hotbar, 3, false, EResourceType::Wood, 6, TEXT("bar stack") },
+				{ EItemContainer::Inventory, 2, false, EResourceType::Stone, 3, TEXT("inventory stack") },
+				{ EItemContainer::Hotbar, 8, true, EResourceType::Seed, 0, TEXT("Remote") },
+			};
+			for (const auto& Case : Cases)
+			{
+				UTestItemSlotWidget* Cell = MakeCell(Case.Where, Case.At, Controller);
+				Cell->DragVisualClass = UTestItemDragVisualWidget::StaticClass();
+				UDragDropOperation* Operation = Cell->CallNativeOnDragDetected();
+				if (!TestNotNull(*FString::Printf(TEXT("%s: an operation is created"), Case.Label), Operation)) { continue; }
+				Keep.Add(TStrongObjectPtr<UObject>(Operation));
+				UTestItemDragVisualWidget* Visual = Cast<UTestItemDragVisualWidget>(Operation->DefaultDragVisual);
+				if (!TestNotNull(*FString::Printf(TEXT("%s: the operation carries a visual of DragVisualClass"), Case.Label), Visual)) { continue; }
+				Keep.Add(TStrongObjectPtr<UObject>(Visual));
+				if (!TestEqual(*FString::Printf(TEXT("%s: SetDraggedContent called once"), Case.Label), Visual->Calls.Num(), 1)) { continue; }
+				TestEqual(*FString::Printf(TEXT("%s: bIsRemote"), Case.Label), Visual->Calls[0].bDraggedRemote, Case.bRemote);
+				if (!Case.bRemote)
+				{
+					// Type and Amount are meaningless for the Remote (header): only checked for a resource.
+					TestTrue(*FString::Printf(TEXT("%s: type"), Case.Label), Visual->Calls[0].DraggedType == Case.What);
+					TestEqual(*FString::Printf(TEXT("%s: amount"), Case.Label), Visual->Calls[0].DraggedAmount, Case.HowMany);
+				}
+			}
+		});
+
+		// Mutation: a missing class is dereferenced (crash) or the operation is not created without a visual -> the "operation" line red;
+		//           a default visual is invented -> the "no visual" line red; a cell without owner crashes at the visual creation -> the test dies.
+		It("Criterion 10: without DragVisualClass the drag has no visual and a cell without owning player does not crash", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
+			if (!HotbarTest::PutInHotbar(*this, World, EResourceType::Wood, 6, 3)) { return; }
+
+			UTestItemSlotWidget* NoClass = MakeCell(EItemContainer::Hotbar, 3, Controller);
+			UDragDropOperation* Operation = NoClass->CallNativeOnDragDetected();
+			if (TestNotNull(TEXT("no DragVisualClass: the operation is still created"), Operation))
+			{
+				Keep.Add(TStrongObjectPtr<UObject>(Operation));
+				TestNull(TEXT("no DragVisualClass: no visual"), Operation->DefaultDragVisual.Get());
+			}
+
+			// No owning player: the outcome (operation or not, visual or not) is not specified, only that nothing crashes and nothing moves.
+			const FUIState Before = CaptureState();
+			UTestItemSlotWidget* Orphan = MakeCell(EItemContainer::Hotbar, 3, nullptr);
+			Orphan->DragVisualClass = UTestItemDragVisualWidget::StaticClass();
+			if (UDragDropOperation* OrphanOperation = Orphan->CallNativeOnDragDetected())
+			{
+				Keep.Add(TStrongObjectPtr<UObject>(OrphanOperation));
+			}
+			ExpectState(TEXT("after the drag attempt of a cell without owner"), Before);
+		});
+
+		// Mutation (critical): starting the drag already moves or empties the source (the cell "follows the mouse" by taking its stack: a
+		//           TryTransfer or a removal at the drag start) -> the state / signal lines red.
+		It("Criterion 10: starting a drag does not move the source and only the drop calls the transfer", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
+			if (!HotbarTest::PutInHotbar(*this, World, EResourceType::Wood, 6, 3) || !HotbarTest::PutInInventory(*this, World, EResourceType::Stone, 3, 2)) { return; }
+			const FUIState Before = CaptureState();
+			ClearHeard();
+
+			const int32 Wheres[] = { 3, 2, 8 };
+			const EItemContainer Containers[] = { EItemContainer::Hotbar, EItemContainer::Inventory, EItemContainer::Hotbar };
+			for (int32 Case = 0; Case < 3; ++Case)
+			{
+				UTestItemSlotWidget* Cell = MakeCell(Containers[Case], Wheres[Case], Controller);
+				Cell->DragVisualClass = UTestItemDragVisualWidget::StaticClass();
+				UDragDropOperation* Operation = Cell->CallNativeOnDragDetected();
+				if (TestNotNull(TEXT("harness: a drag was started"), Operation)) { Keep.Add(TStrongObjectPtr<UObject>(Operation)); }
+			}
+			ExpectState(TEXT("after three drag starts"), Before);
+			ExpectNothingHeard(TEXT("the drag starts"));
+
+			// The drop is what moves it (the stack was read at the drop): the Wood goes to the empty inventory slot 0.
+			FUIState Expected = Before;
+			SetBar(Expected, 3, EResourceType::Wood, 0);
+			SetInv(Expected, 0, EResourceType::Wood, 6);
+			ExpectDrop(TEXT("the drop after the drag"), EItemContainer::Hotbar, 3, EItemContainer::Inventory, 0, Expected);
+		});
+
+		// What is testable out of a running Slate application: the override must still set the visibility (a forgotten Super call is caught)
+		// and must not crash with no drag in progress, nor in a world that is tearing down (the guard of the developer).
+		// NOT testable here (PIE): that a real drag in progress is cancelled (FSlateApplication::CancelDragDrop needs a live drag started by the
+		// mouse), that the item then stays in place on screen, and the cancel on the real Tab key. No test of the cancel itself is written: it
+		// could never fail without a live drag.
+		// Mutation: SetVisibility does not call Super (the screen is never collapsed) -> the visibility lines red; the override calls into Slate
+		//           with an unguarded pointer while the world is tearing down -> an ensure or a crash.
+		It("Criterion 10: closing the inventory screen sets its visibility without a drag and in a world that is tearing down", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
+			if (!HotbarTest::PutInInventory(*this, World, EResourceType::Wheat, 5, 1)) { return; }
+			UTestInventoryScreenWidget* Screen = NewObject<UTestInventoryScreenWidget>(Controller, UTestInventoryScreenWidget::StaticClass(), NAME_None, RF_Transient);
+			Keep.Add(TStrongObjectPtr<UObject>(Screen));
+			UItemDragDropOperation* Pending = MakeOperation(EItemContainer::Inventory, 1); // a drag "in progress" as far as the data goes
+			const FUIState Before = CaptureState();
+
+			Screen->SetVisibility(ESlateVisibility::Visible);
+			TestTrue(TEXT("Visible is set"), Screen->GetVisibility() == ESlateVisibility::Visible);
+			Screen->SetVisibility(ESlateVisibility::Collapsed);
+			TestTrue(TEXT("Collapsed is set"), Screen->GetVisibility() == ESlateVisibility::Collapsed);
+			Screen->SetVisibility(ESlateVisibility::Visible);
+			Screen->SetVisibility(ESlateVisibility::Hidden);
+			TestTrue(TEXT("Hidden is set"), Screen->GetVisibility() == ESlateVisibility::Hidden);
+			ExpectState(TEXT("closing the screen moves nothing"), Before);
+			TestNotNull(TEXT("the pending operation is untouched"), Pending);
+
+			World->bIsTearingDown = true;
+			Screen->SetVisibility(ESlateVisibility::Visible);
+			Screen->SetVisibility(ESlateVisibility::Collapsed);
+			World->bIsTearingDown = false;
+			TestTrue(TEXT("Collapsed is still set while the world is tearing down"), Screen->GetVisibility() == ESlateVisibility::Collapsed);
+			ExpectState(TEXT("nothing moved while tearing down either"), Before);
+		});
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
 	Describe("UHotbarWidget (criterion 10)", [this]()
 	{
 		// Mutation (critical): the widget is not bound to OnHotbarChanged (the content refresh never comes) or to OnActiveSlotChanged (the
