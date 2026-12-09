@@ -1,4 +1,4 @@
-// Shared helpers of the input context Automation Specs (docs/specs/9a-1-input-contexts.md, removed at merge).
+// Shared helpers of the input context Automation Specs (see documentation-technique.md, section 15, "Contextes d'input").
 // Header only, no UCLASS: definitions and mapping contexts are plain transient objects kept alive by a TStrongObjectPtr list.
 
 #pragma once

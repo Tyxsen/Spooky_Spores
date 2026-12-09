@@ -1,5 +1,5 @@
 // Automation Spec for UInputContextStack (pure logic, no world, no LocalPlayer).
-// Source of truth: docs/specs/9a-1-input-contexts.md (removed at merge), acceptance criteria 1 to 3, the stack part of 9, and its edge cases.
+// Reference: documentation-technique.md, section 15 ("Contextes d'input"): the stack, its ordering and its blocking rules.
 // Every test lists its mutation: the change of behaviour that must turn it red.
 //
 // Deliberate limits:

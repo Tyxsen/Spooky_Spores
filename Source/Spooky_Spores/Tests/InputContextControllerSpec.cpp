@@ -1,6 +1,6 @@
 // Automation Spec for the input context wiring of ASpooky_SporesPlayerController and UInventoryScreenWidget:
 // GameplayContext at SetupInputComponent, FUIWidgetEntry::Context (push at open, pop at close), exclusive screens, Escape, tab contexts.
-// Source of truth: docs/specs/9a-1-input-contexts.md (removed at merge), acceptance criteria 4 to 9 and its edge cases.
+// Reference: documentation-technique.md, section 15 ("Contextes d'input"): contexts pushed by the controller and the inventory screen.
 // Every test lists its mutation: the change of behaviour that must turn it red.
 //
 // The controller under test is ATestUIPlayerController (Tests/PlayerUITestHelpers.h): ApplyMappingContext records its calls in MappingCalls,

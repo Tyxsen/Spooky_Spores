@@ -1649,8 +1649,8 @@ void FHotbarSpec::Define()
 	});
 
 	// ==============================================================================================================================
-	// Item 9a-2 (docs/specs/9a-2-inventory-manipulation.md): SetActiveSlot, TryTakeFromSlot, TryPutIntoSlot, TryQuickMove, and the Character
-	// selecting a slot by its number. Written from the spec and the public header only. The held stack and the clicks are in
+	// Inventory manipulation (documentation-technique.md, sections 4 and 15): SetActiveSlot, TryTakeFromSlot, TryPutIntoSlot, TryQuickMove, and
+	// the Character selecting a slot by its number. Written from the specified behaviour and the public header only. The held stack and the clicks are in
 	// InventoryCursorSpec.cpp. Indices of UHotbarSubsystem are 0-based; DoSelectHotbarSlotNumber is 1-based (like the keys).
 	// ==============================================================================================================================
 	Describe("9a-2 SetActiveSlot", [this]()

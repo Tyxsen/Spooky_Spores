@@ -1,7 +1,7 @@
-// Automation Spec for the "Minecraft style" manipulation of the inventory, item 9a-2 (docs/specs/9a-2-inventory-manipulation.md, removed at merge):
+// Automation Spec for the "Minecraft style" manipulation of the inventory, (documentation-technique.md, sections 4 "UInventoryCursorSubsystem" and 15):
 // UInventoryCursorSubsystem (held stack, hover, right / left click, throws, 1-9 swap, return at closing), the throw side
 // (AResourceDrop::SpawnDropAt, ASpooky_SporesCharacter::ComputeThrow and the Character that spawns the drop).
-// Written from the spec ("Criteres d'acceptation", "Cas limites", "API exposee") and the public headers only. Never from the implementation.
+// Written from the specified behaviour (acceptance criteria, edge cases, exposed API) and the public headers only. Never from the implementation.
 // The extensions of UHotbarSubsystem (SetActiveSlot, TryQuickMove, TryTakeFromSlot, TryPutIntoSlot) are in HotbarSpec.cpp.
 //
 // World: FTestWorldWrapper Game world with BeginPlay done (Tests/InventoryCursorTestHelpers.h, CursorTest::FFixture): a small inventory (4 slots

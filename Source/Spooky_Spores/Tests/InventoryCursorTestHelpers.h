@@ -1,4 +1,4 @@
-// Shared helpers of the inventory manipulation Automation Specs (docs/specs/9a-2-inventory-manipulation.md, removed at merge).
+// Shared helpers of the inventory manipulation Automation Specs (see documentation-technique.md, sections 4 "UInventoryCursorSubsystem" and 15).
 // UHT does not accept a UCLASS inside #if WITH_DEV_AUTOMATION_TESTS: the classes below are compiled in every configuration,
 // NotBlueprintable, never used by the game (same approach as HotbarUITestHelpers.h).
 //

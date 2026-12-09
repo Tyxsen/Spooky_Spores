@@ -1,4 +1,4 @@
-// Automation Spec for the UI side of the inventory manipulation, item 9a-2 (docs/specs/9a-2-inventory-manipulation.md, removed at merge):
+// Automation Spec for the UI side of the inventory manipulation, (documentation-technique.md, sections 4 "UInventoryCursorSubsystem" and 15):
 // UItemSlotWidget (hover, right click, Shift + click, left click with a held stack), UInventoryScreenWidget (look of the held stack, right
 // click outside any slot, return of the stack when the screen closes, teardown guard) and the controller handlers of 1-9 / A / Ctrl + A.
 // Written from the spec and the public headers only. Never from the implementation.
