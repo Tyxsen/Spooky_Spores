@@ -470,7 +470,11 @@ void FInputContextControllerSpec::Define()
 		Controller->CloseUI(IdSettings);
 
 		// 2) exclusive screen below the wheel: Escape closes the screen only.
+		// The stack is ordered by pushing order (the last pushed is the top): the wheel, open since step 1, would end BELOW the inventory.
+		// It is closed, the inventory is opened, then the wheel is reopened so that it really sits above the exclusive screen.
+		Controller->CloseUI(IdWheel);
 		Controller->OpenUI(IdInventory);
+		Controller->OpenUI(IdWheel);
 		TestTrue(TEXT("precondition: the non exclusive wheel is the top context"), Controller->GetInputContextStack()->GetTop() == Wheel);
 		Controller->PressEscape();
 		TestFalse(TEXT("the exclusive screen is closed even though the wheel is above"), Controller->IsUIOpen(IdInventory));
