@@ -94,6 +94,23 @@ public:
 		UIEntries = InEntries;
 	}
 
+	// Must be called before RunInputSetup (the Gameplay context is pushed there).
+	void SetGameplayContext(UInputContextDefinition* InContext)
+	{
+		GameplayContext = InContext;
+	}
+
+	void SetEscapeMenuId(FName InId)
+	{
+		EscapeMenuId = InId;
+	}
+
+	// Must be called before RunInputSetup (the Escape action is bound there).
+	void SetEscapeAction(UInputAction* InAction)
+	{
+		EscapeAction = InAction;
+	}
+
 	// A test world has no LocalPlayer: the controller only reports itself local (or not) through this flag.
 	virtual bool IsLocalController() const override
 	{
@@ -137,6 +154,23 @@ protected:
 		}
 	}
 
+	virtual void ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd) override
+	{
+		// Recorded instead of applied: a test world has no LocalPlayer, hence no Enhanced Input subsystem.
+		FMappingCall Call;
+		Call.IMC = IMC;
+		Call.Priority = Priority;
+		Call.bAdd = bAdd;
+		MappingCalls.Add(Call);
+	}
+
+public:
+	// Test access to the protected Escape handler (what the Escape Input Action triggers).
+	void PressEscape()
+	{
+		HandleEscapeInput();
+	}
+
 // -----------PROPERTIES-----------
 public:
 	// Ids passed to CreateUIWidget, in order.
@@ -144,6 +178,17 @@ public:
 
 	// Every argument received by ApplyModalState, in order.
 	TArray<bool> ModalCalls;
+
+	// One recorded call of ApplyMappingContext. Raw pointer: the record only compares identities.
+	struct FMappingCall
+	{
+		const UInputMappingContext* IMC = nullptr;
+		int32 Priority = 0;
+		bool bAdd = false;
+	};
+
+	// Every call received by ApplyMappingContext, in order.
+	TArray<FMappingCall> MappingCalls;
 
 	bool bReportLocal = true;
 

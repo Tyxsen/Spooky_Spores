@@ -12,6 +12,11 @@
 #include "GameFramework/Pawn.h"
 #include "Inventory/BaseInventorySubsystem.h"
 #include "Inventory/HotbarSubsystem.h"
+#include "Inventory/InventoryCursorSubsystem.h"
+#include "InputActionValue.h"
+#include "Input/InputContextDefinition.h"
+#include "Input/InputContextStack.h"
+#include "InputAction.h"
 #include "UI/PlayerUIWidget.h"
 #include "Spooky_Spores.h"
 #include "Widgets/Input/SVirtualJoystick.h"
@@ -20,6 +25,19 @@ ASpooky_SporesPlayerController::ASpooky_SporesPlayerController()
 {
 	// set the player camera manager class
 	PlayerCameraManagerClass = ASpooky_SporesCameraManager::StaticClass();
+
+	InputContextStack = CreateDefaultSubobject<UInputContextStack>(TEXT("InputContextStack"));
+}
+
+void ASpooky_SporesPlayerController::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// Bound here (once per instance), not in the constructor: the stack must be the instance's own subobject
+	if (InputContextStack)
+	{
+		InputContextStack->OnActiveMappingsChanged.AddUObject(this, &ASpooky_SporesPlayerController::HandleActiveMappingsChanged);
+	}
 }
 
 void ASpooky_SporesPlayerController::BeginPlay()
@@ -59,6 +77,12 @@ void ASpooky_SporesPlayerController::SetupInputComponent()
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
 	{
+		// Gameplay context first, through the stack (before BeginPlay creates the widgets). SetupInputComponent can run again: no duplicate push.
+		if (GameplayContext && !InputContextStack->IsActive(GameplayContext))
+		{
+			InputContextStack->PushContext(GameplayContext);
+		}
+
 		// Add Input Mapping Context
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
@@ -80,6 +104,26 @@ void ASpooky_SporesPlayerController::SetupInputComponent()
 		// UI toggles: Started on an entry's ToggleAction toggles that entry
 		if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(InputComponent))
 		{
+			if (EscapeAction)
+			{
+				EnhancedInputComponent->BindAction(EscapeAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleEscapeInput);
+			}
+
+			// Inventory manipulation: always bound, but the mappings are only active while the inventory tab context is on the stack.
+			// Triggered + Pressed trigger for the number (the value is read); Started for the drops (once per press, whatever the triggers).
+			if (HotbarSwapAction)
+			{
+				EnhancedInputComponent->BindAction(HotbarSwapAction, ETriggerEvent::Triggered, this, &ASpooky_SporesPlayerController::HandleHotbarSwapInput);
+			}
+			if (DropOneAction)
+			{
+				EnhancedInputComponent->BindAction(DropOneAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleDropOneInput);
+			}
+			if (DropStackAction)
+			{
+				EnhancedInputComponent->BindAction(DropStackAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleDropStackInput);
+			}
+
 			TArray<const FUIWidgetEntry*> ValidEntries;
 			GetValidEntries(ValidEntries, false);
 			for (const FUIWidgetEntry* Entry : ValidEntries)
@@ -156,6 +200,17 @@ UHotbarSubsystem* ASpooky_SporesPlayerController::GetHotbar() const
 {
 	const UWorld* World = GetWorld();
 	return World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+}
+
+UInputContextStack* ASpooky_SporesPlayerController::GetInputContextStack() const
+{
+	return InputContextStack;
+}
+
+UInventoryCursorSubsystem* ASpooky_SporesPlayerController::GetInventoryCursor() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetSubsystem<UInventoryCursorSubsystem>() : nullptr;
 }
 
 UUserWidget* ASpooky_SporesPlayerController::CreateUIWidget(const FUIWidgetEntry& Entry)
@@ -249,17 +304,62 @@ bool ASpooky_SporesPlayerController::SetUIOpen(FName Id, bool bOpen)
 
 	if (OpenUIIds.Contains(Id) == bOpen) return false;
 
+	// A widget created through GetUIWidget always has a valid entry
+	const FUIWidgetEntry* Entry = FindUIEntry(Id);
+	UInputContextDefinition* Context = Entry ? Entry->Context.Get() : nullptr;
+
+	// One exclusive screen at a time. Only the stack is consulted: a grabbed object does not count.
+	if (bOpen && Context && Context->bExclusiveScreen && InputContextStack->HasExclusiveScreen())
+	{
+		return false;
+	}
+
 	const bool bWasModal = HasOpenPausingUI();
 
 	if (bOpen)
 	{
 		OpenUIIds.Add(Id);
+		if (Context)
+		{
+			// Before the visibility: the widget may push its own (higher) contexts when it becomes visible
+			if (InputContextStack->PushContext(Context))
+			{
+				PushedContextIds.Add(Id);
+			}
+			else
+			{
+				UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s': UI '%s' did not push its input context '%s' (already on the stack); it will not pop it"), *GetNameSafe(this), *Id.ToString(), *GetNameSafe(Context));
+			}
+		}
+		Widget->SetVisibility(ESlateVisibility::Visible);
 	}
 	else
 	{
 		OpenUIIds.Remove(Id);
+		Widget->SetVisibility(ESlateVisibility::Collapsed);
+		// Only the entry whose push succeeded owns the context
+		if (Context && PushedContextIds.Remove(Id) > 0)
+		{
+			// Another open entry sharing this context (its own push was refused): hand the ownership over, keep the context
+			bool bOwnershipHandedOver = false;
+			for (const FName& OpenId : OpenUIIds)
+			{
+				const FUIWidgetEntry* OpenEntry = FindUIEntry(OpenId);
+				if (OpenEntry && OpenEntry->Context == Context)
+				{
+					PushedContextIds.Add(OpenId);
+					bOwnershipHandedOver = true;
+					break;
+				}
+			}
+
+			if (!bOwnershipHandedOver)
+			{
+				// After the visibility: the widget pops its own contexts when it is hidden
+				InputContextStack->PopContext(Context);
+			}
+		}
 	}
-	Widget->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 
 	// Only on a modal state change: a second pausing UI must not reapply pause and input mode
 	const bool bIsModal = HasOpenPausingUI();
@@ -284,6 +384,94 @@ bool ASpooky_SporesPlayerController::HasOpenPausingUI() const
 void ASpooky_SporesPlayerController::HandleToggleInput(FName Id)
 {
 	ToggleUI(Id);
+}
+
+void ASpooky_SporesPlayerController::HandleEscapeInput()
+{
+	// The Escape menu itself first, whatever its context (non exclusive or none): Escape closes it. One press = one action.
+	if (OpenUIIds.Contains(EscapeMenuId))
+	{
+		CloseUI(EscapeMenuId);
+		return;
+	}
+
+	TArray<const FUIWidgetEntry*> ValidEntries;
+	GetValidEntries(ValidEntries, false);
+	for (const FUIWidgetEntry* Entry : ValidEntries)
+	{
+		if (Entry->Context && Entry->Context->bExclusiveScreen && OpenUIIds.Contains(Entry->Id))
+		{
+			CloseUI(Entry->Id);
+			return;
+		}
+	}
+
+	OpenUI(EscapeMenuId);
+}
+
+void ASpooky_SporesPlayerController::HandleHotbarSwapInput(const FInputActionValue& Value)
+{
+	if (UInventoryCursorSubsystem* InventoryCursor = GetInventoryCursor())
+	{
+		// The value is the key number (1 to 9), the hotbar index is 0-based
+		InventoryCursor->SwapHoveredWithHotbar(FMath::RoundToInt(Value.Get<float>()) - 1);
+	}
+}
+
+void ASpooky_SporesPlayerController::HandleDropOneInput()
+{
+	if (UInventoryCursorSubsystem* InventoryCursor = GetInventoryCursor())
+	{
+		InventoryCursor->DropHovered(false);
+	}
+}
+
+void ASpooky_SporesPlayerController::HandleDropStackInput()
+{
+	if (UInventoryCursorSubsystem* InventoryCursor = GetInventoryCursor())
+	{
+		InventoryCursor->DropHovered(true);
+	}
+}
+
+void ASpooky_SporesPlayerController::HandleActiveMappingsChanged(const TArray<FActiveInputMapping>& Removed, const TArray<FActiveInputMapping>& Added)
+{
+	// Removals first: an IMC kept with another priority must leave before it comes back
+	for (const FActiveInputMapping& Mapping : Removed)
+	{
+		ApplyMappingContext(Mapping.IMC, Mapping.Priority, false);
+	}
+	for (const FActiveInputMapping& Mapping : Added)
+	{
+		ApplyMappingContext(Mapping.IMC, Mapping.Priority, true);
+	}
+}
+
+void ASpooky_SporesPlayerController::ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd)
+{
+	// Default FModifyContextOptions: bIgnoreAllPressedKeysUntilRelease is true, so the key that triggers the change does not act twice.
+	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		if (bAdd)
+		{
+			Subsystem->AddMappingContext(IMC, Priority);
+		}
+		else
+		{
+			Subsystem->RemoveMappingContext(IMC);
+		}
+	}
+}
+
+const FUIWidgetEntry* ASpooky_SporesPlayerController::FindUIEntry(FName Id) const
+{
+	TArray<const FUIWidgetEntry*> ValidEntries;
+	GetValidEntries(ValidEntries, false);
+	for (const FUIWidgetEntry* Entry : ValidEntries)
+	{
+		if (Entry->Id == Id) return Entry;
+	}
+	return nullptr;
 }
 
 void ASpooky_SporesPlayerController::GetValidEntries(TArray<const FUIWidgetEntry*>& OutEntries, bool bLogIgnored) const

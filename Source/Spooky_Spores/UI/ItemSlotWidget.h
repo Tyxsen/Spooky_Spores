@@ -7,12 +7,15 @@
 #include "Inventory/HotbarSubsystem.h"
 #include "ItemSlotWidget.generated.h"
 
+class UInventoryCursorSubsystem;
 class UItemDragVisualWidget;
 
 /**
  * One item cell (parent of WBP_InventorySlot), in the inventory grid or in the hotbar: knows its container and index,
  * starts a drag with the left mouse button and moves the dragged stack onto itself at drop time (UHotbarSubsystem::TryTransfer).
  * An empty cell starts no drag (what moves is its content, not the cell).
+ * Also reports itself as the hovered slot to UInventoryCursorSubsystem, and forwards the clicks to it:
+ * right click, left click while a stack is held at the cursor, Shift + left click (quick move to the other container).
  * The Blueprint child only does the look. It must not be focusable (a focusable cell would eat the Tab key that closes the screen).
  */
 UCLASS(Abstract)
@@ -22,8 +25,13 @@ class SPOOKY_SPORES_API UItemSlotWidget : public UUserWidget
 
 // -----------FUNCTIONS-----------
 protected:
-	// Left button only: any other button does not start a drag.
+	// Right button: always handled here (a refused click must not reach the screen, which throws on a right click outside a slot).
+	// Left button: with a held stack, puts it on the cell; with Shift, quick move; otherwise starts a drag (not from an empty cell).
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+
+	// The cell becomes (mouse enter) or stops being (mouse leave) the hovered slot of the inventory cursor.
+	virtual void NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual void NativeOnMouseLeave(const FPointerEvent& InMouseEvent) override;
 	virtual void NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation) override;
 
 	// True if the operation is an item drag (whatever the result of the transfer, which may be refused). Other operations are ignored.
@@ -38,6 +46,9 @@ private:
 	// Reads what the cell holds right now (inventory slot or hotbar slot). False without controller / container or on an invalid index.
 	// Out.Kind is Empty for an empty cell.
 	bool ReadContent(FHotbarSlot& OutContent) const;
+
+	// The inventory cursor, taken from the owning controller (the cell receives it, it does not search the world). Nullptr without controller.
+	UInventoryCursorSubsystem* FindInventoryCursor() const;
 
 // -----------PROPERTIES-----------
 public:

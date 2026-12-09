@@ -6,6 +6,7 @@
 #include "UIWidgetEntry.generated.h"
 
 class UInputAction;
+class UInputContextDefinition;
 class UUserWidget;
 
 // One widget owned by the PlayerController. Adding a UI to the game = adding an entry to ASpooky_SporesPlayerController::UIEntries.
@@ -36,4 +37,9 @@ struct SPOOKY_SPORES_API FUIWidgetEntry
 	// Optional: Started on this action toggles the entry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI")
 	TObjectPtr<UInputAction> ToggleAction = nullptr;
+
+	// Optional (a HUD has none): pushed on the controller's input context stack while the entry is open.
+	// An exclusive screen context refuses to open while another exclusive screen is open.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI")
+	TObjectPtr<UInputContextDefinition> Context = nullptr;
 };

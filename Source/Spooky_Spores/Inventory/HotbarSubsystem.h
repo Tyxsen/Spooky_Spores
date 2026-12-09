@@ -101,6 +101,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hotbar")
 	bool TrySpendPlayerResource(EResourceType Type, int32 Amount);
 
+	// Reads a slot of either container as a hotbar slot (an empty inventory slot gives Kind Empty). False, Out untouched, on an invalid index.
+	bool ReadContainerSlot(EItemContainer Container, int32 SlotIndex, FHotbarSlot& Out) const;
+
+	// Takes at most Amount (> 0) out of ONE slot of either container. Only a resource stack can be taken: an empty slot, the Remote or an
+	// invalid index is refused (false, nothing changes, OutTaken untouched). OutTaken holds what actually came out (Kind Resource).
+	bool TryTakeFromSlot(EItemContainer Container, int32 SlotIndex, int32 Amount, FHotbarSlot& OutTaken);
+
+	// Puts as much as fits of Amount (> 0) of Type into ONE slot of either container: the slot must be empty or hold the same type.
+	// OutRemainder is what did not fit (always set: Amount when refused). False (nothing changes) if nothing could be put: invalid index,
+	// the Remote, another type or a full stack.
+	bool TryPutIntoSlot(EItemContainer Container, int32 SlotIndex, EResourceType Type, int32 Amount, int32& OutRemainder);
+
+	// Shift + click: moves the stack of the slot to the OTHER container. Completes the not full stacks of the same type first (index order),
+	// then fills the empty slots; moves the most it can, the rest stays in the source. False (nothing changes) if nothing moved:
+	// empty slot, invalid index, no room, or the Remote (it never goes to the inventory).
+	bool TryQuickMove(EItemContainer Container, int32 SlotIndex);
+
 	UFUNCTION(BlueprintPure, Category = "Hotbar")
 	int32 GetActiveSlot() const;
 
@@ -109,11 +126,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hotbar")
 	void StepActiveSlot(int32 Direction);
 
+	// Selects the slot SlotIndex (0-based). Broadcasts OnActiveSlotChanged once. False, nothing broadcast, on an invalid index or an already active slot.
+	UFUNCTION(BlueprintCallable, Category = "Hotbar")
+	bool SetActiveSlot(int32 SlotIndex);
+
 private:
 	UBaseInventorySubsystem* FindInventory() const;
-
-	// Reads a slot of either container as a hotbar slot (an empty inventory slot gives Kind Empty). False on an invalid index.
-	bool ReadContainerSlot(EItemContainer Container, int32 SlotIndex, FHotbarSlot& Out) const;
 
 	// Exchanges two hotbar slots (an empty one included: that is a move), then signals both. Indices must be valid and different.
 	bool SwapHotbarSlots(int32 FirstIndex, int32 SecondIndex);

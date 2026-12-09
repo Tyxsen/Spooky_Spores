@@ -16,7 +16,9 @@
 #include "GameSave/SaveValidation.h"
 #include "Health/HealthComponent.h"
 #include "Inventory/HotbarSubsystem.h"
+#include "Inventory/InventoryCursorSubsystem.h"
 #include "Movement/StaminaComponent.h"
+#include "Resources/ResourceDrop.h"
 #include "Save/SaveSubsystem.h"
 #include "Servants/Servant.h"
 #include "Settings/SettingsCatalog.h"
@@ -83,6 +85,21 @@ void ASpooky_SporesCharacter::BeginPlay()
 		}
 	}
 
+	// The pawn is the one who spawns what the inventory throws (the cursor subsystem only announces it). Subscribed at every BeginPlay.
+	// Only with a DropClass: a pawn that listens without being able to spawn would make the inventory lose the thrown item.
+	// Without listener the cursor subsystem refuses the throw and removes nothing.
+	if (!DropClass)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s' has no DropClass set: it does not listen to thrown items, throwing from the inventory is refused"), *GetNameSafe(this));
+	}
+	else if (UWorld* World = GetWorld())
+	{
+		if (UInventoryCursorSubsystem* InventoryCursor = World->GetSubsystem<UInventoryCursorSubsystem>())
+		{
+			InventoryCursor->OnItemThrown.AddUniqueDynamic(this, &ASpooky_SporesCharacter::HandleItemThrown);
+		}
+	}
+
 	// Registered at BeginPlay: a load is applied after every actor has begun play, so this pawn is there to receive it
 	if (USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this))
 	{
@@ -105,7 +122,39 @@ void ASpooky_SporesCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 
+	// Without a listener the inventory refuses to throw: a pawn that is gone must not stay subscribed
+	if (const UWorld* World = GetWorld())
+	{
+		if (UInventoryCursorSubsystem* InventoryCursor = World->GetSubsystem<UInventoryCursorSubsystem>())
+		{
+			InventoryCursor->OnItemThrown.RemoveDynamic(this, &ASpooky_SporesCharacter::HandleItemThrown);
+		}
+	}
+
 	Super::EndPlay(EndPlayReason);
+}
+
+void ASpooky_SporesCharacter::HandleItemThrown(EResourceType Type, int32 Amount)
+{
+	// Only subscribed with a DropClass (BeginPlay); SpawnDropAt returns nullptr without one anyway.
+	// Same view point as every trace of the game (the real camera)
+	FVector EyeLocation;
+	FRotator EyeRotation;
+	GetActorEyesViewPoint(EyeLocation, EyeRotation);
+
+	FVector SpawnLocation;
+	FVector Impulse;
+	ComputeThrow(EyeLocation, EyeRotation, DropForwardDistance, DropThrowStrength, SpawnLocation, Impulse);
+
+	AResourceDrop::SpawnDropAt(GetWorld(), DropClass, Type, Amount, SpawnLocation, Impulse);
+}
+
+void ASpooky_SporesCharacter::ComputeThrow(const FVector& EyeLocation, const FRotator& EyeRotation, float ForwardDistance, float Strength,
+	FVector& OutLocation, FVector& OutImpulse)
+{
+	const FVector LookDirection = EyeRotation.Vector();
+	OutLocation = EyeLocation + LookDirection * ForwardDistance;
+	OutImpulse = LookDirection * Strength;
 }
 
 void ASpooky_SporesCharacter::HandleSettingChanged(FName Id, float Value)
@@ -154,6 +203,12 @@ void ASpooky_SporesCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 
 		// Hotbar selection (mouse wheel)
 		EnhancedInputComponent->BindAction(SelectHotbarAction, ETriggerEvent::Triggered, this, &ASpooky_SporesCharacter::SelectHotbarInput);
+
+		// Hotbar slot by number (keys 1 to 9). The action needs a Pressed trigger: Triggered then fires once per press.
+		if (HotbarSlotAction)
+		{
+			EnhancedInputComponent->BindAction(HotbarSlotAction, ETriggerEvent::Triggered, this, &ASpooky_SporesCharacter::HotbarSlotInput);
+		}
 	}
 	else
 	{
@@ -196,6 +251,21 @@ void ASpooky_SporesCharacter::DoSelectHotbarSlot(float AxisValue)
 
 	// One step per event whatever the magnitude; the direction is tuned by a modifier on the mapping
 	Hotbar->StepActiveSlot(AxisValue > 0.0f ? 1 : -1);
+}
+
+void ASpooky_SporesCharacter::HotbarSlotInput(const FInputActionValue& Value)
+{
+	DoSelectHotbarSlotNumber(FMath::RoundToInt(Value.Get<float>()));
+}
+
+void ASpooky_SporesCharacter::DoSelectHotbarSlotNumber(int32 SlotNumber)
+{
+	UWorld* World = GetWorld();
+	UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+	if (!Hotbar) return;
+
+	// The number is 1-based (the key), the slot index 0-based. SetActiveSlot refuses an invalid or already active slot.
+	Hotbar->SetActiveSlot(SlotNumber - 1);
 }
 
 void ASpooky_SporesCharacter::DoAim(float Yaw, float Pitch)

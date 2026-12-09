@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+#include "Resources/ResourceTypes.h"
 #include "Save/SaveParticipant.h"
 #include "Spooky_SporesCharacter.generated.h"
 
@@ -12,6 +13,7 @@ class UInputComponent;
 class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
+class AResourceDrop;
 class AServant;
 struct FInputActionValue;
 
@@ -75,6 +77,23 @@ protected:
 	/** Hotbar slot selection Input Action (Axis1D, mouse wheel; the direction is set by a modifier on the mapping) */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* SelectHotbarAction = nullptr;
+
+	/** Hotbar slot number Input Action, gameplay (Axis1D, keys 1 to 9: a Scalar modifier per key gives the number; Pressed trigger) */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	UInputAction* HotbarSlotAction = nullptr;
+
+	/** INVENTORY */
+	/** Drop class spawned when the player throws an item out of the inventory (set to the Blueprint child in BP_FirstPersonCharacter) */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Throw")
+	TSubclassOf<AResourceDrop> DropClass;
+
+	/** Distance in front of the eye where a thrown drop appears (cm): in front of the player, not under his feet */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Throw", meta = (ClampMin = "0.0", Units = "cm"))
+	float DropForwardDistance = 100.0f;
+
+	/** Speed given to a thrown drop along the view direction (cm/s) */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Throw", meta = (ClampMin = "0.0"))
+	float DropThrowStrength = 300.0f;
 
 	/** SERVANTS */
 	/** Servant class spawned when a Necrospore is placed (set to the Blueprint child in BP_FirstPersonCharacter) */
@@ -150,6 +169,13 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	virtual void DoSelectHotbarSlot(float AxisValue);
 
+	/** Called from the hotbar slot Input Action: forwards the axis value (the key number) to DoSelectHotbarSlotNumber */
+	void HotbarSlotInput(const FInputActionValue& Value);
+
+	/** Selects the hotbar slot by its number (1 to 9, like the keys). Another number does nothing. */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	virtual void DoSelectHotbarSlotNumber(int32 SlotNumber);
+
 	UFUNCTION()
 	void HandleSprintStateChanged(bool bNewIsSprinting);
 
@@ -165,6 +191,10 @@ public:
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
 	
 	virtual void GetActorEyesViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
+
+	/** Where a thrown drop appears and the speed it is given: ForwardDistance in front of the eye, Strength along the view direction */
+	static void ComputeThrow(const FVector& EyeLocation, const FRotator& EyeRotation, float ForwardDistance, float Strength,
+		FVector& OutLocation, FVector& OutImpulse);
 
 	// ISaveParticipant: { Location, ControlRotation, Health, Stamina, Mana (ratios, only if the component exists), PlayTime }.
 	// Reading teleports the pawn (physics included) and stops it; the sprint is not restored and the restored stamina recharges at once.
@@ -184,6 +214,10 @@ private:
 	/** Applies the FOV setting to the camera (the only place that writes the camera FOV) */
 	UFUNCTION()
 	void HandleSettingChanged(FName Id, float Value);
+
+	/** Spawns the drop of an item thrown out of the inventory (UInventoryCursorSubsystem::OnItemThrown), immediately, in front of the player */
+	UFUNCTION()
+	void HandleItemThrown(EResourceType Type, int32 Amount);
 
 	/** Play time of the loaded save (0 for a new game). GetTimeSeconds restarts at 0 with every level reload, hence the two members */
 	double PlayTimeAtRestore = 0.0;

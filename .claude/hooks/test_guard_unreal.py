@@ -9,6 +9,7 @@ def ex(cap, tool, action, params=None, with_cap=True):
 G = "/Game/Spooky_Spores/"
 def GE(edit): return {"edit": edit, "blueprintPath": G + "UI/Widgets/WBP_X"}
 def GB(ops): return {"edit": "batch", "blueprintPath": G + "UI/Widgets/WBP_X", "operations": ops}
+def CI(setting, **kw): return {"setting": setting, **kw}
 CASES = [
  # (profile, event, expected exit code, label)
  ("read", {"tool_name": T, "tool_input": {"operation": "search", "query": "x"}}, 0, "search ok"),
@@ -73,6 +74,28 @@ CASES = [
  ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", GB([{"edit": "create_node", "nodeType": "CallFunction", "memberName": "ExecuteConsoleCommand"}])), 2, "edit_graph console node in batch denied"),
  ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": G + "X", "functionName": "QuitGame"}), 2, "edit_graph quit node denied"),
  ("write", ex("blueprint.edit_graph", "manage_blueprint", "edit_graph", {"edit": "create_node", "blueprintPath": G + "X", "memberName": "PrintString"}), 0, "edit_graph ordinary node ok"),
+ # configure_input (Enhanced Input assets): creation and additive edits, inside the project only
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("create_action", name="IA_X", path=G + "Core/Input/Actions")), 0, "configure_input create_action ok"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("create_mapping_context", name="IMC_X", path=G + "Core/Input")), 0, "configure_input create_mapping_context ok"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("map_action", contextPath=G + "Core/Input/IMC_X", actionPath=G + "Core/Input/Actions/IA_X", key="A")), 0, "configure_input map_action ok"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("add_mapping", contextPath=G + "Core/Input/IMC_X", actionPath=G + "Core/Input/Actions/IA_X", key="A")), 0, "configure_input add_mapping ok"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("set_trigger", actionPath=G + "Core/Input/Actions/IA_X", triggerType="Pressed")), 0, "configure_input set_trigger ok"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("set_modifier", actionPath=G + "Core/Input/Actions/IA_X", modifierType="Scalar")), 0, "configure_input set_modifier ok"),
+ ("write", ex(None, "manage_networking", "configure_input", CI("create_action", name="IA_X", path=G + "Core/Input/Actions"), with_cap=False), 0, "configure_input via tool/action only ok"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("enable_mapping", contextPath=G + "Core/Input/IMC_X")), 2, "configure_input enable_mapping denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("remove_mapping", contextPath=G + "Core/Input/IMC_X")), 2, "configure_input unknown setting denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input"), 2, "configure_input without setting denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("create_action", name="IA_X", path="/Game/Other")), 2, "configure_input path outside project denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("create_action", name="IA_X", path=G + "../Fab")), 2, "configure_input path traversal denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("create_action", name="IA_X", path="/Game/Spooky_SporesEvil")), 2, "configure_input sibling folder with same prefix denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("create_action", name="IA_X", path=["x"])), 2, "configure_input path not a string denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("map_action", contextPath="/Game/Other/IMC_X", actionPath=G + "Core/Input/Actions/IA_X", key="A")), 2, "configure_input contextPath outside project denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("map_action", contextPath=G + "Core/Input/IMC_X", actionPath="/Game/Other/IA_X", key="A")), 2, "configure_input actionPath outside project denied"),
+ ("write", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("set_trigger", actionPath=G + "../Fab/IA_X", triggerType="Pressed")), 2, "configure_input actionPath traversal denied"),
+ ("read", ex("manage_networking.configure_input", "manage_networking", "configure_input", CI("create_action", name="IA_X", path=G + "Core/Input/Actions")), 2, "configure_input denied under read"),
+ ("read", ex("manage_networking.get_input_info", "manage_networking", "get_input_info"), 0, "get_input_info read ok"),
+ ("write", ex("manage_networking.get_input_info", "manage_networking", "get_input_info"), 0, "get_input_info ok under write"),
+ ("read", ex("manage_networking.get_input_info", "manage_networking", "configure_input"), 2, "get_input_info cannot alias configure_input"),
 ] + [("write", ex(c, t, a), 2, c + " denied") for c, t, a in [
  ("system_control.execute_python", "system_control", "execute_python"),
  ("control_editor.console_command", "control_editor", "console_command"),
@@ -90,6 +113,10 @@ CASES = [
  ("blueprint.add_game_widget", "manage_blueprint", "add_game_widget"),
  ("manage_level_structure.edit_level_blueprint", "manage_level_structure", "edit_level_blueprint"),
  ("manage_level.create_level", "manage_level", "create_level"),
+ ("manage_networking.remove_mapping", "manage_networking", "remove_mapping"),
+ ("manage_networking.add_legacy_mapping", "manage_networking", "add_legacy_mapping"),
+ ("manage_networking.remove_legacy_mapping", "manage_networking", "remove_legacy_mapping"),
+ ("control_editor.simulate_input", "control_editor", "simulate_input"),
 ]]
 def run(profile, stdin):
     return subprocess.run([sys.executable, "-I", script, profile], input=stdin, capture_output=True, text=True).returncode

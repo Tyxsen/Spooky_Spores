@@ -1647,6 +1647,343 @@ void FHotbarSpec::Define()
 			TestEqual(TEXT("and nothing was announced"), BarListener->ActiveChanges.Num(), 0);
 		});
 	});
+
+	// ==============================================================================================================================
+	// Inventory manipulation (documentation-technique.md, sections 4 and 15): SetActiveSlot, TryTakeFromSlot, TryPutIntoSlot, TryQuickMove, and
+	// the Character selecting a slot by its number. Written from the specified behaviour and the public header only. The held stack and the clicks are in
+	// InventoryCursorSpec.cpp. Indices of UHotbarSubsystem are 0-based; DoSelectHotbarSlotNumber is 1-based (like the keys).
+	// ==============================================================================================================================
+	Describe("9a-2 SetActiveSlot", [this]()
+	{
+		// Mutation (critical): the signal is sent twice (once by SetActiveSlot, once by a helper) or not at all, or carries the old index ->
+		//           the ActiveChanges lists red; the last slot (8) is refused (off-by-one on the count) -> the "8" line red.
+		It("selects the slot and broadcasts OnActiveSlotChanged once per change", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			TestTrue(TEXT("slot 4 is accepted"), Hotbar->SetActiveSlot(4));
+			TestEqual(TEXT("slot 4 is active"), Hotbar->GetActiveSlot(), 4);
+			TestTrue(TEXT("one signal carrying 4"), BarListener->ActiveChanges == TArray<int32>({ 4 }));
+			TestTrue(TEXT("the last slot (index 8) is accepted"), Hotbar->SetActiveSlot(8));
+			TestEqual(TEXT("slot 8 is active"), Hotbar->GetActiveSlot(), 8);
+			TestTrue(TEXT("back to the first slot is accepted"), Hotbar->SetActiveSlot(0));
+			TestEqual(TEXT("slot 0 is active"), Hotbar->GetActiveSlot(), 0);
+			TestTrue(TEXT("exactly one signal per change: 4, 8, 0"), BarListener->ActiveChanges == TArray<int32>({ 4, 8, 0 }));
+		});
+
+		// Mutation (critical): an already active slot is broadcast again (and answers true) -> the first lines red; an invalid index is
+		//           accepted or clamped (the active slot moves) -> the active slot lines red.
+		It("answers false and broadcasts nothing for an invalid index or the active slot", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			TestFalse(TEXT("slot 0 is already active at the start"), Hotbar->SetActiveSlot(0));
+			TestFalse(TEXT("index -1"), Hotbar->SetActiveSlot(-1));
+			TestFalse(TEXT("index 9 (one past the end)"), Hotbar->SetActiveSlot(9));
+			TestFalse(TEXT("index 100"), Hotbar->SetActiveSlot(100));
+			TestEqual(TEXT("the active slot did not move"), Hotbar->GetActiveSlot(), 0);
+			TestEqual(TEXT("nothing was announced"), BarListener->ActiveChanges.Num(), 0);
+
+			TestTrue(TEXT("slot 3 is accepted"), Hotbar->SetActiveSlot(3));
+			TestFalse(TEXT("slot 3 again: already active"), Hotbar->SetActiveSlot(3));
+			TestEqual(TEXT("still slot 3"), Hotbar->GetActiveSlot(), 3);
+			TestEqual(TEXT("only the first selection was announced"), BarListener->ActiveChanges.Num(), 1);
+		});
+	});
+
+	Describe("9a-2 TryQuickMove", [this]()
+	{
+		// The spec example, exactly: 40 seeds (stack max 64) towards a bar holding 30 seeds.
+		// Mutation (critical): the pile of 30 is not completed first (the 40 go to the first empty slot: bar slots 0 and 1 end 30 and 40) or it
+		//           is completed beyond the max (70) -> the state lines red; the rest is lost or the source keeps it -> the totals line red;
+		//           the move goes inside the inventory -> red.
+		It("completes the pile of 30 seeds to 64 and puts the 6 others in the first empty slot", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 64)) { return; }
+			if (!PutInBar(EResourceType::Seed, 30, 0) || !PutInInv(EResourceType::Seed, 40, 0)) { return; }
+			FHotbarSpecState Expected = CaptureState();
+			SetInv(Expected, 0, EResourceType::Seed, 0);
+			SetBar(Expected, 0, EResourceType::Seed, 64);
+			SetBar(Expected, 1, EResourceType::Seed, 6);
+			ClearHeard();
+			TestTrue(TEXT("the quick move took place"), Hotbar->TryQuickMove(EItemContainer::Inventory, 0));
+			ExpectState(TEXT("40 + 30 seeds"), Expected);
+			TestEqual(TEXT("70 seeds in all"), Hotbar->GetPlayerResourceCount(EResourceType::Seed), 70);
+			TestTrue(TEXT("the touched bar slots (0 and 1) were announced, no other"), TSet<int32>(BarListener->SlotChanges).Num() == 2
+				&& BarListener->SlotChanges.Contains(0) && BarListener->SlotChanges.Contains(1));
+			TestTrue(TEXT("the inventory was announced for the Seed"), InvListener->CountOf(EResourceType::Seed) >= 1);
+		});
+
+		// Spec: "remplit d'abord les piles du meme type non pleines (ordre d'index), puis les slots vides".
+		// Mutation (critical): the empty slots are used before the partial piles (the 20 go to bar slot 2) or the order is reversed (slot 1
+		//           completed first) -> the state lines red.
+		It("fills the not full piles in index order before any empty slot", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 64)) { return; }
+			if (!PutInBar(EResourceType::Seed, 60, 0) || !PutInBar(EResourceType::Seed, 62, 1) || !PutInInv(EResourceType::Seed, 20, 0)) { return; }
+			FHotbarSpecState Expected = CaptureState();
+			SetInv(Expected, 0, EResourceType::Seed, 0);
+			SetBar(Expected, 0, EResourceType::Seed, 64); // +4
+			SetBar(Expected, 1, EResourceType::Seed, 64); // +2
+			SetBar(Expected, 2, EResourceType::Seed, 14); // the 14 others, first empty slot
+			TestTrue(TEXT("the quick move took place"), Hotbar->TryQuickMove(EItemContainer::Inventory, 0));
+			ExpectState(TEXT("order of the fill"), Expected);
+		});
+
+		// Mutation (critical): the move is always inventory -> bar (the bar pile goes nowhere) or stays in the same container -> red.
+		It("goes to the OTHER container whichever the source (bar to inventory, never merged inside the same container)", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 64)) { return; }
+			if (!PutInBar(EResourceType::Wheat, 5, 3) || !PutInInv(EResourceType::Wheat, 62, 0)) { return; }
+			FHotbarSpecState Expected = CaptureState();
+			SetBar(Expected, 3, EResourceType::Wheat, 0);
+			SetInv(Expected, 0, EResourceType::Wheat, 64); // +2
+			SetInv(Expected, 1, EResourceType::Wheat, 3);  // the 3 others, first empty inventory slot
+			TestTrue(TEXT("bar -> inventory took place"), Hotbar->TryQuickMove(EItemContainer::Hotbar, 3));
+			ExpectState(TEXT("bar -> inventory"), Expected);
+
+			// An inventory pile with another not full pile of the same type next to it: it still goes to the bar.
+			if (!PutInInv(EResourceType::Stone, 5, 2) || !PutInInv(EResourceType::Stone, 3, 3)) { return; }
+			Expected = CaptureState();
+			SetInv(Expected, 2, EResourceType::Stone, 0);
+			SetBar(Expected, 0, EResourceType::Stone, 5);
+			TestTrue(TEXT("inventory -> bar took place"), Hotbar->TryQuickMove(EItemContainer::Inventory, 2));
+			ExpectState(TEXT("inventory -> bar, the neighbour pile of the same container is not touched"), Expected);
+		});
+
+		// Spec: "barre pleine : false, rien ne change". Also "deplace le maximum, le reste demeure".
+		// Mutation (critical): a partial move is refused (all or nothing: the 4 seeds never move) or the rest is lost / duplicated -> the
+		//           first state lines red; a full bar still answers true or changes something -> the second lines red.
+		It("moves the most it can when the room is short and is refused (nothing changes) when the bar is full", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 64)) { return; }
+			if (!PutInBar(EResourceType::Seed, 60, 0)) { return; }
+			for (int32 Index = 1; Index <= 7; ++Index)
+			{
+				if (!PutInBar(EResourceType::Bone, 64, Index)) { return; }
+			}
+			if (!PutInInv(EResourceType::Seed, 10, 0)) { return; }
+			FHotbarSpecState Expected = CaptureState();
+			SetBar(Expected, 0, EResourceType::Seed, 64);
+			SetInv(Expected, 0, EResourceType::Seed, 6);
+			TestTrue(TEXT("the partial move took place"), Hotbar->TryQuickMove(EItemContainer::Inventory, 0));
+			ExpectState(TEXT("only 4 of the 10 fit"), Expected);
+
+			const FHotbarSpecState Before = CaptureState();
+			ClearHeard();
+			TestFalse(TEXT("the bar is full: refused"), Hotbar->TryQuickMove(EItemContainer::Inventory, 0));
+			ExpectState(TEXT("full bar"), Before);
+			ExpectHeard(TEXT("full bar"), TArray<int32>(), TArray<EResourceType>());
+		});
+
+		// Mutation (critical): the Remote is moved into the inventory (the unique item leaves the bar) -> the Remote / state lines red;
+		//           an empty slot or an invalid index answers true or crashes -> the matching lines red.
+		It("refuses the Remote an empty slot and an invalid index and changes nothing", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 64)) { return; }
+			if (!PutInInv(EResourceType::Wheat, 5, 0)) { return; }
+			auto ExpectQuickRefused = [this](const TCHAR* What, EItemContainer Container, int32 Index)
+			{
+				const FHotbarSpecState Before = CaptureState();
+				ClearHeard();
+				TestFalse(What, Hotbar->TryQuickMove(Container, Index));
+				ExpectState(What, Before);
+				ExpectHeard(What, TArray<int32>(), TArray<EResourceType>());
+			};
+			ExpectQuickRefused(TEXT("the Remote never goes to the inventory"), EItemContainer::Hotbar, 8);
+			TestEqual(TEXT("exactly one Remote"), CountRemotes(), 1);
+			TestTrue(TEXT("the Remote is still at index 8"), [this]() { FHotbarSlot Slot; return Hotbar->GetSlotAt(8, Slot) && Slot.Kind == EHotbarItemKind::Remote; }());
+			ExpectQuickRefused(TEXT("empty bar slot"), EItemContainer::Hotbar, 0);
+			ExpectQuickRefused(TEXT("empty inventory slot"), EItemContainer::Inventory, 3);
+			ExpectQuickRefused(TEXT("inventory index -1"), EItemContainer::Inventory, -1);
+			ExpectQuickRefused(TEXT("inventory index past the end"), EItemContainer::Inventory, 99);
+			ExpectQuickRefused(TEXT("bar index 9"), EItemContainer::Hotbar, 9);
+		});
+	});
+
+	Describe("9a-2 TryTakeFromSlot", [this]()
+	{
+		// Mutation (critical): the slot is not reduced (duplicate) or emptied for a partial take -> the slot lines red; Amount larger than the
+		//           pile is refused or leaves a negative / ghost slot -> the second block red; OutTaken is not the real amount -> red.
+		It("takes at most Amount out of one slot of either container", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
+			if (!PutInBar(EResourceType::Seed, 4, 2) || !PutInInv(EResourceType::Wheat, 5, 0)) { return; }
+			FHotbarSpecState Expected = CaptureState();
+
+			FHotbarSlot Out;
+			ClearHeard();
+			TestTrue(TEXT("2 of the Wheat pile are taken"), Hotbar->TryTakeFromSlot(EItemContainer::Inventory, 0, 2, Out));
+			TestTrue(TEXT("OutTaken is a resource stack"), Out.Kind == EHotbarItemKind::Resource);
+			TestTrue(TEXT("OutTaken is Wheat"), Out.Type == EResourceType::Wheat);
+			TestEqual(TEXT("OutTaken holds 2"), Out.Amount, 2);
+			SetInv(Expected, 0, EResourceType::Wheat, 3);
+			ExpectState(TEXT("after taking 2 of 5"), Expected);
+			ExpectHeard(TEXT("inventory take"), TArray<int32>(), TArray<EResourceType>{ EResourceType::Wheat });
+
+			// More than the pile: what is there comes out, the slot is released.
+			ClearHeard();
+			Out = FHotbarSlot();
+			TestTrue(TEXT("9 asked of a pile of 4: accepted"), Hotbar->TryTakeFromSlot(EItemContainer::Hotbar, 2, 9, Out));
+			TestTrue(TEXT("OutTaken is Seed"), Out.Kind == EHotbarItemKind::Resource && Out.Type == EResourceType::Seed);
+			TestEqual(TEXT("OutTaken holds the 4 that were there"), Out.Amount, 4);
+			SetBar(Expected, 2, EResourceType::Seed, 0);
+			ExpectState(TEXT("after taking more than the pile"), Expected);
+			ExpectHeard(TEXT("bar take"), TArray<int32>{ 2 }, TArray<EResourceType>());
+		});
+
+		// Mutation (critical): the Remote can be taken (the unique item leaves the bar) -> the Remote lines red; a refusal still writes OutTaken
+		//           or changes the state -> the sentinel / state lines red.
+		It("refuses an empty slot the Remote and an invalid index: nothing changes and OutTaken is untouched", [this]()
+		{
+			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
+			if (!PutInInv(EResourceType::Wheat, 5, 0)) { return; }
+			auto ExpectTakeRefused = [this](const TCHAR* What, EItemContainer Container, int32 Index)
+			{
+				FHotbarSlot Sentinel;
+				Sentinel.Kind = EHotbarItemKind::Resource;
+				Sentinel.Type = EResourceType::Bone;
+				Sentinel.Amount = 999;
+				FHotbarSlot Out = Sentinel;
+				const FHotbarSpecState Before = CaptureState();
+				ClearHeard();
+				TestFalse(What, Hotbar->TryTakeFromSlot(Container, Index, 1, Out));
+				TestTrue(*FString::Printf(TEXT("%s: OutTaken untouched"), What), HotbarSpecPrivate::SameBar(Out, Sentinel));
+				ExpectState(What, Before);
+				ExpectHeard(What, TArray<int32>(), TArray<EResourceType>());
+			};
+			ExpectTakeRefused(TEXT("empty inventory slot"), EItemContainer::Inventory, 2);
+			ExpectTakeRefused(TEXT("empty bar slot"), EItemContainer::Hotbar, 0);
+			ExpectTakeRefused(TEXT("the Remote"), EItemContainer::Hotbar, 8);
+			ExpectTakeRefused(TEXT("inventory index -1"), EItemContainer::Inventory, -1);
+			ExpectTakeRefused(TEXT("inventory index past the end"), EItemContainer::Inventory, 4);
+			ExpectTakeRefused(TEXT("bar index 9"), EItemContainer::Hotbar, 9);
+			TestEqual(TEXT("exactly one Remote"), CountRemotes(), 1);
+		});
+	});
+
+	Describe("9a-2 TryPutIntoSlot", [this]()
+	{
+		const TArray<EItemContainer> Containers = { EItemContainer::Inventory, EItemContainer::Hotbar };
+		for (const EItemContainer Container : Containers)
+		{
+			const bool bBar = (Container == EItemContainer::Hotbar);
+			// Mutation (critical): the stack max is ignored (13 in a slot of 10) or the surplus is lost / not reported in OutRemainder -> the
+			//           remainder / slot lines red; a different type is merged or swapped, or a full pile is overfilled -> the refusal lines red;
+			//           OutRemainder is left unset on a refusal (the sentinel -7 stays) -> the remainder lines red; the Remote accepts a
+			//           resource -> the Remote lines red.
+			It(*FString::Printf(TEXT("puts as much as fits in ONE slot of the %s and reports the remainder"), bBar ? TEXT("hotbar") : TEXT("inventory")), [this, Container, bBar]()
+			{
+				using namespace HotbarSpecPrivate;
+				if (!RequireWorld() || !UseWorld(6, 10)) { return; }
+				// Layout: 0 empty, 1 Wheat 8, 2 Stone 10 (full), 3 Seed 3, 4 and 5 empty.
+				const bool bBuilt = bBar
+					? (PutInBar(EResourceType::Wheat, 8, 1) && PutInBar(EResourceType::Stone, 10, 2) && PutInBar(EResourceType::Seed, 3, 3))
+					: (PutInInv(EResourceType::Wheat, 8, 1) && PutInInv(EResourceType::Stone, 10, 2) && PutInInv(EResourceType::Seed, 3, 3));
+				if (!bBuilt) { return; }
+				auto ReadAt = [this, Container](int32 Index) { FHotbarSlot Slot; Hotbar->ReadContainerSlot(Container, Index, Slot); return Slot; };
+				auto ExpectAt = [this, &ReadAt](const TCHAR* What, int32 Index, EResourceType Type, int32 Amount)
+				{
+					const FHotbarSlot Slot = ReadAt(Index);
+					const bool bOk = Amount <= 0 ? Slot.Kind == EHotbarItemKind::Empty
+						: (Slot.Kind == EHotbarItemKind::Resource && Slot.Type == Type && Slot.Amount == Amount);
+					TestTrue(*FString::Printf(TEXT("%s: slot %d expected %s x%d, found %s"), What, Index, *TypeName(Type), Amount, *SlotText(Slot)), bOk);
+				};
+				int32 Remainder = -7;
+
+				ClearHeard();
+				TestTrue(TEXT("an empty slot accepts 4 Wheat"), Hotbar->TryPutIntoSlot(Container, 0, EResourceType::Wheat, 4, Remainder));
+				TestEqual(TEXT("empty slot: nothing left over"), Remainder, 0);
+				ExpectAt(TEXT("empty slot"), 0, EResourceType::Wheat, 4);
+				ExpectHeard(TEXT("put into an empty slot"), bBar ? TArray<int32>{ 0 } : TArray<int32>(), bBar ? TArray<EResourceType>() : TArray<EResourceType>{ EResourceType::Wheat });
+
+				Remainder = -7;
+				TestTrue(TEXT("the same type with room accepts what fits"), Hotbar->TryPutIntoSlot(Container, 1, EResourceType::Wheat, 5, Remainder));
+				TestEqual(TEXT("8 + 2 = max: 3 are left over"), Remainder, 3);
+				ExpectAt(TEXT("same type"), 1, EResourceType::Wheat, 10);
+
+				Remainder = -7;
+				TestTrue(TEXT("an empty slot takes at most the stack max"), Hotbar->TryPutIntoSlot(Container, 4, EResourceType::Wheat, 15, Remainder));
+				TestEqual(TEXT("15 into an empty slot of max 10: 5 left over"), Remainder, 5);
+				ExpectAt(TEXT("empty slot over the max"), 4, EResourceType::Wheat, 10);
+
+				// Refusals: nothing changes, OutRemainder is the whole Amount.
+				const FHotbarSpecState Before = CaptureState();
+				ClearHeard();
+				Remainder = -7;
+				TestFalse(TEXT("a full pile of another type"), Hotbar->TryPutIntoSlot(Container, 2, EResourceType::Wheat, 3, Remainder));
+				TestEqual(TEXT("full pile: remainder is Amount"), Remainder, 3);
+				Remainder = -7;
+				TestFalse(TEXT("another type on a not full pile"), Hotbar->TryPutIntoSlot(Container, 3, EResourceType::Wheat, 2, Remainder));
+				TestEqual(TEXT("other type: remainder is Amount"), Remainder, 2);
+				Remainder = -7;
+				TestFalse(TEXT("the same type on a full pile"), Hotbar->TryPutIntoSlot(Container, 1, EResourceType::Wheat, 6, Remainder));
+				TestEqual(TEXT("full pile of the same type: remainder is Amount"), Remainder, 6);
+				Remainder = -7;
+				TestFalse(TEXT("index -1"), Hotbar->TryPutIntoSlot(Container, -1, EResourceType::Wheat, 4, Remainder));
+				TestEqual(TEXT("index -1: remainder is Amount"), Remainder, 4);
+				Remainder = -7;
+				TestFalse(TEXT("index 20"), Hotbar->TryPutIntoSlot(Container, 20, EResourceType::Wheat, 4, Remainder));
+				TestEqual(TEXT("index 20: remainder is Amount"), Remainder, 4);
+				ExpectState(TEXT("after the refusals"), Before);
+				ExpectHeard(TEXT("refusals"), TArray<int32>(), TArray<EResourceType>());
+				if (bBar)
+				{
+					Remainder = -7;
+					TestFalse(TEXT("the Remote slot refuses a resource"), Hotbar->TryPutIntoSlot(Container, 8, EResourceType::Wheat, 2, Remainder));
+					TestEqual(TEXT("Remote: remainder is Amount"), Remainder, 2);
+					TestEqual(TEXT("exactly one Remote"), CountRemotes(), 1);
+					ExpectState(TEXT("after the Remote refusal"), Before);
+				}
+			});
+		}
+	});
+
+	Describe("9a-2 DoSelectHotbarSlotNumber", [this]()
+	{
+		// Mutation (critical): the number is used as a 0-based index (key 3 selects slot 3, key 9 is invalid and does nothing) -> the lines red;
+		//           an out of range number is clamped or wrapped (0 -> slot 8 or 10 -> slot 0) -> the unchanged lines red; the same number again
+		//           broadcasts again -> the signal count red.
+		It("is 1-based: number 3 selects index 2 and numbers out of 1 to 9 do nothing", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			ATestHotbarCharacter* Player = MakeCharacter(true);
+			if (!TestNotNull(TEXT("harness: character created"), Player)) { return; }
+
+			Player->CallSelectHotbarSlotNumber(3);
+			TestEqual(TEXT("number 3 is index 2"), Hotbar->GetActiveSlot(), 2);
+			Player->CallSelectHotbarSlotNumber(9);
+			TestEqual(TEXT("number 9 is index 8"), Hotbar->GetActiveSlot(), 8);
+			Player->CallSelectHotbarSlotNumber(1);
+			TestEqual(TEXT("number 1 is index 0"), Hotbar->GetActiveSlot(), 0);
+			TestTrue(TEXT("one signal per selection: 2, 8, 0"), BarListener->ActiveChanges == TArray<int32>({ 2, 8, 0 }));
+
+			Player->CallSelectHotbarSlotNumber(1);
+			TestEqual(TEXT("the already active number broadcasts nothing"), BarListener->ActiveChanges.Num(), 3);
+
+			Player->CallSelectHotbarSlotNumber(5);
+			const int32 SignalsBefore = BarListener->ActiveChanges.Num();
+			Player->CallSelectHotbarSlotNumber(0);
+			Player->CallSelectHotbarSlotNumber(10);
+			Player->CallSelectHotbarSlotNumber(-1);
+			Player->CallSelectHotbarSlotNumber(100);
+			TestEqual(TEXT("numbers 0 10 -1 100 leave the active slot on index 4"), Hotbar->GetActiveSlot(), 4);
+			TestEqual(TEXT("and announce nothing"), BarListener->ActiveChanges.Num(), SignalsBefore);
+		});
+
+		// Mutation: the relay ignores the value (always slot 1) or reads it as a bool -> the lines red.
+		It("the Input Action relay uses the axis value as the number", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			ATestHotbarCharacter* Player = MakeCharacter(true);
+			if (!TestNotNull(TEXT("harness: character created"), Player)) { return; }
+			Player->CallHotbarSlotInput(FInputActionValue(4.0f));
+			TestEqual(TEXT("value 4 selects index 3"), Hotbar->GetActiveSlot(), 3);
+			Player->CallHotbarSlotInput(FInputActionValue(7.0f));
+			TestEqual(TEXT("value 7 selects index 6"), Hotbar->GetActiveSlot(), 6);
+			Player->CallHotbarSlotInput(FInputActionValue(0.0f));
+			TestEqual(TEXT("value 0 does nothing"), Hotbar->GetActiveSlot(), 6);
+			TestEqual(TEXT("two signals only"), BarListener->ActiveChanges.Num(), 2);
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

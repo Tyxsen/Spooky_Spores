@@ -7,12 +7,49 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Core/Controller/Spooky_SporesPlayerController.h"
 #include "Inventory/BaseInventorySubsystem.h"
+#include "Inventory/InventoryCursorSubsystem.h"
 #include "InputCoreTypes.h"
+#include "Input/Events.h"
 #include "UI/ItemDragDropOperation.h"
 #include "UI/ItemDragVisualWidget.h"
 
 FReply UItemSlotWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	const ASpooky_SporesPlayerController* SpookyController = Cast<ASpooky_SporesPlayerController>(GetOwningPlayer());
+	UInventoryCursorSubsystem* InventoryCursor = FindInventoryCursor();
+
+	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	{
+		// Handled even when refused: the click is on a cell, so it is not a "right click outside the slots" (throw) for the screen
+		if (InventoryCursor)
+		{
+			InventoryCursor->RightClickSlot(Container, Index);
+		}
+		return FReply::Handled();
+	}
+
+	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	// A held stack: the click puts it on this cell (no drag, there is nothing to pick up while the cursor is busy). Shift is ignored then.
+	if (InventoryCursor && InventoryCursor->GetCursorStack().Kind != EHotbarItemKind::Empty)
+	{
+		InventoryCursor->LeftClickSlot(Container, Index);
+		return FReply::Handled();
+	}
+
+	// Shift + click: the stack goes to the other container, no drag
+	if (InMouseEvent.IsShiftDown())
+	{
+		if (UHotbarSubsystem* Hotbar = SpookyController ? SpookyController->GetHotbar() : nullptr)
+		{
+			Hotbar->TryQuickMove(Container, Index);
+		}
+		return FReply::Handled();
+	}
+
 	// Nothing to drag from an empty cell: the click is left unhandled
 	FHotbarSlot Content;
 	if (!ReadContent(Content) || Content.Kind == EHotbarItemKind::Empty)
@@ -20,8 +57,33 @@ FReply UItemSlotWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, con
 		return FReply::Unhandled();
 	}
 
-	// Left click only: the right click (swap) belongs to a later item
 	return UWidgetBlueprintLibrary::DetectDragIfPressed(InMouseEvent, this, EKeys::LeftMouseButton).NativeReply;
+}
+
+void UItemSlotWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	Super::NativeOnMouseEnter(InGeometry, InMouseEvent);
+
+	if (UInventoryCursorSubsystem* InventoryCursor = FindInventoryCursor())
+	{
+		InventoryCursor->SetHoveredSlot(Container, Index);
+	}
+}
+
+void UItemSlotWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
+{
+	Super::NativeOnMouseLeave(InMouseEvent);
+
+	if (UInventoryCursorSubsystem* InventoryCursor = FindInventoryCursor())
+	{
+		InventoryCursor->ClearHoveredSlot(Container, Index);
+	}
+}
+
+UInventoryCursorSubsystem* UItemSlotWidget::FindInventoryCursor() const
+{
+	const ASpooky_SporesPlayerController* SpookyController = Cast<ASpooky_SporesPlayerController>(GetOwningPlayer());
+	return SpookyController ? SpookyController->GetInventoryCursor() : nullptr;
 }
 
 void UItemSlotWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation)

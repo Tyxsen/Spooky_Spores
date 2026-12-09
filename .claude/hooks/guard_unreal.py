@@ -45,6 +45,8 @@ READ = {
     # Editor, build (UBT), Live Coding or previous-run log lines.
     "system_control.read_log": ("system_control", "read_log"),
     "system_control.validate_assets": ("system_control", "validate_assets"),
+    # Key mappings of an Input Mapping Context, or the settings of an Input Action.
+    "manage_networking.get_input_info": ("manage_networking", "get_input_info"),
     # Labelled "write" by the server, allowed here ONLY as a folder audit
     # (see REQUIRED_PARAMS / FORBIDDEN_PARAMS): it leaves packages as they were.
     "blueprint.compile": ("manage_blueprint", "compile"),
@@ -77,12 +79,20 @@ WRITE = {
     "material.create_material_instance": ("manage_asset", "create_material_instance"),
     "material.set_material_parameter": ("manage_asset", "set_material_parameter"),
     "control_editor.save_all": ("control_editor", "save_all"),
+    # Enhanced Input assets: actions, mapping contexts, key mappings, triggers, modifiers.
+    # Narrowed by ENUM_CONSTRAINTS and check_input_paths: creation and additive edits only.
+    "manage_networking.configure_input": ("manage_networking", "configure_input"),
 }
 
 # capability id -> (param, allowed values): narrows a wide capability.
 ENUM_CONSTRAINTS = {
     "blueprint.edit_variable": ("edit", {"set_default"}),
     "control_actor.edit_component": ("edit", {"add", "set_property", "set_properties"}),
+    # enable_mapping (runtime activation of a context) is not needed by an integration.
+    # Removing a mapping is a separate capability (remove_mapping), absent from the lists.
+    "manage_networking.configure_input": ("setting", {"create_action", "create_mapping_context",
+                                                      "add_mapping", "map_action",
+                                                      "set_trigger", "set_modifier"}),
 }
 
 # capability id -> params that must be present and non-empty.
@@ -114,6 +124,21 @@ PATH_PARAMS = {"blueprint.edit_graph": "blueprintPath", "blueprint.compile": "fo
 def deny(reason):
     sys.stderr.write("guard_unreal: " + reason + "\n")
     sys.exit(2)
+
+
+# configure_input: every asset path it carries must stay inside the project folder.
+INPUT_PATH_KEYS = ("path", "contextPath", "actionPath")
+
+
+def check_input_paths(params):
+    for key in INPUT_PATH_KEYS:
+        if key not in params:
+            continue
+        path = params[key]
+        if (not isinstance(path, str) or ".." in path
+                or not (path == GRAPH_PATH_PREFIX.rstrip("/") or path.startswith(GRAPH_PATH_PREFIX))):
+            deny("manage_networking.configure_input: %r must be a path under %s (got %r)"
+                 % (key, GRAPH_PATH_PREFIX, path))
 
 
 def check_edit_graph(params):
@@ -212,6 +237,8 @@ def main():
                  % (capability, PATH_PARAMS[capability], GRAPH_PATH_PREFIX, path))
     if capability == "blueprint.edit_graph":
         check_edit_graph(params)
+    if capability == "manage_networking.configure_input":
+        check_input_paths(params)
 
 
 if __name__ == "__main__":

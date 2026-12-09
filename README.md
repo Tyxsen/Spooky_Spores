@@ -51,7 +51,7 @@ Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir
 
 Caméra en **première personne**, choisie pour maximiser l'immersion du joueur dans l'univers et le personnage. Positionnée à hauteur d'un humain d'1m80, elle facilite les interactions avec les champs, les établis, et l'environnement en général (le joueur interagit en regardant un objet et en appuyant sur une touche).
 
-- FOV par défaut : **100°**, réglable de 60° à 120° dans le menu des paramètres (touche provisoire **O**). Le jeu est en pause quand le menu est ouvert : le nouveau FOV n'est visible qu'à la reprise. Le même menu a un second onglet, **Sauvegardes** (voir plus bas)
+- FOV par défaut : **100°**, réglable de 60° à 120° dans le menu des paramètres (touche **Échap**). Le jeu est en pause quand le menu est ouvert : le nouveau FOV n'est visible qu'à la reprise. Le même menu a un second onglet, **Sauvegardes** (voir plus bas)
 
 ### Controls
 
@@ -61,21 +61,23 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 | Sauter | Espace |
 | Courir | Maj gauche |
 | Regarder autour de soi | Souris |
-| Panneau de contrôles (met le jeu en pause) | Entrée |
-| Menu des paramètres et des sauvegardes, deux onglets changés à la souris (met le jeu en pause ; touche provisoire) | O |
+| Ouvre le menu des paramètres et des sauvegardes (deux onglets changés à la souris ; met le jeu en pause) ; ferme l'écran ouvert, inventaire compris. Un seul écran à la fois (un objet saisi ne compte pas, il reste tenu) | Échap |
 | Écran inventaire / gestion des serviteurs (deux onglets changés à la souris ; met le jeu en pause). Dans l'inventaire, glisser un stack à la souris (clic gauche maintenu) vers un autre emplacement ou vers la barre de raccourcis : emplacement vide = déplacement, même type = fusion, type différent = échange ; fermer l'écran pendant un glisser l'annule | Tab |
+| Dans l'inventaire, **clic droit** sur une pile : la moitié (arrondie au supérieur) passe dans une pile au curseur, sans maintenir ; clic droit sur un slot : y dépose 1 par clic ; clic droit hors de l'inventaire : jette 1 par clic ; clic gauche sur un slot avec la pile au curseur : fusion (même type, le reste demeure au curseur), dépôt dans un slot vide, ou échange ; fermer l'écran rend la pile à son slot d'origine | Clic droit / clic gauche (souris) |
+| Dans l'inventaire, transférer le stack survolé entre l'inventaire et la barre de raccourcis (remplit d'abord les piles du même type, puis les slots vides) | Maj + clic gauche |
+| Dans l'inventaire, jeter 1 objet de la pile survolée / toute la pile (l'objet apparaît devant le joueur, avec une impulsion dans la direction du regard). Sans effet pendant qu'une pile est au curseur | A / Ctrl + A |
 | Interagir avec l'environnement / les objets (dont la télécommande de l'inventaire, posée dans la cabane, qui ouvre le même écran) | E |
 | Poser une Necrospore (fait apparaître un serviteur) | L |
 | Attaquer (sort sélectionné) | Clic gauche |
 | Lancer un objet actuellement grab | Clic droit |
 | Sélectionner un sort (roue des sorts) | Maintenir clic droit puis relâcher sur le sort voulu |
 | Barre de raccourcis (9 emplacements, affichée en bas de l'écran) : emplacement précédent / suivant, avec bouclage 1 ↔ 9 | Molette (haut = précédent) ; sans effet quand l'écran Tab est ouvert |
-| Barre de raccourcis : choisir directement un emplacement | 1 à 9 (prévu, pas encore dans le jeu) |
+| Barre de raccourcis : choisir directement un emplacement. Dans l'inventaire, la même touche échange le slot survolé avec cet emplacement de la barre (fusion si même type ; sans effet pendant qu'une pile est au curseur). La télécommande n'est ni divisible ni jetable | 1 à 9 (en AZERTY, la touche chiffre ou la touche non shiftée) |
 | Basculer vue joueur ↔ vue de gestion (top-down) | Touche à définir |
 
 L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son et le remappage des touches y seront ajoutés plus tard.
 
-**Sauvegardes** (onglet Sauvegardes du menu, touche **O**) : trois emplacements manuels et un emplacement automatique.
+**Sauvegardes** (onglet Sauvegardes du menu, touche **Échap**) : trois emplacements manuels et un emplacement automatique.
 - Emplacement vide : *Créer*. Emplacement occupé : *Charger*, *Écraser* ou *Supprimer*. Chaque emplacement affiche la date de sa dernière sauvegarde, le nombre de vagues terminées, le nombre de serviteurs et le temps de jeu.
 - L'emplacement automatique est écrit à la fin de chaque vague d'ennemis ; on peut seulement le charger, jamais l'écraser ni le supprimer à la main.
 - Pendant une vague, créer et écraser sont impossibles ; charger et supprimer restent possibles. Entre deux vagues, on sauvegarde quand on veut.

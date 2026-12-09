@@ -104,6 +104,26 @@ public:
 		return Operation;
 	}
 
+	// Item 9a-2: what Slate calls when the mouse enters / leaves the cell and when a button goes down on it.
+	void CallNativeOnMouseEnter()
+	{
+		NativeOnMouseEnter(FGeometry(), FPointerEvent());
+	}
+
+	void CallNativeOnMouseLeave()
+	{
+		NativeOnMouseLeave(FPointerEvent());
+	}
+
+	FReply CallNativeOnMouseButtonDown(const FKey& Button, bool bShiftDown)
+	{
+		const FModifierKeysState Modifiers(bShiftDown, false, false, false, false, false, false, false, false);
+		TSet<FKey> Pressed;
+		Pressed.Add(Button);
+		const FPointerEvent Event(0u, FVector2D::ZeroVector, FVector2D::ZeroVector, Pressed, Button, 0.0f, Modifiers);
+		return NativeOnMouseButtonDown(FGeometry(), Event);
+	}
+
 // -----------PROPERTIES-----------
 public:
 	TWeakObjectPtr<APlayerController> TestOwner;
@@ -177,4 +197,8 @@ public:
 
 	// The Input Action relay (protected in ASpooky_SporesCharacter): what Enhanced Input calls on Triggered.
 	void CallSelectHotbarInput(const FInputActionValue& Value) { SelectHotbarInput(Value); }
+
+	// Item 9a-2: selection by number (1-based, like the keys) and its Input Action relay (the axis value is the number).
+	void CallSelectHotbarSlotNumber(int32 SlotNumber) { DoSelectHotbarSlotNumber(SlotNumber); }
+	void CallHotbarSlotInput(const FInputActionValue& Value) { HotbarSlotInput(Value); }
 };
