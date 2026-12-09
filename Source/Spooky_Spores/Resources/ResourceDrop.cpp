@@ -271,6 +271,34 @@ void AResourceDrop::SpawnDrops(UWorld* World, const TArray<FResourceDropEntry>& 
 	}
 }
 
+AResourceDrop* AResourceDrop::SpawnDropAt(UWorld* World, TSubclassOf<AResourceDrop> DropClass, EResourceType Type, int32 InAmount,
+	const FVector& Location, const FVector& Impulse)
+{
+	if (!World || !DropClass)
+	{
+		return nullptr;
+	}
+
+	const FTransform SpawnTransform(FRotator::ZeroRotator, Location);
+	AResourceDrop* NewDrop = World->SpawnActorDeferred<AResourceDrop>(DropClass, SpawnTransform);
+	if (!NewDrop)
+	{
+		return nullptr;
+	}
+
+	NewDrop->InitializeDrop(Type, InAmount);
+	NewDrop->FinishSpawning(SpawnTransform);
+
+	// BeginPlay has run: the drop may already be gone (collected at once), and its body exists to take the impulse.
+	// Same velocity-change mode as the pop of BeginPlay.
+	if (!IsValid(NewDrop))
+	{
+		return nullptr;
+	}
+	NewDrop->MeshComponent->AddImpulse(Impulse, NAME_None, true);
+	return NewDrop;
+}
+
 void AResourceDrop::EnablePickup()
 {
 	bCanBePickedUp = true;

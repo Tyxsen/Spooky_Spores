@@ -9,7 +9,13 @@
 
 class UBaseInventorySubsystem;
 class UHotbarSubsystem;
+class UInputAction;
+class UInputContextDefinition;
+class UInputContextStack;
 class UInputMappingContext;
+class UInventoryCursorSubsystem;
+struct FActiveInputMapping;
+struct FInputActionValue;
 class UUserWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnUIOpenChanged, FName, Id, bool, bIsOpen);
@@ -58,7 +64,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UHotbarSubsystem* GetHotbar() const;
 
+	// The input context stack owned by this controller (never null).
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UInputContextStack* GetInputContextStack() const;
+
+	// The inventory cursor subsystem of the current world (hovered slot, held stack), for the cells and the inventory screen (they receive it,
+	// they do not look it up). Nullptr outside a world.
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UInventoryCursorSubsystem* GetInventoryCursor() const;
+
 protected:
+
+	/** Subscribes to the input context stack */
+	virtual void PostInitializeComponents() override;
 
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
@@ -81,7 +99,28 @@ protected:
 	// Applies the engine side of the modal state (pause, cursor, input mode). Only called when the state changes. Test seam.
 	virtual void ApplyModalState(bool bModal);
 
+	// Adds or removes one mapping context in the local player's Enhanced Input subsystem (no-op without a local player). Test seam.
+	virtual void ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd);
+
+	// Escape: closes EscapeMenuId if open, else the open exclusive screen if there is one, otherwise opens EscapeMenuId. One press = one action.
+	void HandleEscapeInput();
+
+	// Keys 1 to 9 inside the inventory (the action value is the key number): swaps the hovered slot with that hotbar slot.
+	void HandleHotbarSwapInput(const FInputActionValue& Value);
+
+	// A: throws 1 of the hovered stack.
+	void HandleDropOneInput();
+
+	// Ctrl + A: throws the whole hovered stack.
+	void HandleDropStackInput();
+
 private:
+
+	// Applies the diff of the stack: removals first, then additions
+	void HandleActiveMappingsChanged(const TArray<FActiveInputMapping>& Removed, const TArray<FActiveInputMapping>& Added);
+
+	// The valid entry of this Id, nullptr if none
+	const FUIWidgetEntry* FindUIEntry(FName Id) const;
 
 	void CreateUIWidgets();
 
@@ -134,7 +173,38 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "UI")
 	TArray<FUIWidgetEntry> UIEntries;
 
+	// Context pushed when the local controller sets up its input, before the widgets are created.
+	UPROPERTY(EditAnywhere, Category = "Input|Contexts")
+	TObjectPtr<UInputContextDefinition> GameplayContext = nullptr;
+
+	// Opens the UI entry EscapeMenuId (or closes the open exclusive screen). Put its IMC in DefaultMappingContexts (not stack managed).
+	UPROPERTY(EditAnywhere, Category = "Input|Contexts")
+	TObjectPtr<UInputAction> EscapeAction = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Input|Contexts")
+	FName EscapeMenuId = TEXT("Settings");
+
+	// Inventory actions: their mappings live in the IMC of the inventory tab (active only while the tab is open).
+	// Axis1D, keys 1 to 9 (a Scalar modifier per key gives the number), Pressed trigger.
+	UPROPERTY(EditAnywhere, Category = "Input|Inventory")
+	TObjectPtr<UInputAction> HotbarSwapAction = nullptr;
+
+	// Key A, Pressed trigger.
+	UPROPERTY(EditAnywhere, Category = "Input|Inventory")
+	TObjectPtr<UInputAction> DropOneAction = nullptr;
+
+	// Key A with a Chorded Action trigger on the Ctrl action, so that A alone does not fire it (see DropOneAction: the engine blocks it while Ctrl is held).
+	UPROPERTY(EditAnywhere, Category = "Input|Inventory")
+	TObjectPtr<UInputAction> DropStackAction = nullptr;
+
 private:
+
+	// Created in the constructor, owned by the controller (survives pawn changes)
+	UPROPERTY()
+	TObjectPtr<UInputContextStack> InputContextStack = nullptr;
+
+	// Ids of the open entries whose PushContext succeeded: only those may pop (a refused duplicate push must not pop the owner's context)
+	TSet<FName> PushedContextIds;
 
 	// Created widgets by Id (kept alive here, created once)
 	UPROPERTY()

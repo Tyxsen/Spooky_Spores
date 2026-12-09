@@ -27,6 +27,11 @@ public:
 	static void SpawnDrops(UWorld* World, const TArray<FResourceDropEntry>& Entries,
 						const FVector& Origin, float SpawnRadius);
 
+	// Spawns one drop (one whole stack) of DropClass at Location, then gives it Impulse as a velocity change (cm/s), on top of its usual pop.
+	// Deferred spawn (type and amount are set before BeginPlay). Nullptr without world or class, or if the drop did not survive its BeginPlay.
+	static AResourceDrop* SpawnDropAt(UWorld* World, TSubclassOf<AResourceDrop> DropClass, EResourceType Type, int32 InAmount,
+							const FVector& Location, const FVector& Impulse);
+
 	EResourceType GetDropType() const { return DropType; }
 	int32 GetAmount() const { return Amount; }
 	bool HasLanded() const { return bHasLanded; }
