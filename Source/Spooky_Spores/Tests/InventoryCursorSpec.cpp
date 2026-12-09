@@ -33,6 +33,10 @@
 #include "Resources/ResourceTypes.h"
 #include "Settings/SettingsCatalog.h"
 #include "Settings/SettingsSubsystem.h"
+#include "Tests/SaveTestParticipants.h"
+#include "Tests/ServantFieldTestHelpers.h"
+#include "Components/StaticMeshComponent.h"
+#include "UObject/UnrealType.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "UObject/StrongObjectPtr.h"
@@ -51,6 +55,13 @@ namespace InvCursorSpecPrivate
 		int32 CursorGets;
 		int32 SlotKeeps;
 	};
+
+	// The mesh of a drop (protected member MeshComponent), read by reflection like the other drop specs.
+	const UStaticMeshComponent* ReadDropMeshOf(const AResourceDrop* Drop)
+	{
+		const FObjectProperty* Property = Drop != nullptr ? FindFProperty<FObjectProperty>(AResourceDrop::StaticClass(), TEXT("MeshComponent")) : nullptr;
+		return Property != nullptr ? Cast<UStaticMeshComponent>(Property->GetObjectPropertyValue_InContainer(Drop)) : nullptr;
+	}
 }
 
 BEGIN_DEFINE_SPEC(FInventoryCursorSpec, "SpookySpores.Inventory.Cursor",
@@ -749,6 +760,92 @@ void FInventoryThrowSpec::Define()
 			TestNull(TEXT("no world"), AResourceDrop::SpawnDropAt(nullptr, AResourceDrop::StaticClass(), EResourceType::Wood, 1, FVector::ZeroVector, FVector::ZeroVector));
 			TestNull(TEXT("no class"), AResourceDrop::SpawnDropAt(Fx.World, TSubclassOf<AResourceDrop>(), EResourceType::Wood, 1, FVector::ZeroVector, FVector::ZeroVector));
 			TestEqual(TEXT("nothing spawned"), CountDrops(), 0);
+		});
+
+		// Decision of Timeo: a thrown drop gets NO random pop at BeginPlay, only the directed throw. The velocity is read on the physics body of a
+		// drop with an engine sphere mesh (ASaveTestMeshDrop: the plain class has no mesh, hence no body) after one world step (gravity only
+		// bends the vertical component by a few cm/s, which the cosine tolerance absorbs). The random pop is a cone of 300 cm/s around the
+		// vertical: against an impulse of 700-800 it would tilt the velocity by 15 degrees or more, far above the tolerance used here.
+		// Several identical throws, so that a random pop cannot pass unnoticed by luck.
+		// Mutation (critical): the random pop is applied to thrown drops too -> the velocities diverge from one throw to the next and from the
+		//           impulse direction: the cosine / "same as the first" lines red.
+		It("gives a thrown drop only the directed impulse: identical throws have the same velocity along the impulse", [this]()
+		{
+			if (!bReady) { return; }
+			const FVector Impulse(700.0, 0.0, 200.0);
+			TArray<AResourceDrop*> Drops;
+			for (int32 Index = 0; Index < 5; ++Index)
+			{
+				Drops.Add(AResourceDrop::SpawnDropAt(Fx.World, ASaveTestMeshDrop::StaticClass(), EResourceType::Wheat, 1,
+				                                     FVector(0.0, Index * 1500.0, 3000.0), Impulse));
+			}
+			AResourceDrop* Down = AResourceDrop::SpawnDropAt(Fx.World, ASaveTestMeshDrop::StaticClass(), EResourceType::Wheat, 1, FVector(5000.0, 0.0, 3000.0), FVector(0.0, -800.0, 0.0));
+			AResourceDrop* Up = AResourceDrop::SpawnDropAt(Fx.World, ASaveTestMeshDrop::StaticClass(), EResourceType::Wheat, 1, FVector(5000.0, 3000.0, 3000.0), FVector(0.0, 0.0, 800.0));
+			Drops.Add(Down);
+			Drops.Add(Up);
+			for (const AResourceDrop* Drop : Drops)
+			{
+				if (!TestNotNull(TEXT("harness: drop spawned"), Drop)) { return; }
+			}
+			ServantFieldTest::TickFor(*Fx.Wrapper, 0.05);
+
+			TArray<FVector> Velocities;
+			for (const AResourceDrop* Drop : Drops)
+			{
+				const UStaticMeshComponent* Mesh = InvCursorSpecPrivate::ReadDropMeshOf(Drop);
+				if (!TestNotNull(TEXT("harness: the drop mesh is readable"), Mesh)) { return; }
+				if (!TestTrue(TEXT("harness: the drop simulates physics in the test world"), Mesh->IsSimulatingPhysics())) { return; }
+				Velocities.Add(Mesh->GetPhysicsLinearVelocity());
+			}
+
+			auto ExpectAlong = [this](const TCHAR* What, const FVector& Velocity, const FVector& Direction)
+			{
+				const double Cosine = Velocity.GetSafeNormal() | Direction.GetSafeNormal();
+				TestTrue(*FString::Printf(TEXT("%s: velocity %s is along the impulse (cosine %f)"), What, *Velocity.ToString(), Cosine), Cosine > 0.995);
+				TestTrue(*FString::Printf(TEXT("%s: velocity %s is of the order of the impulse (not zero, not doubled)"), What, *Velocity.ToString()),
+				         Velocity.Size() > 0.5 * Direction.Size() && Velocity.Size() < 1.5 * Direction.Size());
+			};
+			for (int32 Index = 0; Index < 5; ++Index)
+			{
+				ExpectAlong(*FString::Printf(TEXT("identical throw %d"), Index), Velocities[Index], Impulse);
+				TestTrue(*FString::Printf(TEXT("identical throw %d has the same velocity as the first one (no randomness)"), Index),
+				         Velocities[Index].Equals(Velocities[0], 0.05 * Impulse.Size()));
+			}
+			ExpectAlong(TEXT("horizontal throw towards -Y"), Velocities[5], FVector(0.0, -800.0, 0.0));
+			ExpectAlong(TEXT("vertical throw"), Velocities[6], FVector(0.0, 0.0, 800.0));
+		});
+
+		// A drop that is NOT thrown (harvest path: SpawnDrops) keeps its random pop: upward, and different from one drop to the next.
+		// Mutation (critical): the pop is removed for every drop (the skip flag is always on, or the pop deleted) -> the upward velocity lines
+		//           red; the pop becomes deterministic (same direction each time) -> the "not all identical" line red.
+		It("keeps the random pop on a drop that is not thrown (SpawnDrops)", [this]()
+		{
+			if (!bReady) { return; }
+			FResourceDropEntry Entry;
+			Entry.DropClass = ASaveTestMeshDrop::StaticClass();
+			Entry.Type = EResourceType::Wheat;
+			Entry.Amount = 1;
+			Entry.SpawnCount = 6;
+			AResourceDrop::SpawnDrops(Fx.World, TArray<FResourceDropEntry>{ Entry }, FVector(0.0, 0.0, 3000.0), 3000.0f);
+			ServantFieldTest::TickFor(*Fx.Wrapper, 0.05);
+
+			TArray<FVector> Velocities;
+			for (TActorIterator<AResourceDrop> It(Fx.World); It; ++It)
+			{
+				const UStaticMeshComponent* Mesh = InvCursorSpecPrivate::ReadDropMeshOf(*It);
+				if (!TestNotNull(TEXT("harness: the drop mesh is readable"), Mesh)) { return; }
+				if (!TestTrue(TEXT("harness: the drop simulates physics in the test world"), Mesh->IsSimulatingPhysics())) { return; }
+				Velocities.Add(Mesh->GetPhysicsLinearVelocity());
+			}
+			if (!TestEqual(TEXT("harness: six drops"), Velocities.Num(), 6)) { return; }
+
+			bool bAllIdentical = true;
+			for (const FVector& Velocity : Velocities)
+			{
+				TestTrue(FString::Printf(TEXT("the drop pops upward (velocity %s)"), *Velocity.ToString()), Velocity.Z > 50.0);
+				bAllIdentical = bAllIdentical && Velocity.Equals(Velocities[0], 1.0);
+			}
+			TestFalse(TEXT("the pops are random: the six velocities are not all the same"), bAllIdentical);
 		});
 	});
 
