@@ -15,7 +15,7 @@ Seul le reste à faire figure ici. Le déjà fait est dans `git log` et `documen
 ## Prochaine session
 
 - **Dernier item fait** : item 8 (barre de raccourcis de 9 emplacements avec la télécommande au 9ᵉ, stock du joueur = barre puis inventaire, glisser-déposer avec fusion et échange, sélection à la molette). Automation Specs vertes, test PIE par Timéo le 2026-12-08 : *« ça fonctionne très bien »*. Les items précédents (3b, 2.2c, 6, 4a, 7a, 7b, 5b-1, 5b-2) sont validés et fusionnés : dates et détails dans `git log` et dans « Tests non automatisés ».
-- **Prochaine tâche** : **à confirmer avec Timéo**. L'ordre de lecture de la file donne l'item 9 (objets équipables + contrôles contextuels, qui active l'emplacement actif de la barre et la télécommande) ; Timéo a en plus demandé une refonte visuelle du menu des paramètres et de l'écran de sauvegarde (item 19, brief : `docs/design/menu-sauvegarde/BRIEF_ADAPTATION.md`, session dédiée après la fusion de 5b-2). Les deux restent à ordonner avec lui. File réordonnée le 2026-11-25 selon les dépendances (6 avant tout nouveau menu, 7 avant 8 et 15, 9 avant la roue de sorts, sauvegarde après stabilisation de l'état).
+- **Prochaine tâche** : **à confirmer avec Timéo**. L'ordre de lecture de la file donne l'item 9a (système de contextes d'input, décisions finales dans `docs/Mapping_Controls.md` section 11 ; le 9b, objets équipables, active ensuite l'emplacement actif de la barre et la télécommande) ; Timéo a en plus demandé une refonte visuelle du menu des paramètres et de l'écran de sauvegarde (item 19, brief : `docs/design/menu-sauvegarde/BRIEF_ADAPTATION.md`, session dédiée après la fusion de 5b-2). Les deux restent à ordonner avec lui. File réordonnée le 2026-11-25 selon les dépendances (6 avant tout nouveau menu, 7 avant 8 et 15, 9 avant la roue de sorts, sauvegarde après stabilisation de l'état).
 - **Action de Timéo en attente** (si pas déjà faite) : après la correction d'`AStoryTrigger` (`bTriggerOnce` ne bloquait plus rien quand il est décoché, et tout bloquait quand il est coché), recocher *Trigger Once* sur l'instance placée de `BP_StoryTrigger_Entrance` dans `Lvl_Principal` (ou *Reset to Default*) ; décochée, le texte de la cabane se rejoue à chaque entrée. `Lvl_Principal.umap` est un point chaud, à modifier à la main sur une branche à la fois.
 - **Rappels** :
   - la dette « Avant toute Release » (section Dette technique) ;
@@ -28,9 +28,10 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 
 | N° | Item | Dépend de | Notes |
 |---|---|---|---|
-| 9 | Objets équipables + contrôles contextuels | 8 (fait) | Voir le détail ci-dessous |
-| 4b | Remappage des touches (Enhanced Input, Player Mappable Keys) | 9 | **Après l'item 9** : remapper avant la refonte des contextes serait du travail jeté. S'ajoute comme un réglage du menu des paramètres (`documentation-technique.md` section 16) |
-| 10 | Roue de sorts (clic droit maintenu) + mana généralisé | 9 | 4 emplacements, recharge ~5 s |
+| 9a | Système de contextes d'input + Échap / fin de la touche O + manipulation de l'inventaire | 8 (fait) | Voir le détail ci-dessous |
+| 9b | Objets équipables + contrôles contextuels (E = inventaire, clic gauche / clic droit) | 9a | Voir le détail ci-dessous |
+| 4b | Remappage des touches (Enhanced Input, Player Mappable Keys) | 9b | **Après les items 9a et 9b** : remapper avant la refonte des contextes serait du travail jeté. S'ajoute comme un réglage du menu des paramètres, onglet « Contrôles » (`documentation-technique.md` section 16) |
+| 10 | Roue de sorts (clic droit maintenu) + mana généralisé | 9b | 4 emplacements, recharge ~5 s. S'ajoute comme contexte d'input sans toucher au gestionnaire (critère d'extensibilité du 9a) |
 | 11 | Sorts 2 et 3 | — | |
 | 12 | Sort 4 | — | |
 | 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir Dette technique, « À régler »), une fois les dégâts du joueur en place |
@@ -43,10 +44,23 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 
 ### Détail des items
 
-**9. Objets équipables + contrôles contextuels.** Refonte des entrées (Input Mapping Contexts) ; tranche le conflit du clic droit (lancer / roue de sorts) ; refaire la touche provisoire **O** du menu des paramètres, et ajouter éventuellement un bouton Fermer (aujourd'hui seule O ferme le menu)
-- Venu de l'item 8 : l'échange de deux stacks se fait désormais **au dépôt**, au clic gauche (Timéo : *« Oui j'aimerais que quand je drop un slot sur un autre, ça l'échange »*), alors que Timéo avait d'abord prévu le clic droit pour l'échange : **le rôle du clic droit dans l'inventaire est donc à redéfinir**.
-- Venu de l'item 8 : l'emplacement actif de la barre (sélection à la molette) et la télécommande ne font encore rien quand on les sélectionne. Timéo : *« activable dans le prochain »* ; c'est cet item qui les active.
-- Venu de l'item 8 : la molette est mappée dans `IMC_Default` (`IA_SelectHotbarSlot` sur `MouseWheelAxis`, modificateur `Negate`) ; la refonte des Input Mapping Contexts doit la reprendre.
+**9a. Système de contextes d'input + manipulation de l'inventaire.** Refonte des entrées (Input Mapping Contexts). Décisions finales : `docs/Mapping_Controls.md` section 11, base de la spec (les sections 1 à 10 du document contiennent des positions dépassées). La manipulation de l'inventaire à la Minecraft a été fusionnée dans le 9a à la demande de Timéo ; si la spec dépasse 100 lignes (`CLAUDE.md` section 10), la coupe se fait entre « système de contextes + écrans + Échap » et « manipulation de l'inventaire », sans rediscuter.
+- **Contextes** : fiches `UInputContextDefinition` et gestionnaire de pile, branchés sur `FUIWidgetEntry`. Contextes livrés : `Gameplay`, `InventoryScreen`, `InventoryTab`, `ServantsTab`, `Settings`. Critère d'extensibilité : la roue des sorts (item 10) et la vue de gestion (item 13) s'ajoutent sans toucher au gestionnaire.
+- **Échap** ouvre le menu des paramètres depuis le gameplay et ferme l'écran ouvert : **fin de la touche O**. **Fin du panneau de contrôles (Entrée)**, sans remplaçant avant le 4b. Un écran ne s'ouvre que si aucun autre écran n'est ouvert (un objet saisi ne compte pas, il reste tenu).
+- **Touches 1 à 9** : emplacement actif de la barre en gameplay ; en inventaire, échange du slot survolé avec la barre. **A** jette 1 objet de la pile survolée, **Ctrl + A** toute la pile (drop immédiat devant le joueur, impulsion selon `GetActorEyesViewPoint()`, à vérifier en PIE pendant la pause). **Maj + clic** : transfert inventaire ↔ barre seulement (pas de conteneur dans le jeu).
+- **Pile au curseur** (clic droit sur une pile : moitié arrondie au supérieur ; clic droit sur un slot : dépose 1, hors de l'inventaire : jette 1 ; clic gauche sur un slot : fusion, le reste demeure au curseur ; à la fermeture de l'écran la pile retourne à son slot d'origine). Venu de l'item 8 : Timéo avait d'abord prévu le clic droit pour l'échange, puis *« Oui j'aimerais que quand je drop un slot sur un autre, ça l'échange »* (au dépôt, clic gauche) : **le rôle du clic droit dans l'inventaire est donc défini ici**.
+- **Molette** : reprise dans l'IMC du gameplay (venu de l'item 8 : `IA_SelectHotbarSlot` sur `MouseWheelAxis`, modificateur `Negate`). `IMC_Default` devient `IMC_Gameplay` (renommage d'asset : *Fix Up Redirectors* depuis le Content Browser).
+- **Ne change pas** : E (reste « interagir »), Tab (reste l'inventaire), clic gauche, clic droit en gameplay, L.
+- **Clics non remappables** : clic gauche, clic droit et Maj + clic sont lus par les widgets (`FPointerEvent`). Le clavier (E, Tab, 1 à 9, A, Échap) passe par des Input Actions, remappables au 4b.
+- **Piège de test** : en PIE, Échap arrête la session (`CLAUDE.md` section 6) ; solution à voir avec Timéo (il préfère rester en PIE).
+
+**9b. Objets équipables + contrôles contextuels** (après le 9a). Décisions : `docs/Mapping_Controls.md` section 11.
+- **E ouvre / ferme l'inventaire** (Échap ferme aussi) ; E « interagir » est **supprimé**. **Tab ouvre l'écran directement sur l'onglet Serviteurs** (remappable ensuite).
+- **Clic gauche** : action contextuelle selon la cible visée (champ prêt : récolter ; vide : attaquer), arbitrée par le Character.
+- **Clic droit** : utilise l'objet actif de la barre, spécifique à chaque objet, ou ne fait rien (bois, pierre). Graines : planter en visant un champ. Necrospore : poser un serviteur en visant le sol. Potion : la boire en ne visant rien d'interactif. Télécommande : en main, clic droit ouvre l'inventaire (utile loin de la base). **L est supprimé.**
+- Venu de l'item 8 : l'emplacement actif de la barre (sélection à la molette) et la télécommande ne font encore rien quand on les sélectionne. Timéo : *« activable dans le prochain »* ; **c'est cet item qui les active** : le contexte « objet équipé » est poussé selon l'emplacement actif.
+- **Chaudron et grab débranchés** jusqu'à leurs features (voir Dette technique, « Architecture et drops »).
+- À la fin de la branche : mettre à jour la table des contrôles du `README.md` (O, Entrée, E, Tab, L, clic droit) et le `documentation-technique.md`.
 
 **14. Construction façon city-builder.** Grille, placement, rotation, déplacement, aperçu vert/rouge. Cases du chemin vers le village verrouillées en permanence (`GDD.md` section 3). Indissociable du 13. L'agrandissement de la base doit mettre à jour `BP_BaseZone`. Sauvegarde : le nom d'un acteur spawné n'est pas stable, donc les champs posés par la construction devront être des acteurs **dynamiques** (`RegisterDynamicActor`, modèle `AServant` / `AResourceDrop`) et non des acteurs placés (`SaveKeys::ForPlacedActor`) ; même chose pour les chaudrons construits (item 15).
 
@@ -124,6 +138,7 @@ Venu de l'item 8.
 
 ### Architecture et drops
 
+- [ ] **[Prévu au 9b]** Chaudron et grab seront débranchés des touches : Timéo accepte qu'ils soient inutilisables jusqu'à leurs features (chaudron : menu au clic droit sur lui à mains vides ou avec un objet sans usage ; grab : sort du bâton, items 10 à 12). Le code et les Input Actions sont **conservés** (aucune suppression), sans touche par défaut. À prévoir pour la boucle principale (potions) et pour le test du 3C.
 - [ ] `WBP_CauldronProgress` trouve le chaudron par `GetActorOfClass` (un seul chaudron supporté). Timéo : *« à voir comment est géré l'affichage plus tard, ce sera à noter pour l'item 15 quand je pourrais construire des chaudrons via la gestion de la base. Pour l'instant on fait l'option A »*
 
 ### Refactors et nettoyage
