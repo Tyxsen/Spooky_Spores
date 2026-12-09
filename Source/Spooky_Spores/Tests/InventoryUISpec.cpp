@@ -9,7 +9,7 @@
 // also proves that the names promised by the spec exist.
 // Every test lists its mutation: the change of behaviour that must turn it red.
 //
-// Not automated (to list in TODO.md, "Tests non automatises"):
+// Not automated (to list in docs/DETTE_TECHNIQUE.md, "Tests non automatises"):
 // - Real CreateWidget / AddToPlayerScreen of WBP_InventoryScreen (needs a LocalPlayer and a viewport): the layout, the WidgetSwitcher
 //   and the Blueprint cells that react to OnInventoryRefreshRequested are checked in PIE.
 // - Real pause when the screen opens (the test world has no GameMode; the controller spec only records ApplyModalState).

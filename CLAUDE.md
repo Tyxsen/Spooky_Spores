@@ -7,7 +7,8 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 | Présentation du jeu, 3C (déplacement, caméra, sorts, valeurs) | `README.md` |
 | Intention de conception (boucle, monde, level design, DA) | `GDD.md` |
 | Architecture par système et choix techniques | `documentation-technique.md` |
-| File d'attente, dette technique, limites connues | `TODO.md` |
+| File d'attente des tâches (ordre, dépendances) | `TODO.md` |
+| Dette technique, limites connues, tests non automatisés, idées (à consulter à la demande, `grep` par classe) | `docs/DETTE_TECHNIQUE.md` |
 | Workflow d'agents (rôles, pipeline, branches, garde-fous) | `docs/WORKFLOW_AGENTS.md` |
 
 ---
@@ -16,7 +17,7 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 
 - **Par défaut : pipeline d'agents** (section 10). Le code C++ est écrit par `cpp-implementer` d'une spec que Timéo a validée. Mode manuel (Claude guide, Timéo écrit) seulement si Timéo le demande pour une tâche donnée.
 - **Avant toute action** (modification, commande, génération) : explique ce que tu veux faire et comment. Commandes Git ou shell risquées (reset, suppression, force push) : explique d'abord les conséquences.
-- `CLAUDE.md` : propose la modification, applique-la après validation de Timéo. README, doc technique, TODO : modifiables sur demande.
+- `CLAUDE.md` : propose la modification, applique-la après validation de Timéo. README, doc technique, TODO, dette technique : modifiables sur demande.
 - **Avant le test en éditeur** (Blueprints, assets, PIE) : revue du code C++ écrit entretemps, sans attendre qu'on te la demande.
 - **Questions à Timéo** : toujours sous la forme « Problème → ma proposition → qu'en penses-tu ? ». Seulement les décisions de gameplay ou de direction ; les choix purement techniques se tranchent et se notent.
 - Réponds **en français**, de façon didactique (le « pourquoi »), directe et concise, sans flatterie.
@@ -71,7 +72,7 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 
 ## 6. Contrôles
 
-ZQSD / souris / Espace : déplacement, regard, saut. **E** : saisir / relâcher / interagir (contextuel). **Clic droit** : lancer. **Clic gauche** : sort. **Maj gauche** : sprint. **L** : poser une Necrospore. **Entrée** : panneau de contrôles. **Tab** : écran inventaire / gestion des serviteurs, deux onglets changés à la souris (met le jeu en pause ; provisoire, refonte des touches prévue). **Molette** : sélectionne l'emplacement actif de la barre de raccourcis (haut = précédent, bouclage 1 ↔ 9 ; sans effet pendant l'écran Tab ; mappée dans `IMC_Default`, à reprendre dans la refonte des contextes de l'item 9). **O** : menu des paramètres, deux onglets Réglages / Sauvegardes (FOV, 3 slots manuels + 1 automatique ; met le jeu en pause ; provisoire, refonte des touches prévue).
+ZQSD / souris / Espace : déplacement, regard, saut. **E** : saisir / relâcher / interagir (contextuel). **Clic droit** : lancer. **Clic gauche** : sort. **Maj gauche** : sprint. **L** : poser une Necrospore. **Entrée** : panneau de contrôles. **Tab** : écran inventaire / gestion des serviteurs, deux onglets changés à la souris (met le jeu en pause ; provisoire, refonte des touches prévue). **Molette** : sélectionne l'emplacement actif de la barre de raccourcis (haut = précédent, bouclage 1 ↔ 9 ; sans effet pendant l'écran Tab ; mappée dans `IMC_Default`, à reprendre dans la refonte des contextes de l'item 9a). **O** : menu des paramètres, deux onglets Réglages / Sauvegardes (FOV, 3 slots manuels + 1 automatique ; met le jeu en pause ; provisoire, refonte des touches prévue).
 - Le clic droit est réservé à la roue des sorts par le 3C : n'ajoute pas de rôle sans en discuter.
 - **`²` (AZERTY) = console Unreal : ne jamais l'assigner.** Échap ferme le viewport en PIE : à éviter.
 - Refonte prévue avec les objets équipables (Input Mapping Contexts d'Enhanced Input).
@@ -139,7 +140,7 @@ Question systématique : **à quel moment cette ligne s'exécute-t-elle ?**
 - Pas de découpage par semaines : on déroule `TODO.md`. Timéo signale lui-même chaque deadline ; ne suppose pas d'échéance non annoncée.
 - **Une mécanique par tâche, livrée entière** avant la suivante. Quand une tâche déborde, on coupe ou on repousse en fin de file. IA (ennemi, serviteur) et conquête du village : minimum viable, premiers candidats à la coupe.
 - Objectif de fond : la **boucle principale** jouable de bout en bout (récolter → planter → potion → combattre → os → serviteur → le serviteur récolte).
-- **Avant toute Release** : retirer le code et les nœuds de debug et rétablir les réglages de développement (ex. `Hidden In Game`), listés dans la dette technique de `TODO.md`.
+- **Avant toute Release** : retirer le code et les nœuds de debug et rétablir les réglages de développement (ex. `Hidden In Game`), listés dans la section « Avant toute Release » de `docs/DETTE_TECHNIQUE.md`.
 
 ---
 
@@ -158,7 +159,7 @@ Détail : `docs/WORKFLOW_AGENTS.md`. Agents dans `.claude/agents/`. La session p
 
 **Règles**
 - Une unité de travail = une branche depuis `dev`. Avant d'accepter le travail d'un agent, comparer `git diff --name-only` au « Périmètre de fichiers » de la spec. Avant deux branches parallèles, vérifier que leurs périmètres ne se recoupent pas.
-- **Points chauds, toujours sérialisés** : `EResourceType`, `*.Build.cs`, `Default*.ini`, `TODO.md`, `CLAUDE.md`, `documentation-technique.md`, `Lvl_Principal.umap`. Seul `consistency-keeper` met à jour les docs partagés, en fin de branche, et ne modifie jamais `CLAUDE.md`.
+- **Points chauds, toujours sérialisés** : `EResourceType`, `*.Build.cs`, `Default*.ini`, `TODO.md`, `docs/DETTE_TECHNIQUE.md`, `CLAUDE.md`, `documentation-technique.md`, `Lvl_Principal.umap`. Seul `consistency-keeper` met à jour les docs partagés, en fin de branche, et ne modifie jamais `CLAUDE.md`.
 - **Briefs aux agents** : citer les décisions de Timéo **mot pour mot**, sans reformuler. Spec : ≤ 100 lignes, sinon découper la feature.
 - **Spec et checklist d'intégration sont temporaires** : l'orchestrateur les supprime dans le dernier commit de la branche, avant la PR. Reste durable : le code, les tests, la doc technique.
 - Seul `bp-integrator` écrit dans l'éditeur (MCP Unreal), un seul à la fois, après compilation. L'orchestrateur vérifie les préconditions (branche, arbre propre, éditeur joignable via `system_control.get_project_settings`) **avant** de le lancer.

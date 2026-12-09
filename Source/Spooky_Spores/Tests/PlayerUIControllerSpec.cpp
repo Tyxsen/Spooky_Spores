@@ -7,7 +7,7 @@
 // Widgets created by the seam start with a Hidden visibility sentinel, so Visible / Collapsed can only come from the controller.
 // Every test lists its mutation: the change of behaviour that must turn it red.
 //
-// Not automated (to list in TODO.md, "Tests non automatisés"):
+// Not automated (to list in docs/DETTE_TECHNIQUE.md, "Tests non automatisés"):
 // - Real CreateUIWidget (CreateWidget + AddToPlayerScreen(ZOrder), added once, never RemoveFromParent): needs a LocalPlayer and a viewport.
 // - Real pause (UGameplayStatics::IsGamePaused) and FInputModeGameAndUI / FInputModeGameOnly: the test world has no GameMode (SetPause is
 //   refused) and no LocalPlayer. Only the cursor part of criterion 7 is asserted here.

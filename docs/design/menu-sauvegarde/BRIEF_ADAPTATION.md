@@ -22,7 +22,7 @@ Ces deux fichiers viennent du bureau de Timéo. Ne les modifie pas : si tu dois 
 - Adapter, pas copier : « J'aimerais justement l'adapter et j'aimerais que le settings menu prenne toute la fenêtre pour avoir bien de la place, faudra que tu te le notes. »
 - Donc : adapter la maquette à la direction artistique dark fantasy du projet ; **le menu des paramètres (`WBP_SettingsMenu`, onglets Réglages / Sauvegardes) occupe toute la fenêtre** (place pour la colonne centrale d'environ 720 px de la maquette et pour les 4 emplacements). Aujourd'hui c'est un `Border` centré de 1100 x 640.
 - La refonte se fait dans une **session dédiée, après la fusion de 5b-2**, sur une branche `feature/ui-save-menu` depuis `dev` : elle touche `WBP_SaveSlotRow`, `WBP_SaveSlotsPanel`, `WBP_SettingsMenu` ; jamais deux branches sur les mêmes `.uasset` (`CLAUDE.md` section 7).
-- Timéo a déjà dit de la mise en page actuelle : « c'est pas encore au top mais c'est pas grave je remodifierai ça pendant la passe de design partout dans le jeu au bloc 2 » (`TODO.md`, dette).
+- Timéo a déjà dit de la mise en page actuelle : « c'est pas encore au top mais c'est pas grave je remodifierai ça pendant la passe de design partout dans le jeu au bloc 2 » (`docs/DETTE_TECHNIQUE.md`).
 - Libellé des vagues : Timéo a décidé « Terminées : x/total ». Voir la question ouverte en 6.
 
 ## 4. Style : à définir UNE fois, pour resservir sur tous les écrans

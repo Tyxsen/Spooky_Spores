@@ -8,7 +8,7 @@ Contrairement à [`documentation-technique.md`](documentation-technique.md), qui
 
 **Document complet et autonome** : ce GDD doit pouvoir se lire seul, sans avoir à ouvrir d'autres fichiers pour comprendre le jeu. Le 3C ([`README.md`](README.md)) et l'architecture technique actuelle ([`documentation-technique.md`](documentation-technique.md)) sont donc recopiés ici quand ils sont nécessaires à une section, même si l'information existe déjà ailleurs. Ces deux fichiers restent les sources canoniques de leurs propres domaines : en cas de changement d'une valeur (vitesse, FOV, implémentation...), il faut répercuter la mise à jour dans les documents concernés.
 
-Non dupliqué : le backlog et le planning ([`TODO.md`](TODO.md)) — ce n'est pas de la conception, c'est du suivi de projet, qui n'a pas sa place ici.
+Non dupliqué : le backlog, le planning et la dette technique ([`TODO.md`](TODO.md), [`docs/DETTE_TECHNIQUE.md`](docs/DETTE_TECHNIQUE.md)) — ce n'est pas de la conception, c'est du suivi de projet, qui n'a pas sa place ici.
 
 ---
 
@@ -150,7 +150,7 @@ Menu dédié (touche à définir), deux colonnes : à gauche les serviteurs non 
 
 L'inventaire est un **inventaire partagé en remote**, à distance : celui du joueur et celui des serviteurs, qui y piochent (pour replanter) et y déposent leur récolte.
 
-- **Forme** : un inventaire de type Minecraft, 3 barres de 9 slots, plus une 4ᵉ barre de 9 slots qui est la **barre de raccourcis du joueur**. Les serviteurs n'ont accès qu'à l'inventaire partagé, jamais à la barre de raccourcis : le joueur y met à l'abri ce qu'il ne veut pas leur laisser. Les ressources se rangent par piles, avec une taille de pile propre à chaque type (les valeurs sont des placeholders, `TODO.md`).
+- **Forme** : un inventaire de type Minecraft, 3 barres de 9 slots, plus une 4ᵉ barre de 9 slots qui est la **barre de raccourcis du joueur**. Les serviteurs n'ont accès qu'à l'inventaire partagé, jamais à la barre de raccourcis : le joueur y met à l'abri ce qu'il ne veut pas leur laisser. Les ressources se rangent par piles, avec une taille de pile propre à chaque type (les valeurs sont des placeholders, `docs/DETTE_TECHNIQUE.md`).
 - **L'objet « télécommande »** : l'accès à l'inventaire est un objet spécifique, présent dans la barre de raccourcis (au slot 9 par défaut, déplaçable dans la barre, jamais jetable ni rangeable dans l'inventaire) pour y accéder à distance, et qui existe aussi posé dans la base, avec lequel on peut interagir. Il ne peut **jamais être détruit par les ennemis**, contrairement au noyau du joueur dont la destruction fait perdre la partie.
 - **Récolte** : quand c'est un serviteur qui récolte, rien n'apparaît au sol : le rendement s'ajoute directement à l'inventaire, et il ne récolte que si tout le rendement y rentre. Quand c'est le joueur, les drops tombent au sol comme avant ; s'il n'a pas la place, ils restent sous ses pieds, sans être récoltés, tant qu'il ne fait pas de la place. Le joueur peut encore planter avec les graines de sa barre de raccourcis ; ça ne change que pour le serviteur.
 - **Sortie du chaudron** : si elle ne rentre pas dans l'inventaire, le chaudron reste prêt (`Ready`) jusqu'à ce qu'il y ait de la place.

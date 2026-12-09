@@ -1,6 +1,6 @@
 # Workflow d'agents — Spooky_Spores
 
-Comment un orchestrateur (la session Claude Code principale) délègue à des sous-agents spécialisés, comment le travail est isolé en branches git, et où l'humain valide. Document pour l'humain et l'orchestrateur : **aucun sous-agent n'a besoin de le lire**. Règles opérationnelles : `CLAUDE.md` section 10. Le jeu : `GDD.md`. Le code : `documentation-technique.md`. Le backlog : `TODO.md`.
+Comment un orchestrateur (la session Claude Code principale) délègue à des sous-agents spécialisés, comment le travail est isolé en branches git, et où l'humain valide. Document pour l'humain et l'orchestrateur : **aucun sous-agent n'a besoin de le lire**. Règles opérationnelles : `CLAUDE.md` section 10. Le jeu : `GDD.md`. Le code : `documentation-technique.md`. Le backlog : `TODO.md`. La dette et les limites : `docs/DETTE_TECHNIQUE.md`.
 
 **Agents** (`.claude/agents/`) : `game-designer`, `cpp-implementer`, `qa-test-writer`, `code-reviewer`, `consistency-keeper`, `bp-integration-planner`, `bp-integrator`, `editor-verifier`. Pas encore créés (à ajouter si un besoin réel apparaît) : `asset-creator` (Blender), `level-designer`, `art-audio-checker`. Moteur : Unreal Engine 5.8.3.
 
@@ -118,7 +118,7 @@ La note de cadrage n'est pas un arrêt de plus : c'est un point de décision à 
 
 **Éviter les conflits**
 - Chaque spec liste un **périmètre de fichiers**. Avant d'accepter le travail d'un agent, l'orchestrateur compare `git diff --name-only` à ce périmètre ; avant deux branches parallèles, il vérifie qu'elles ne se recoupent pas.
-- **Points chauds, toujours sérialisés** : `EResourceType`, `*.Build.cs`, `Default*.ini`, `TODO.md`, `CLAUDE.md`, `documentation-technique.md`, `Lvl_Principal.umap`. Seul `consistency-keeper` met à jour les docs partagés, en fin de branche.
+- **Points chauds, toujours sérialisés** : `EResourceType`, `*.Build.cs`, `Default*.ini`, `TODO.md`, `docs/DETTE_TECHNIQUE.md`, `CLAUDE.md`, `documentation-technique.md`, `Lvl_Principal.umap`. Seul `consistency-keeper` met à jour les docs partagés, en fin de branche.
 - **Binaires et LFS** (`CLAUDE.md` section 7) : un asset binaire n'est modifié que par une branche à la fois. Les `.uasset` sont créés par `bp-integrator` sur la branche `feature/` (ou `integ/`), uniquement pour les assets de la checklist.
 - **Worktrees** : une branche active = un dossier de travail séparé ; deux agents d'écriture ne partagent jamais le même. Chaque worktree a son `Intermediate/`, `Binaries/` et `Saved/` (compilation complète lourde) : 2 ou 3 au maximum. Par défaut un worktree d'agent part de `main` (régler `worktree.baseRef` ou créer à la main depuis `dev`) et un sous-agent y lit le `CLAUDE.md` du checkout principal. Un seul éditeur existe de toute façon, donc l'intégration éditeur reste séquentielle.
 

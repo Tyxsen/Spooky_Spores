@@ -165,7 +165,7 @@ Faire en sorte que l'inventaire se contrôle comme celui de Minecraft, avec ces 
 
 | Action | Défaut | Remarque |
 |---|---|---|
-| Glisser un serviteur vers une tâche | Clic gauche maintenu | Souris, géré par le widget. Annulation si relâché hors d'une tâche. **Reporté** dans `TODO.md` (dette technique de l'item 8), à faire quand on y revient. |
+| Glisser un serviteur vers une tâche | Clic gauche maintenu | Souris, géré par le widget. Annulation si relâché hors d'une tâche. **Reporté** dans `docs/DETTE_TECHNIQUE.md` (dette technique de l'item 8), à faire quand on y revient. |
 | Ouvrir directement l'onglet Serviteurs | **non assignée** | Comme tu l'as demandé, je n'invente pas de touche. Voir question 6. |
 
 ### 6.2 [Proposition] Les clics de souris dans un écran ne sont pas des Input Actions
@@ -298,7 +298,7 @@ Non automatisable (à tester par toi en PIE, listé dans la dette) : le « même
 - **E ouvre / ferme l'inventaire** (Échap ferme aussi) ; E « interagir » **supprimé**. **Tab ouvre l'écran directement sur l'onglet Serviteurs** (remappable ensuite). Entrée déjà supprimée au 9a.
 - **Clic gauche** : action contextuelle selon la cible visée (champ prêt = récolter, vide = attaquer ; arbitrée par le Character).
 - **Clic droit** : utilise l'objet actif de la barre, **spécifique à chaque objet**, ou ne fait rien (bois, pierre : rien). Graines : planter sur un champ. Necrospore : poser un serviteur en visant le sol (comme L). Potion : la boire en ne visant rien d'interactif. Télécommande : l'avoir en main puis clic droit ouvre l'inventaire (utile loin de la base). **L est supprimé.**
-- **Chaudron et grab débranchés** (Timéo accepte qu'ils soient inutilisables jusqu'à leurs features : menu du chaudron au clic droit sur lui à mains vides ou objet sans usage ; grab = sort du bâton, items 10 à 12). **Le code et les Input Actions sont conservés** (pas de suppression), sans touche par défaut : à lister dans la dette de `TODO.md` pour la boucle principale (potions) et le test du 3C.
+- **Chaudron et grab débranchés** (Timéo accepte qu'ils soient inutilisables jusqu'à leurs features : menu du chaudron au clic droit sur lui à mains vides ou objet sans usage ; grab = sort du bâton, items 10 à 12). **Le code et les Input Actions sont conservés** (pas de suppression), sans touche par défaut : à lister dans la dette de `docs/DETTE_TECHNIQUE.md` pour la boucle principale (potions) et le test du 3C.
 - Le contexte « objet équipé » est poussé selon l'emplacement actif de la barre ; la roue des sorts (item 10) s'ajoutera comme contexte sans toucher au gestionnaire (clic droit maintenu ouvre la roue, relâcher valide, clic gauche lance).
 
 **Hors périmètre** : l'onglet « Contrôles » et le remappage joueur (4b), la disposition QWERTY (4b, après vérification dans le code moteur), la vue de gestion (13), la roue des sorts (10), le glisser-déposer du menu des serviteurs (dette de l'item 8).

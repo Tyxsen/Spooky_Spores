@@ -706,7 +706,7 @@ void FServantCombatWorldSpec::Define()
 			// Mutation: the role is not tested, or a hit makes the servant fight back / changes its task.
 			// NOT covered: the second half of criterion 8 ("IsHarvesting is kept when a harvesting FieldHarvest servant is hit"). A servant
 			// is only in harvest while it WALKS to a field, which needs a NavMesh projection that test worlds do not have. That part is
-			// checked by hand in PIE (see TODO.md, technical debt "tests non automatises"). This test only checks: no fight, no
+			// checked by hand in PIE (see docs/DETTE_TECHNIQUE.md, technical debt "tests non automatises"). This test only checks: no fight, no
 			// retaliation, task kept, servant alive.
 			ExpectNeverFights(EServantTask::FieldHarvest, true);
 		});
