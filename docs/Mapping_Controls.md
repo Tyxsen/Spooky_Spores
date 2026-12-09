@@ -177,6 +177,8 @@ Un clic sur une case d'inventaire est un événement **UMG/Slate** (`NativeOnMou
 
 ## 7. [Proposition] Liste des contextes de l'item 9
 
+> **Dépassé par la section 11 et par la spec 9a** (livrée : voir `documentation-technique.md` section 15, « Contextes d'input »). Les contextes réellement livrés sont `Gameplay`, `InventoryScreen`, `Settings`, `InventoryTab` et `ServantsTab` ; le contexte `Grab`, les pausants empilés et les autres propositions de cette section ne sont pas retenus. Conservé pour l'historique de la réflexion.
+
 | Contexte | IMC | Priorité | Bloque dessous ? | Pause ? | Échap le ferme ? | Poussé par |
 |---|---|---|---|---|---|---|
 | `Gameplay` | `IMC_Gameplay` (+ `IMC_MouseLook`) | 0 | n/a (base) | non | non | démarrage |
@@ -292,7 +294,7 @@ Non automatisable (à tester par toi en PIE, listé dans la dette) : le « même
 
 **Drops jetés depuis l'inventaire** (Timéo : un petit bump dans la direction du regard ; il proposait de les mémoriser et de les faire apparaître au retour en gameplay) : **recommandation de Claude, retenue par défaut** : faire apparaître le drop **immédiatement**, devant le joueur (pas sous ses pieds), avec l'impulsion dirigée selon `GetActorEyesViewPoint()`, plutôt que de le mettre en file d'attente.
 - Raisons : (1) une file d'attente fait disparaître l'objet à la fois de l'inventaire et du monde pendant l'écran, et exige de la sérialiser ou de la perdre si le niveau se recharge ; un drop spawné est déjà couvert par le participant de sauvegarde de `AResourceDrop`. (2) `AResourceDrop` a déjà une impulsion de spawn (`AddImpulse(DropVector…)`) et un `PickupDelay` par timer : les timers s'arrêtent en pause, donc le délai de ramassage ne court qu'après le retour au gameplay, le joueur ne reprend pas l'objet pendant l'écran.
-- **À vérifier en PIE** (non vérifié) : qu'une impulsion appliquée pendant la pause s'exerce bien à la reprise de la simulation. Si non, repli sur l'idée de Timéo : mémoriser (type, quantité, direction) et spawner au retour en gameplay, la file étant vidée à la fermeture de l'écran.
+- **Test PIE de l'item 9a par Timéo le 2026-12-09** (*« Tout fonctionne à merveille. Je suis très content. »*) : jugement global, le scénario « impulsion appliquée pendant la pause » n'a pas été isolé ni détaillé. Le jet immédiat est donc retenu et le repli par file d'attente n'est pas implémenté ; il redeviendrait utile si un jet semblait ne pas partir à la reprise. Précisions tranchées : le drop jeté ne reçoit pas le saut aléatoire de `BeginPlay`, seulement l'impulsion le long du regard (Timéo : « Je veux un pop comme quand on casse une pierre ou un arbre mais seulement dans la direction où regarde le joueur, pas aléatoirement autour de lui. ») ; face à un mur, aucune détection, le drop tombe dans le mur (Timéo : « Face à un mur je propose que l'objet tombe juste dans le mur, à la limite je le ferai rebondir plus tard pour du game feeling mais c'est tout. »).
 
 **9b : contenu** (objets équipables, après le 9a)
 - **E ouvre / ferme l'inventaire** (Échap ferme aussi) ; E « interagir » **supprimé**. **Tab ouvre l'écran directement sur l'onglet Serviteurs** (remappable ensuite). Entrée déjà supprimée au 9a.
