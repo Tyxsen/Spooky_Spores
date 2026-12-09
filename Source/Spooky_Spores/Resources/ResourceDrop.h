@@ -27,7 +27,7 @@ public:
 	static void SpawnDrops(UWorld* World, const TArray<FResourceDropEntry>& Entries,
 						const FVector& Origin, float SpawnRadius);
 
-	// Spawns one drop (one whole stack) of DropClass at Location, then gives it Impulse as a velocity change (cm/s), on top of its usual pop.
+	// Spawns one drop (one whole stack) of DropClass at Location, then gives it Impulse as a velocity change (cm/s). No random pop: the directed impulse replaces it.
 	// Deferred spawn (type and amount are set before BeginPlay). Nullptr without world or class, or if the drop did not survive its BeginPlay.
 	static AResourceDrop* SpawnDropAt(UWorld* World, TSubclassOf<AResourceDrop> DropClass, EResourceType Type, int32 InAmount,
 							const FVector& Location, const FVector& Impulse);
@@ -112,6 +112,9 @@ private:
 
 	bool bCanBePickedUp = false;
 	bool bHasLanded = false;
+
+	// Set by SpawnDropAt before FinishSpawning: BeginPlay then skips the random pop (the thrown drop only gets the directed impulse).
+	bool bSkipRandomPop = false;
 
 	// Set by ReadSave: BeginPlay then skips the pop impulse and the pickup delay, and keeps a landed drop at rest.
 	bool bRestoredFromSave = false;

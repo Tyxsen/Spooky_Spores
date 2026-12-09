@@ -55,9 +55,13 @@ void AResourceDrop::BeginPlay()
 	}
 	else
 	{
-		FVector DropVector = FMath::VRandCone(FVector::UpVector, FMath::DegreesToRadians(PopConeHalfAngle));
-		DropVector *= PopStrength;
-		MeshComponent->AddImpulse(DropVector, NAME_None, true);
+		// A thrown drop (SpawnDropAt) has its own directed impulse: no random pop on top of it
+		if (!bSkipRandomPop)
+		{
+			FVector DropVector = FMath::VRandCone(FVector::UpVector, FMath::DegreesToRadians(PopConeHalfAngle));
+			DropVector *= PopStrength;
+			MeshComponent->AddImpulse(DropVector, NAME_None, true);
+		}
 
 		if (PickupDelay <= 0.0f)
 		{
@@ -287,6 +291,8 @@ AResourceDrop* AResourceDrop::SpawnDropAt(UWorld* World, TSubclassOf<AResourceDr
 	}
 
 	NewDrop->InitializeDrop(Type, InAmount);
+	// Set before FinishSpawning (BeginPlay reads it): the directed impulse below replaces the random pop
+	NewDrop->bSkipRandomPop = true;
 	NewDrop->FinishSpawning(SpawnTransform);
 
 	// BeginPlay has run: the drop may already be gone (collected at once), and its body exists to take the impulse.
