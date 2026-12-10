@@ -49,6 +49,7 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 - **Interfaces** : dans l'interface, uniquement `UFUNCTION(BlueprintNativeEvent, BlueprintCallable, ...)`, **sans** déclarer `_Implementation` (UE 5.8 la génère ; la redéfinir donne C2084) ; les `.cpp` d'interface restent vides. Classe concrète : `virtual T F_Implementation(...) override;` (signature identique, `const` compris). Test : `Actor->Implements<UMonInterface>()` (version **U**). Appel externe : `IMonInterface::Execute_F(Cible, ...)`, jamais `_Implementation`.
 - **Nommage** : commentaires de code en **anglais** (discussion et docs en français). Préfixes `BP_`, `WBP_`, `GC_`, `IA_`. Fichiers C++ sans préfixe de classe. Booléens en question (`IsHolding`). **Jamais un paramètre ou local du nom d'un membre existant** (C4458 ; `AActor` a `Instigator`, d'où `InteractingActor`).
 - **Divers** : racine d'un acteur via `SetRootComponent(...)`, jamais un `RootComponent` redéclaré. Les nœuds latents (`Delay`) sont interdits dans une **fonction** Blueprint (Custom Event dans l'Event Graph).
+- **Graphes Blueprint écrits par le MCP** : propres dès la première version, jamais de brouillon (un agent ne peut pas supprimer de nœud, tout reste à nettoyer à la main). Logique découpée en fonctions courtes et nommées appelées dans l'ordre, nœuds alignés, fils d'exécution horizontaux, une boîte de commentaire par fonction ; modèle de lisibilité : `WBP_SettingsMenu`.
 
 ---
 
