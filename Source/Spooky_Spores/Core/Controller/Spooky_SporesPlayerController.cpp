@@ -111,6 +111,15 @@ void ASpooky_SporesPlayerController::SetupInputComponent()
 				EnhancedInputComponent->BindAction(EscapeAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleEscapeInput);
 			}
 
+			if (OpenInventoryAction)
+			{
+				EnhancedInputComponent->BindAction(OpenInventoryAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleOpenInventoryInput);
+			}
+			if (OpenServantsAction)
+			{
+				EnhancedInputComponent->BindAction(OpenServantsAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleOpenServantsInput);
+			}
+
 			// Inventory manipulation: always bound, but the mappings are only active while the inventory tab context is on the stack.
 			// Triggered + Pressed trigger for the number (the value is read); Started for the drops (once per press, whatever the triggers).
 			if (HotbarSwapAction)
@@ -430,6 +439,16 @@ void ASpooky_SporesPlayerController::HandleEscapeInput()
 	}
 
 	OpenUI(EscapeMenuId);
+}
+
+void ASpooky_SporesPlayerController::HandleOpenInventoryInput()
+{
+	OpenInventoryOnTab(EInventoryTab::Inventory);
+}
+
+void ASpooky_SporesPlayerController::HandleOpenServantsInput()
+{
+	OpenInventoryOnTab(EInventoryTab::Servants);
 }
 
 void ASpooky_SporesPlayerController::HandleHotbarSwapInput(const FInputActionValue& Value)

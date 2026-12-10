@@ -111,6 +111,12 @@ protected:
 	// Escape: closes EscapeMenuId if open, else the open exclusive screen if there is one, otherwise opens EscapeMenuId. One press = one action.
 	void HandleEscapeInput();
 
+	// E: opens the inventory screen on the Inventory tab. Does nothing if the screen refuses to open (closing is the screen's toggle action).
+	void HandleOpenInventoryInput();
+
+	// Tab: opens the inventory screen on the Servants tab. Does nothing if the screen refuses to open.
+	void HandleOpenServantsInput();
+
 	// Keys 1 to 9 inside the inventory (the action value is the key number): swaps the hovered slot with that hotbar slot.
 	void HandleHotbarSwapInput(const FInputActionValue& Value);
 
@@ -193,6 +199,14 @@ protected:
 	// Id of the UIEntries entry holding the inventory screen (a UInventoryScreenWidget)
 	UPROPERTY(EditAnywhere, Category = "UI")
 	FName InventoryScreenId = TEXT("Inventory");
+
+	// Key E in the gameplay IMC: opens the inventory screen on the Inventory tab. Closing is the entry's ToggleAction (Trigger When Paused).
+	UPROPERTY(EditAnywhere, Category = "Input|Inventory")
+	TObjectPtr<UInputAction> OpenInventoryAction = nullptr;
+
+	// Key Tab in the gameplay IMC: opens the inventory screen on the Servants tab.
+	UPROPERTY(EditAnywhere, Category = "Input|Inventory")
+	TObjectPtr<UInputAction> OpenServantsAction = nullptr;
 
 	// Inventory actions: their mappings live in the IMC of the inventory tab (active only while the tab is open).
 	// Axis1D, keys 1 to 9 (a Scalar modifier per key gives the number), Pressed trigger.
