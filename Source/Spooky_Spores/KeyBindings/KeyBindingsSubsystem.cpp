@@ -162,6 +162,18 @@ TArray<FKeyBindingRow> UKeyBindingsSubsystem::GetRows() const
 	return Rows;
 }
 
+FText UKeyBindingsSubsystem::GetRowDisplayName(FName RowId) const
+{
+	const FKeyBindingRow* Row = FindRow(RowId);
+	return Row ? Row->DisplayName : FText::GetEmpty();
+}
+
+FText UKeyBindingsSubsystem::GetRowSection(FName RowId) const
+{
+	const FKeyBindingRow* Row = FindRow(RowId);
+	return Row ? Row->Section : FText::GetEmpty();
+}
+
 FKey UKeyBindingsSubsystem::GetDefaultKey(FName RowId) const
 {
 	const FKeyBindingRow* Row = FindRow(RowId);

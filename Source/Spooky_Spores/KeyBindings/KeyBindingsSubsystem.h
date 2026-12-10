@@ -38,6 +38,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "KeyBindings")
 	TArray<FKeyBindingRow> GetRows() const;
 
+	// Texts of the row in the catalog. Empty for an unknown or empty Id (no log).
+	UFUNCTION(BlueprintPure, Category = "KeyBindings")
+	FText GetRowDisplayName(FName RowId) const;
+
+	UFUNCTION(BlueprintPure, Category = "KeyBindings")
+	FText GetRowSection(FName RowId) const;
+
 	// Key of the row in the catalog. Invalid (and a warning) for an unknown row, like the two getters below.
 	UFUNCTION(BlueprintPure, Category = "KeyBindings")
 	FKey GetDefaultKey(FName RowId) const;
