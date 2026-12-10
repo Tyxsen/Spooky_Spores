@@ -205,6 +205,38 @@ void FKeyBindingsSubsystemSpec::Define()
 		TestEqual(TEXT("the copy has the source's mapping count"), Copy->GetMappings().Num(), Fx.ImcGameplay->GetMappings().Num());
 	});
 
+	// Mutation: DisplayName and Section are swapped -> the exact-value lines turn red; the first row is returned for any Id -> the Inventory row and
+	//           the Jump / Sprint pair differ from the expected text, red; the section is read from the wrong row (previous / next) -> red.
+	It("Behaviour: GetRowDisplayName and GetRowSection return the exact texts of each row", [this]()
+	{
+		// Fixture texts: DisplayName "Row <Id>", Section "Exploration" or "Inventory".
+		TestEqual(TEXT("name of Jump"), Sub->GetRowDisplayName(IdJump).ToString(), FString(TEXT("Row Jump")));
+		TestEqual(TEXT("name of Sprint (another row of the same section)"), Sub->GetRowDisplayName(IdSprint).ToString(), FString(TEXT("Row Sprint")));
+		TestEqual(TEXT("name of Drop one"), Sub->GetRowDisplayName(IdDropOne).ToString(), FString(TEXT("Row DropOne")));
+		TestEqual(TEXT("section of Jump"), Sub->GetRowSection(IdJump).ToString(), FString(TEXT("Exploration")));
+		TestEqual(TEXT("section of the first row (Move forward)"), Sub->GetRowSection(IdMoveForward).ToString(), FString(TEXT("Exploration")));
+		TestEqual(TEXT("section of Drop one"), Sub->GetRowSection(IdDropOne).ToString(), FString(TEXT("Inventory")));
+		TestEqual(TEXT("section of the last row (Swap 1)"), Sub->GetRowSection(IdSwap1).ToString(), FString(TEXT("Inventory")));
+		TestEqual(TEXT("name of the last row"), Sub->GetRowDisplayName(IdSwap1).ToString(), FString(TEXT("Row HotbarSwap1")));
+	});
+
+	// Mutation: an unknown / empty Id returns the first row, the last row or a placeholder text -> the emptiness lines turn red;
+	//           the lookup logs an Error or crashes on NAME_None -> the framework fails the test; the ignored row is still listed -> its lines turn red.
+	It("Edge case: an unknown an empty or an ignored Id gives an empty text", [this]()
+	{
+		TestTrue(TEXT("unknown Id: empty name"), Sub->GetRowDisplayName(FName(TEXT("NoSuchRow"))).IsEmpty());
+		TestTrue(TEXT("unknown Id: empty section"), Sub->GetRowSection(FName(TEXT("NoSuchRow"))).IsEmpty());
+		TestTrue(TEXT("NAME_None: empty name"), Sub->GetRowDisplayName(NAME_None).IsEmpty());
+		TestTrue(TEXT("NAME_None: empty section"), Sub->GetRowSection(NAME_None).IsEmpty());
+
+		// A row whose target mapping does not exist is ignored at initialization: its Id is unknown.
+		Fx.AddGhostRow();
+		Reload();
+		TestTrue(TEXT("ignored row: empty name"), Sub->GetRowDisplayName(IdGhost).IsEmpty());
+		TestTrue(TEXT("ignored row: empty section"), Sub->GetRowSection(IdGhost).IsEmpty());
+		TestEqual(TEXT("valid rows are still served after the ignored one"), Sub->GetRowDisplayName(IdJump).ToString(), FString(TEXT("Row Jump")));
+	});
+
 	// ---------------------------------------------------------------------------------------------------------------
 	// Criterion 2: the saved file
 	// ---------------------------------------------------------------------------------------------------------------
