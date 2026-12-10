@@ -20,6 +20,9 @@ public:
 
 	virtual void OnInteract_Implementation(AActor* InteractingActor) override;
 
+	// Left click: without health the node is harvested (Performed); with health it is broken by the attack (Ignored)
+	virtual EPrimaryInteractResult OnPrimaryInteract_Implementation(AActor* InteractingActor) override;
+
 protected:
 	// Register in / unregister from the UHarvestedNodesSubsystem (saved harvested nodes)
 	virtual void BeginPlay() override;

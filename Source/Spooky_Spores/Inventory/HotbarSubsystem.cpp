@@ -468,6 +468,32 @@ bool UHotbarSubsystem::TrySpendPlayerResource(EResourceType Type, int32 Amount)
 	return true;
 }
 
+bool UHotbarSubsystem::TrySpendActiveItem(EResourceType Type, int32 Amount)
+{
+	if (Amount <= 0)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("TrySpendActiveItem called with a non-positive amount (%d), refused"), Amount);
+		return false;
+	}
+
+	if (!Slots.IsValidIndex(ActiveSlot)) return false;
+
+	FHotbarSlot& Slot = Slots[ActiveSlot];
+	if (Slot.Kind != EHotbarItemKind::Resource || Slot.Type != Type || Slot.Amount < Amount)
+	{
+		return false;
+	}
+
+	Slot.Amount -= Amount;
+	if (Slot.Amount <= 0)
+	{
+		Slot = FHotbarSlot();
+	}
+
+	BroadcastSlotsChanged({ ActiveSlot });
+	return true;
+}
+
 int32 UHotbarSubsystem::GetActiveSlot() const
 {
 	return ActiveSlot;

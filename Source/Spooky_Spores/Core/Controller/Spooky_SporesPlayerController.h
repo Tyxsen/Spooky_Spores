@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/UIWidgetEntry.h"
+#include "UI/InventoryScreenWidget.h"
 #include "Spooky_SporesPlayerController.generated.h"
 
 class UBaseInventorySubsystem;
@@ -51,6 +52,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "UI")
 	bool IsUIOpen(FName Id) const;
+
+	// Opens the inventory screen (InventoryScreenId) then selects Tab. False, nothing changed, if the screen refuses to open
+	// (already open, or another exclusive screen is open).
+	UFUNCTION(BlueprintCallable, Category = "UI")
+	bool OpenInventoryOnTab(EInventoryTab Tab);
 
 	// Nullptr for an unknown Id (warning).
 	UFUNCTION(BlueprintPure, Category = "UI")
@@ -183,6 +189,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Input|Contexts")
 	FName EscapeMenuId = TEXT("Settings");
+
+	// Id of the UIEntries entry holding the inventory screen (a UInventoryScreenWidget)
+	UPROPERTY(EditAnywhere, Category = "UI")
+	FName InventoryScreenId = TEXT("Inventory");
 
 	// Inventory actions: their mappings live in the IMC of the inventory tab (active only while the tab is open).
 	// Axis1D, keys 1 to 9 (a Scalar modifier per key gives the number), Pressed trigger.

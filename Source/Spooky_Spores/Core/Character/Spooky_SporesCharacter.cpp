@@ -11,6 +11,11 @@
 #include "Spooky_Spores.h"
 #include "Interaction/GrabComponent.h"
 #include "Interaction/InteractionComponent.h"
+#include "Interaction/Interactable.h"
+#include "Items/ItemUseBehavior.h"
+#include "Items/ItemUseCatalog.h"
+#include "Items/TimedUseComponent.h"
+#include "Items/UsePlaceServantBehavior.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameSave/SaveValidation.h"
@@ -20,7 +25,6 @@
 #include "Movement/StaminaComponent.h"
 #include "Resources/ResourceDrop.h"
 #include "Save/SaveSubsystem.h"
-#include "Servants/Servant.h"
 #include "Settings/SettingsCatalog.h"
 #include "Settings/SettingsSubsystem.h"
 #include "Spells/ManaComponent.h"
@@ -37,6 +41,8 @@ ASpooky_SporesCharacter::ASpooky_SporesCharacter()
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
 	
+	TimedUse = CreateDefaultSubobject<UTimedUseComponent>(TEXT("TimedUse"));
+
 	// Create the first person mesh that will be viewed only by this character's owner
 	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("First Person Mesh"));
 
@@ -201,6 +207,16 @@ void ASpooky_SporesCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 		// Place Servant
 		EnhancedInputComponent->BindAction(PlaceServantAction, ETriggerEvent::Started, this, &ASpooky_SporesCharacter::DoPlaceServant);
 
+		// Left click (contextual action) and right click (active item)
+		if (PrimaryAction)
+		{
+			EnhancedInputComponent->BindAction(PrimaryAction, ETriggerEvent::Started, this, &ASpooky_SporesCharacter::DoPrimaryAction);
+		}
+		if (UseActiveItemAction)
+		{
+			EnhancedInputComponent->BindAction(UseActiveItemAction, ETriggerEvent::Started, this, &ASpooky_SporesCharacter::DoUseActiveItem);
+		}
+
 		// Hotbar selection (mouse wheel)
 		EnhancedInputComponent->BindAction(SelectHotbarAction, ETriggerEvent::Triggered, this, &ASpooky_SporesCharacter::SelectHotbarInput);
 
@@ -280,6 +296,9 @@ void ASpooky_SporesCharacter::DoAim(float Yaw, float Pitch)
 
 void ASpooky_SporesCharacter::DoMove(float Right, float Forward)
 {
+	// Drinking: no movement (the aim stays free)
+	if (TimedUse->IsMovementBlocked()) return;
+
 	if (GetController())
 	{
 		// pass the move inputs
@@ -290,6 +309,8 @@ void ASpooky_SporesCharacter::DoMove(float Right, float Forward)
 
 void ASpooky_SporesCharacter::DoJumpStart()
 {
+	if (TimedUse->IsMovementBlocked()) return;
+
 	// pass Jump to the character
 	Jump();
 }
@@ -349,45 +370,82 @@ void ASpooky_SporesCharacter::DoSprintStop()
 void ASpooky_SporesCharacter::DoCastSpell()
 {
 	if (USpellCastingComponent* SpellCasting = FindComponentByClass<USpellCastingComponent>())
-		SpellCasting->TryCastSpell();
+	{
+		// An attack that really starts interrupts a use in progress; one refused (cooldown) does not
+		if (SpellCasting->TryCastSpell())
+		{
+			TimedUse->Cancel();
+		}
+	}
+}
+
+void ASpooky_SporesCharacter::DoPrimaryAction()
+{
+	UInteractionComponent* Interaction = FindComponentByClass<UInteractionComponent>();
+	AActor* Target = nullptr;
+	if (Interaction && Interaction->GetInteractableTarget(Target))
+	{
+		const EPrimaryInteractResult Result = IInteractable::Execute_OnPrimaryInteract(Target, this);
+		if (Result == EPrimaryInteractResult::Performed)
+		{
+			TimedUse->Cancel();
+		}
+		if (Result != EPrimaryInteractResult::Ignored) return;
+	}
+
+	DoCastSpell();
+}
+
+void ASpooky_SporesCharacter::DoUseActiveItem()
+{
+	// A drink in progress: a second click starts nothing
+	if (TimedUse->IsBusy()) return;
+
+	UWorld* World = GetWorld();
+	UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+	if (!Hotbar) return;
+
+	FItemUseContext Context;
+	Context.User = this;
+	Context.Interaction = FindComponentByClass<UInteractionComponent>();
+	Context.Hotbar = Hotbar;
+	Context.TimedUse = TimedUse;
+
+	// The Character knows no item: the catalog maps the active slot to a behavior (none = no use)
+	FHotbarSlot ActiveItem;
+	const UItemUseBehavior* Behavior = nullptr;
+	if (ItemUseCatalog && Hotbar->GetSlotAt(Hotbar->GetActiveSlot(), ActiveItem))
+	{
+		if (ActiveItem.Kind == EHotbarItemKind::Resource)
+		{
+			Behavior = ItemUseCatalog->FindBehavior(ActiveItem.Type);
+		}
+		else if (ActiveItem.Kind == EHotbarItemKind::Remote)
+		{
+			Behavior = ItemUseCatalog->FindRemoteBehavior();
+		}
+	}
+
+	if (Behavior && Behavior->TryUse(Context)) return;
+
+	// The item does not apply (or there is none): the aimed interactable gets the click (placed remote)
+	AActor* Target = nullptr;
+	if (Context.Interaction && Context.Interaction->GetInteractableTarget(Target))
+	{
+		IInteractable::Execute_OnSecondaryInteract(Target, this);
+	}
 }
 
 void ASpooky_SporesCharacter::DoPlaceServant()
 {
-	if (!ServantClass)
-	{
-		UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s' has no ServantClass set, cannot place a servant"), *GetNameSafe(this));
-		return;
-	}
+	UWorld* World = GetWorld();
+	FItemUseContext Context;
+	Context.User = this;
+	Context.Interaction = FindComponentByClass<UInteractionComponent>();
+	Context.Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+	Context.TimedUse = TimedUse;
 
-	UInteractionComponent* Interaction = FindComponentByClass<UInteractionComponent>();
-	UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>();
-	if (!Interaction || !Hotbar) return;
-
-	// 1. Find a valid ground point first, so aiming at the sky or a wall never costs a Necrospore
-	FVector PlacementPoint;
-	if (!Interaction->GetPlacementPoint(PlacementPoint)) return;
-
-	// 2. The Necrospore comes out of the player's stock (hotbar first, then the shared base inventory)
-	if (!Hotbar->TrySpendPlayerResource(EResourceType::Necrospore, 1)) return;
-
-	// 3. A Character's origin is the centre of its capsule: raise it by the half height so its feet touch the ground
-	const ACharacter* ServantDefaults = ServantClass->GetDefaultObject<ACharacter>();
-	const float HalfHeight = ServantDefaults->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FVector SpawnLocation = PlacementPoint + FVector(0.0f, 0.0f, HalfHeight);
-
-	// Yaw only, facing the player
-	const FRotator SpawnRotation(0.0f, (GetActorLocation() - PlacementPoint).Rotation().Yaw, 0.0f);
-
-	// Always spawn (moved out of overlaps if possible), so a spent Necrospore never needs to be refunded
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-
-	if (!GetWorld()->SpawnActor<AServant>(ServantClass, SpawnLocation, SpawnRotation, SpawnParams))
-	{
-		// Only reachable on a programming error (e.g. world being torn down): the Necrospore is lost, make it visible
-		UE_LOG(LogSpooky_Spores, Error, TEXT("'%s' failed to spawn a servant after spending a Necrospore"), *GetNameSafe(this));
-	}
+	UUsePlaceServantBehavior::PlaceServant(Context, ServantClass);
 }
 
 void ASpooky_SporesCharacter::HandleSprintStateChanged(bool bNewIsSprinting)

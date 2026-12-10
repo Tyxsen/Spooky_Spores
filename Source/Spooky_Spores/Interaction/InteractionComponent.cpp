@@ -92,6 +92,15 @@ bool UInteractionComponent::IsInteractableTarget() const
 	return ActualTarget->Implements<UInteractable>();
 }
 
+bool UInteractionComponent::GetInteractableTarget(AActor*& OutTarget) const
+{
+	OutTarget = nullptr;
+	if (!IsInteractableTarget()) return false;
+
+	OutTarget = ActualTarget.Get();
+	return true;
+}
+
 bool UInteractionComponent::IsAttackableTarget(AActor*& OutTarget) const
 {
 	if (!ActualTarget.IsValid() || CurrentTargetDistance > AttackRange)

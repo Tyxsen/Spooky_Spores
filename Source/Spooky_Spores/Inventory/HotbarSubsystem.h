@@ -101,6 +101,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hotbar")
 	bool TrySpendPlayerResource(EResourceType Type, int32 Amount);
 
+	// Spends Amount (> 0) from the ACTIVE hotbar slot only: it must hold a resource stack of this type with at least Amount.
+	// Otherwise false and nothing changes. Broadcasts OnHotbarChanged for the slot. The slot stays active when emptied.
+	bool TrySpendActiveItem(EResourceType Type, int32 Amount);
+
 	// Reads a slot of either container as a hotbar slot (an empty inventory slot gives Kind Empty). False, Out untouched, on an invalid index.
 	bool ReadContainerSlot(EItemContainer Container, int32 SlotIndex, FHotbarSlot& Out) const;
 

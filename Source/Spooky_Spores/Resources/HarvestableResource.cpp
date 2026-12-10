@@ -47,8 +47,15 @@ void AHarvestableResource::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AHarvestableResource::OnInteract_Implementation(AActor* InteractingActor)
 {
-	if (FindComponentByClass<UHealthComponent>()) return;
+	OnPrimaryInteract_Implementation(InteractingActor);
+}
+
+EPrimaryInteractResult AHarvestableResource::OnPrimaryInteract_Implementation(AActor* InteractingActor)
+{
+	if (FindComponentByClass<UHealthComponent>()) return EPrimaryInteractResult::Ignored;
+
 	HarvestAndDestroy();
+	return EPrimaryInteractResult::Performed;
 }
 
 void AHarvestableResource::HandleHealthDepleted()

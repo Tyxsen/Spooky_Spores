@@ -16,6 +16,8 @@
 #include "InputActionValue.h"
 #include "Input/InputContextDefinition.h"
 #include "Input/InputContextStack.h"
+#include "Items/TimedUseComponent.h"
+#include "UI/InventoryScreenWidget.h"
 #include "InputAction.h"
 #include "UI/PlayerUIWidget.h"
 #include "Spooky_Spores.h"
@@ -177,6 +179,18 @@ bool ASpooky_SporesPlayerController::IsUIOpen(FName Id) const
 {
 	// Pure node: no log (an unknown Id simply reads as closed)
 	return OpenUIIds.Contains(Id);
+}
+
+bool ASpooky_SporesPlayerController::OpenInventoryOnTab(EInventoryTab Tab)
+{
+	if (!OpenUI(InventoryScreenId)) return false;
+
+	// After OpenUI: SelectTab on a visible screen swaps the tab input context
+	if (UInventoryScreenWidget* Screen = Cast<UInventoryScreenWidget>(GetUIWidget(InventoryScreenId)))
+	{
+		Screen->SelectTab(Tab);
+	}
+	return true;
 }
 
 UUserWidget* ASpooky_SporesPlayerController::GetUIWidget(FName Id) const
@@ -365,6 +379,15 @@ bool ASpooky_SporesPlayerController::SetUIOpen(FName Id, bool bOpen)
 	const bool bIsModal = HasOpenPausingUI();
 	if (bIsModal != bWasModal)
 	{
+		// The pause freezes timers: a use in progress (drinking) would resume on closing, so opening the screen cancels it
+		if (bIsModal && GetPawn())
+		{
+			if (UTimedUseComponent* TimedUse = GetPawn()->FindComponentByClass<UTimedUseComponent>())
+			{
+				TimedUse->Cancel();
+			}
+		}
+
 		ApplyModalState(bIsModal);
 	}
 
