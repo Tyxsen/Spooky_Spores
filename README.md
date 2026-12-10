@@ -39,17 +39,17 @@ Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir
 
 **Interaction**
 - Portée d'interaction avec l'environnement : **2 à 3 mètres**, depuis la tête du personnage
-- Objet grab : Peut être lancé avec une impulsion définie (1000)
+- Objet grab : peut être lancé avec une impulsion définie (1000) ; **débranché des touches** pour l'instant (il reviendra comme sort du bâton)
 
 **Combat**
 - Sorts infligeant des dégâts modérés, proportionnels au niveau du sort
 - Variété de sorts envisagée : aveuglement (réduit la précision ou empêche le tir des archers), gel (ralentit les ennemis), feu (dégâts sur la durée)
-- Coût en mana avec recharge automatique (~5 secondes pour une attaque complète)
+- Coût en mana avec recharge automatique (~5 secondes pour une attaque complète) pour les sorts à venir ; l'attaque de base est gratuite
 - 4 utilisations de sorts disponibles au maximum
 
 ### Camera
 
-Caméra en **première personne**, choisie pour maximiser l'immersion du joueur dans l'univers et le personnage. Positionnée à hauteur d'un humain d'1m80, elle facilite les interactions avec les champs, les établis, et l'environnement en général (le joueur interagit en regardant un objet et en appuyant sur une touche).
+Caméra en **première personne**, choisie pour maximiser l'immersion du joueur dans l'univers et le personnage. Positionnée à hauteur d'un humain d'1m80, elle facilite les interactions avec les champs, les établis, et l'environnement en général (le joueur interagit en regardant un objet et en cliquant).
 
 - FOV par défaut : **100°**, réglable de 60° à 120° dans le menu des paramètres (touche **Échap**). Le jeu est en pause quand le menu est ouvert : le nouveau FOV n'est visible qu'à la reprise. Le même menu a un second onglet, **Sauvegardes** (voir plus bas)
 
@@ -62,16 +62,17 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 | Courir | Maj gauche |
 | Regarder autour de soi | Souris |
 | Ouvre le menu des paramètres et des sauvegardes (deux onglets changés à la souris ; met le jeu en pause) ; ferme l'écran ouvert, inventaire compris. Un seul écran à la fois (un objet saisi ne compte pas, il reste tenu) | Échap |
-| Écran inventaire / gestion des serviteurs (deux onglets changés à la souris ; met le jeu en pause). Dans l'inventaire, glisser un stack à la souris (clic gauche maintenu) vers un autre emplacement ou vers la barre de raccourcis : emplacement vide = déplacement, même type = fusion, type différent = échange ; fermer l'écran pendant un glisser l'annule | Tab |
+| Ouvre l'écran inventaire / serviteurs sur l'onglet **Inventaire** (deux onglets, changés aussi à la souris ; met le jeu en pause). Dans l'inventaire, glisser un stack à la souris (clic gauche maintenu) vers un autre emplacement ou vers la barre de raccourcis : emplacement vide = déplacement, même type = fusion, type différent = échange ; fermer l'écran pendant un glisser l'annule | E |
+| Ouvre le même écran directement sur l'onglet **Serviteurs** (assignation des tâches) | Tab |
+| Ferme l'écran inventaire / serviteurs ouvert (Échap le ferme aussi) | E ou Tab |
 | Dans l'inventaire, **clic droit** sur une pile : la moitié (arrondie au supérieur) passe dans une pile au curseur, sans maintenir ; clic droit sur un slot : y dépose 1 par clic ; clic droit hors de l'inventaire : jette 1 par clic ; clic gauche sur un slot avec la pile au curseur : fusion (même type, le reste demeure au curseur), dépôt dans un slot vide, ou échange ; fermer l'écran rend la pile à son slot d'origine | Clic droit / clic gauche (souris) |
 | Dans l'inventaire, transférer le stack survolé entre l'inventaire et la barre de raccourcis (remplit d'abord les piles du même type, puis les slots vides) | Maj + clic gauche |
 | Dans l'inventaire, jeter 1 objet de la pile survolée / toute la pile (l'objet apparaît devant le joueur, avec une impulsion dans la direction du regard). Sans effet pendant qu'une pile est au curseur | A / Ctrl + A |
-| Interagir avec l'environnement / les objets (dont la télécommande de l'inventaire, posée dans la cabane, qui ouvre le même écran) | E |
-| Poser une Necrospore (fait apparaître un serviteur) | L |
-| Attaquer (sort sélectionné) | Clic gauche |
-| Lancer un objet actuellement grab | Clic droit |
-| Sélectionner un sort (roue des sorts) | Maintenir clic droit puis relâcher sur le sort voulu |
-| Barre de raccourcis (9 emplacements, affichée en bas de l'écran) : emplacement précédent / suivant, avec bouclage 1 ↔ 9 | Molette (haut = précédent) ; sans effet quand l'écran Tab est ouvert |
+| Action contextuelle sur la cible visée : récolter un champ à pleine maturité (rien sur une pousse ou un champ vide), récolter un nœud de ressource sans santé ; sinon attaque de base, **sans coût en mana** (elle casse aussi le bois, la pierre et les récoltes à santé). Une action réelle (attaque qui part, récolte effective) interrompt une boisson en cours | Clic gauche |
+| Utilise l'**objet actif** de la barre de raccourcis, spécifique à chaque objet. **Graines** : planter sur le champ vide visé. **Necrospore** : poser un serviteur sur le sol visé. **Potion** : la boire (10 s, déplacement interdit, +30 pv), seulement si la santé n'est pas pleine et si rien d'interactif n'est visé ; interrompue sans rien consommer par un changement d'emplacement, l'ouverture d'un écran ou un clic gauche qui agit. **Télécommande** (en main, ou posée dans la cabane et visée) : ouvre l'inventaire. Bois, pierre, blé, os ou emplacement vide : rien (un interactable visé reçoit le clic) | Clic droit |
+| Roue des sorts (**item 10, pas encore implémentée**) : avec le **bâton en main** seulement, maintenir le clic droit ouvre la roue, relâcher valide le sort visé. Sans bâton, le clic droit garde son rôle d'objet actif | Maintenir clic droit puis relâcher sur le sort voulu |
+| Saisir, relâcher et lancer un objet (télékinésie), utiliser le chaudron : **débranchés** de toute touche jusqu'à leurs features (sort du bâton, menu du chaudron) | — |
+| Barre de raccourcis (9 emplacements, affichée en bas de l'écran) : emplacement précédent / suivant, avec bouclage 1 ↔ 9 | Molette (haut = précédent) ; sans effet quand l'écran inventaire est ouvert |
 | Barre de raccourcis : choisir directement un emplacement. Dans l'inventaire, la même touche échange le slot survolé avec cet emplacement de la barre (fusion si même type ; sans effet pendant qu'une pile est au curseur). La télécommande n'est ni divisible ni jetable | 1 à 9 (en AZERTY, la touche chiffre ou la touche non shiftée) |
 | Basculer vue joueur ↔ vue de gestion (top-down) | Touche à définir |
 

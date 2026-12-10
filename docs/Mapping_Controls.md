@@ -1,6 +1,6 @@
 # Remapping des touches : système de contextes d'input
 
-> Document de travail de l'item 9 de `TODO.md` (9a / 9b), pas une spec. Le brief d'origine de Timéo est conservé tel quel (sections 1 à 6) ; les ajouts de Claude sont marqués **[Proposition]** ou **[Question]**, les réponses de Timéo `-->` ou « Réponse ». **Les décisions finales sont en section 11**, base de la spec du 9a.
+> Document de travail de l'item 9 de `TODO.md` (9a / 9b), pas une spec. Le brief d'origine de Timéo est conservé tel quel (sections 1 à 6) ; les ajouts de Claude sont marqués **[Proposition]** ou **[Question]**, les réponses de Timéo `-->` ou « Réponse ». **Les décisions finales sont en section 11**, base de la spec du 9a. **Le 9b est livré** (fin de branche `feature/equippable-items`, 2026-12-10) : l'état réel est décrit dans `documentation-technique.md` section 18 (clics, objets utilisables) et section 15 (E, Tab) ; les passages ci-dessous marqués **[Remplacé par le 9b]** sont conservés pour le journal des décisions, ne pas les prendre pour l'état actuel.
 
 ## 1. Objectif
 
@@ -98,6 +98,8 @@ Le système est réussi seulement si :
 | Ouvrir le menu Paramètres / pause | `IA_ToggleSettings` | **Échap** (remplace O) | existant, touche à changer |
 | Panneau de contrôles | `IA_ToggleControls` | Entrée | existant (voir question 8) | --> A supprimer et mettre en nouvel onglet dans les paramètres.
 
+> **[Remplacé par le 9b]** Lignes de ce tableau devenues fausses : `IA_Interact` (E) **supprimée du mapping** (E ouvre l'inventaire, `IA_OpenInventory`) ; `IA_PlaceServant` (L) **supprimée du mapping** (clic droit avec la Necrospore en main) ; `IA_CastSpell` : le clic gauche est `IA_PrimaryAction` (action contextuelle, repli sur l'attaque de base **sans mana**) ; « utiliser l'objet actif » = `IA_UseActiveItem` sur le **clic droit** ; Tab = `IA_OpenServants` (ouvre sur l'onglet Serviteurs), la fermeture de l'écran est `IA_ToggleInventory` mappée sur E et Tab dans `IMC_InventoryScreen`. `IA_Interact`, `IA_PlaceServant`, `IA_CastSpell` et `IA_LaunchObjects` restent assignées dans les Blueprints, **sans touche** (dette).
+
 Détails :
 - **Nommage** : les IA existantes suivent `IA_<Verbe><Objet>` (`IA_ToggleInventory`, `IA_SelectHotbarSlot`), pas `IA_Inventory_Toggle` comme dans l'exemple du document. Je suis la convention du projet : `IA_SelectHotbar1..9` en gameplay, `IA_SwapHotbar1..9` en inventaire.
 - **1 à 9 : neuf Input Actions, un seul handler.** Une IA par touche se remappe simplement (une ligne = une touche dans le futur onglet). Côté C++ une seule fonction reçoit l'index en payload, comme `HandleToggleInput` reçoit déjà l'`Id` de l'entrée.
@@ -113,6 +115,8 @@ Je propose de résoudre ça **par l'état** et pas par des `if` :
 - **Contexte `Grab`** (priorité 10, **passe** les inputs non gérés : on marche et on regarde en tenant l'objet) : poussé quand le joueur saisit un objet, retiré quand il le relâche ou le lance. Il mappe **Clic droit → `IA_LaunchObjects`** et consomme le clic droit.
 - **Sans objet saisi**, le contexte `Grab` n'est pas actif : le clic droit appartient à la roue des sorts (item 10), qui sera son propre contexte. 
 - Le clic droit n'a donc **jamais deux sens au même moment**. Le Character n'a plus à demander « est-ce que je tiens quelque chose ? » avant de router le clic.
+
+> **[Remplacé par le 9b]** Le contexte `Grab` n'est pas livré : le grab est débranché de toute touche (il reviendra comme sort du bâton, items 10 à 12), et le clic droit est « utiliser l'objet actif de la barre ».
 
 Limite honnête : `UGrabComponent` doit pouvoir signaler « saisie commencée / terminée » (un delegate existe-t-il déjà ? à vérifier), et c'est **le Character qui pousse/retire le contexte** (aucun composant n'en appelle un autre, `CLAUDE.md` section 4).
 
@@ -222,6 +226,8 @@ Non automatisable (à tester par toi en PIE, listé dans la dette) : le « même
    
    Réponse : Le chaudron plus tard devra ouvrir un menu lorsque l'on fera clic droit dessus avec rien ou un objet qui n'a pas d'utilité sur le clic droit. Donc pour ça pour l'instant on le met juste de côté je ne peux plus y accéder tant que cette feature n'est pas passée, c'est pas grave, pour la télécommande, il faut la sélectionner dans la main et faire clic droit avec pour ouvrir l'inventaire. Pour planter, il faut faire clic droit avec une graine dans la main. Pour saisir et relacher des objets il faudra utiliser le sort qui va pour cette action. Tout va être refait pour libérer la touche E qui était simplement là le temps de l'ajout des features du gameplay. La pose de necrospore ou même l'ingestion de potion par exemple se passe par le clic droit lorsque je l'ai en main et que je regarde le sol comme le faisait la touche "L" pour les nécrospores ou que je regarde rien qui n'est interactable pour la potion. Chaque item va avoir une action spécifique sur le clic droit ou non, la stone ou le bois par exemple ne servent à rien dans la main du joueur et ne font rien si on clic droit avec.
 
+   > **[Livré au 9b]** Voir `documentation-technique.md` section 18. Le contexte « Grab » de la proposition n'existe pas (grab et chaudron débranchés, code et Input Actions conservés).
+
 2. **Découper l'item 9 en 9a / 9b ?** (suffixes comme le reste de `TODO.md`)
    Problème : supprimer E « interagir » oblige à déplacer en même temps l'interaction, le grab, la plantation, la pose de Necrospore et l'usage de l'objet actif. C'est plus gros que « les contextes », et cela touche `AFieldPlot`, `UGrabComponent`, le Character et le jeu de test de tous ces systèmes.
    Proposition : **9a** = le système de contextes, Échap / menu des paramètres (fin de la touche O), 1 à 9, jeter avec A, **sans changer** E ni le clic droit (E reste « interagir », Tab reste l'inventaire en attendant). **9b** = les objets équipables : E devient l'inventaire, interaction sur clic gauche, usage de l'objet actif sur clic droit, `Grab`, fin de L. Intérêt : le 9a prouve le critère d'extensibilité (le 9b ne fait que **changer des IMC et ajouter des contextes**).
@@ -282,7 +288,7 @@ Non automatisable (à tester par toi en PIE, listé dans la dette) : le « même
 - **Fin du panneau de contrôles (Entrée)**, dès le 9a. Pas de remplaçant avant le 4b.
 - Touches 1 à 9 en gameplay (emplacement actif de la barre) ; en inventaire, 1 à 9 échangent le slot survolé avec la barre.
 - Manipulation de l'inventaire : voir « pile au curseur » ci-dessous, A / Ctrl + A (jeter), Maj + clic (transfert **inventaire ↔ barre seulement**, pas de conteneur dans le jeu).
-- **Ne change pas** : E (reste « interagir »), Tab (reste l'inventaire), clic gauche, clic droit en gameplay, L.
+- **Ne change pas** : E (reste « interagir »), Tab (reste l'inventaire), clic gauche, clic droit en gameplay, L. **[Remplacé par le 9b]** : valable pour le 9a seulement, tout cela change au 9b (ci-dessous).
 
 **Pile au curseur (inventaire, Minecraft)**, en plus du glisser-déposer de l'item 8 (clic gauche : toute la pile, déplacer / fusionner / échanger au dépôt) :
 - Clic droit sur une pile : prend la **moitié arrondie au supérieur** dans une pile au curseur (sans maintenir).
@@ -301,8 +307,14 @@ Non automatisable (à tester par toi en PIE, listé dans la dette) : le « même
 - **Clic gauche** : action contextuelle selon la cible visée (champ prêt = récolter, vide = attaquer ; arbitrée par le Character).
 - **Clic droit** : utilise l'objet actif de la barre, **spécifique à chaque objet**, ou ne fait rien (bois, pierre : rien). Graines : planter sur un champ. Necrospore : poser un serviteur en visant le sol (comme L). Potion : la boire en ne visant rien d'interactif. Télécommande : l'avoir en main puis clic droit ouvre l'inventaire (utile loin de la base). **L est supprimé.**
 - **Chaudron et grab débranchés** (Timéo accepte qu'ils soient inutilisables jusqu'à leurs features : menu du chaudron au clic droit sur lui à mains vides ou objet sans usage ; grab = sort du bâton, items 10 à 12). **Le code et les Input Actions sont conservés** (pas de suppression), sans touche par défaut : à lister dans la dette de `docs/DETTE_TECHNIQUE.md` pour la boucle principale (potions) et le test du 3C.
-- Le contexte « objet équipé » est poussé selon l'emplacement actif de la barre ; la roue des sorts (item 10) s'ajoutera comme contexte sans toucher au gestionnaire (clic droit maintenu ouvre la roue, relâcher valide, clic gauche lance).
+- ~~Le contexte « objet équipé » est poussé selon l'emplacement actif de la barre ; la roue des sorts (item 10) s'ajoutera comme contexte sans toucher au gestionnaire (clic droit maintenu ouvre la roue, relâcher valide, clic gauche lance).~~ **[Remplacé par le 9b]** par les décisions ci-dessous.
+
+**9b : décisions prises en cours de branche (2026-12-10)**
+- **Contexte « objet équipé » : abandonné**, pas reporté à une date. Timéo : « Je ne vois pas l'utilité d'un jeu de touches pour ça ... ». Les deux clics sont des Input Actions fixes de `IMC_Gameplay` ; le Character arbitre.
+- **Roue des sorts (item 10)** : Timéo : « La roue ne s'ouvrira qu'avec le baton en main, c'est à dire que quand le joueur fera un clic droit avec le baton en main ça fera son "action" et ça ouvrira la roue des sorts. » et « en fait en réalité il doit maintenir le clic droit mais seulement avec le baton en main, parce que le relachement du clic droit servira à sélectionner le sort sur lequel il est, dans le cas où il vise un sort et pas du rien évidemment. » Conséquence : le bâton est un objet de la barre dont l'usage (clic droit maintenu) ouvre la roue, relâcher valide ; sans bâton, le clic droit garde son rôle d'objet actif.
+- **Potion** : Timéo : « Alors une potion servira pour créer une necrospore ou tout autre potion plus tard dans le jeu oui. Maintenant je propose de laisser comme on a fait pour cette session mais de faire une vraie passe dessus vers la fin de l'implémentation du gameplay. Le joueur peut se soigner n'importe quand. Le noyau est le coeur du joueur, c'est juste pour que ce soit plus simple à comprendre que je dis ça. » (« noyau » = « cœur du joueur » ; la passe potion est dans `docs/DETTE_TECHNIQUE.md`.)
+- **Récolte et boisson** : le clic gauche récolte un champ à pleine maturité, rien sur une pousse ; toute action du clic gauche (attaque, récolte) interrompt la boisson ; déplacement interdit pendant la boisson ; pas d'interruption par les dégâts (futur cœur).
 
 **Hors périmètre** : l'onglet « Contrôles » et le remappage joueur (4b), la disposition QWERTY (4b, après vérification dans le code moteur), la vue de gestion (13), la roue des sorts (10), le glisser-déposer du menu des serviteurs (dette de l'item 8).
 
-**À reporter dans `TODO.md` / `README.md` à la fin des branches** (par `consistency-keeper`) : la table des contrôles change (O, Entrée, E, Tab, L, clic droit), l'item 9 devient 9a + 9b, le 4b garde le remappage.
+**À reporter dans `TODO.md` / `README.md` à la fin des branches** (par `consistency-keeper`) : la table des contrôles change (O, Entrée, E, Tab, L, clic droit), l'item 9 devient 9a + 9b, le 4b garde le remappage. **Fait** : 9a (2026-12-09) et 9b (2026-12-10) reportés dans `README.md` (table des contrôles), `documentation-technique.md` (sections 15 et 18) et `TODO.md` (9b retiré de la file, contraintes pour le 4b et l'item 10).
