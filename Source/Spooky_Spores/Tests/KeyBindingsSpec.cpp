@@ -755,8 +755,7 @@ void FKeyBindingsSubsystemSpec::Define()
 	// Mutation: the guard only looks at IsCapturing -> the same-frame line turns red; it never expires -> the last line turns red;
 	//           it only lasts while a frame counter does not move (not frame based) -> the "10 frames" line turns red;
 	//           an Escape that ends the capture does not arm the guard -> the Escape block turns red.
-	// Not asserted: the guard exactly one frame after the end. The spec says "at most EscapeGuardFrames (1) frames ago" and "after EscapeGuardFrames
-	// frames it closes": both readings are possible at +1. Two frames later it is over in both.
+	//           the guard lasts only the end frame (<= 1 becomes <= 0) -> the "+1 frame" lines turn red.
 	It("Criterion 10: the Escape guard covers the capture and the frame after it ends then expires", [this]()
 	{
 		FText Refusal;
@@ -767,13 +766,17 @@ void FKeyBindingsSubsystemSpec::Define()
 		TestTrue(TEXT("a long capture stays guarded"), Sub->IsEscapeGuardActive());
 		TestTrue(TEXT("valid key"), Sub->HandleCaptureKey(EKeys::F, Refusal));
 		TestTrue(TEXT("guard in the frame where the capture ended"), Sub->IsEscapeGuardActive());
-		AdvanceFrames(2);
-		TestFalse(TEXT("guard expired"), Sub->IsEscapeGuardActive());
+		AdvanceFrames(1);
+		TestTrue(TEXT("guard still active +1 frame after the end"), Sub->IsEscapeGuardActive());
+		AdvanceFrames(1);
+		TestFalse(TEXT("guard expired at +2 frames"), Sub->IsEscapeGuardActive());
 
 		TestTrue(TEXT("capture again"), Sub->BeginCapture(IdJump));
 		TestTrue(TEXT("Escape ends it"), Sub->HandleCaptureKey(EKeys::Escape, Refusal));
 		TestTrue(TEXT("guard in the frame where Escape ended the capture"), Sub->IsEscapeGuardActive());
-		AdvanceFrames(2);
+		AdvanceFrames(1);
+		TestTrue(TEXT("and +1 frame after"), Sub->IsEscapeGuardActive());
+		AdvanceFrames(1);
 		TestFalse(TEXT("guard expired again"), Sub->IsEscapeGuardActive());
 	});
 

@@ -6,7 +6,8 @@
 //
 // - KeyBindingsTestPrivate::FFixture builds a catalog and its mapping contexts out of transient objects. It mirrors the shape of the real
 //   catalog: Exploration rows (mouse allowed) on one IMC, Inventory rows (mouse refused) split over two IMCs of the same conflict group,
-//   linked targets (digit + AZERTY key, drop one + drop stack with a Ctrl chord, open inventory + close screen), modifiers on the mappings.
+//   Targets that follow the chosen key (drop one + drop stack with a Ctrl chord, open inventory + close screen), LinkedTargets for the
+//   AZERTY key of a digit only, modifiers on the mappings.
 // - The saved file of a fixture is the unique slot SlotName (Saved/Settings/<SlotName>.txt, same model as USettingsSubsystem): the real
 //   "KeyBindings" file is never touched (FRealFileGuard checks it).
 // - UTestKeyBindingsListener records OnBindingsChanged (a dynamic delegate can only call a UFUNCTION of a UObject).
@@ -428,16 +429,17 @@ namespace KeyBindingsTestPrivate
 			AddRow(IdSprint, true, Exploration, { MakeTarget(ImcGameplay, Sprint, EKeys::LeftShift, GroupExploration) });
 			AddRow(IdPrimary, true, Exploration, { MakeTarget(ImcGameplay, Primary, EKeys::LeftMouseButton, GroupExploration) });
 			AddRow(IdUseItem, true, Exploration, { MakeTarget(ImcGameplay, UseItem, EKeys::RightMouseButton, GroupExploration) });
-			AddRow(IdOpenInventory, true, Exploration, { MakeTarget(ImcGameplay, OpenInv, EKeys::E, GroupExploration) },
-			       { MakeTarget(ImcInvScreen, ToggleInv, EKeys::E, GroupInventory) });
-			AddRow(IdOpenServants, true, Exploration, { MakeTarget(ImcGameplay, OpenServ, EKeys::Tab, GroupExploration) },
-			       { MakeTarget(ImcInvScreen, ToggleInv, EKeys::Tab, GroupInventory) });
+			// Close screen follows the open key: a Target (it takes the chosen key). Only a digit's AZERTY key is a LinkedTarget.
+			AddRow(IdOpenInventory, true, Exploration, { MakeTarget(ImcGameplay, OpenInv, EKeys::E, GroupExploration),
+			                                          MakeTarget(ImcInvScreen, ToggleInv, EKeys::E, GroupInventory) });
+			AddRow(IdOpenServants, true, Exploration, { MakeTarget(ImcGameplay, OpenServ, EKeys::Tab, GroupExploration),
+			                                          MakeTarget(ImcInvScreen, ToggleInv, EKeys::Tab, GroupInventory) });
 			AddRow(IdHotbar1, true, Exploration, { MakeTarget(ImcGameplay, Hotbar, EKeys::One, GroupExploration) },
 			       { MakeTarget(ImcGameplay, Hotbar, EKeys::Ampersand, GroupExploration) });
 			AddRow(IdHotbar2, true, Exploration, { MakeTarget(ImcGameplay, Hotbar, EKeys::Two, GroupExploration) },
 			       { MakeTarget(ImcGameplay, Hotbar, EKeys::E_AccentAigu, GroupExploration) });
-			AddRow(IdDropOne, false, Inventory, { MakeTarget(ImcInvTab, DropOne, EKeys::A, GroupInventory) },
-			       { MakeTarget(ImcInvTab, DropStack, EKeys::A, GroupInventory) });
+			AddRow(IdDropOne, false, Inventory, { MakeTarget(ImcInvTab, DropOne, EKeys::A, GroupInventory),
+			                                    MakeTarget(ImcInvTab, DropStack, EKeys::A, GroupInventory) });
 			AddRow(IdSwap1, false, Inventory, { MakeTarget(ImcInvScreen, HotbarSwap, EKeys::One, GroupInventory) });
 		}
 

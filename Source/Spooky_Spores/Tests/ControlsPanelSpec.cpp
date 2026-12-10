@@ -14,6 +14,7 @@
 // InitializeForPlayer and reacts to the entry "Settings"; OnRowRefreshed / OnRowsRebuilt are Blueprint events (intercepted in ProcessEvent);
 // outside a capture the panel does not consume keys; CreateRowWidget has the signature of UTestControlsPanel.
 //
+// Not automatable: the controller calling ResolveIMC inside ApplyMappingContext (test controllers override that seam, a real one needs a ULocalPlayer): human test.
 // Not automated here: the capture start from the row button (OnClicked), the keyboard focus of the panel, the real Slate / Enhanced Input order of
 // Escape, the tab change of the settings menu, the layout, the amber border, the fixed save button.
 
@@ -332,7 +333,7 @@ void FControlsPanelSpec::Define()
 
 	// Mutation: the controller does not consult IsEscapeGuardActive -> the press in the frame of the capture closes the menu, red;
 	//           the guard is stuck on (never expires) -> the last press does not close it, red; the guard is armed at rest -> the first two presses turn red.
-	// Not asserted: the press exactly one frame after the capture (see the Subsystem spec: the spec reads two ways at +1).
+	// Mutation (+1 frame): the guard lasts only the capture frame (<= 1 becomes <= 0) -> the "one frame later" press closes the menu, red.
 	It("Criterion 10: Escape in the frame of a capture does not close the settings and closes them two frames later", [this]()
 	{
 		if (!RequireHarness()) { return; }
@@ -353,7 +354,11 @@ void FControlsPanelSpec::Define()
 		Controller->PressEscape(); // the second handler of the same physical press, in the same frame
 		TestTrue(TEXT("the settings stay open"), Controller->IsUIOpen(SettingsUIId));
 
-		KeyBindingsTestPrivate::AdvanceFrames(2);
+		KeyBindingsTestPrivate::AdvanceFrames(1);
+		Controller->PressEscape();
+		TestTrue(TEXT("one frame later the settings still stay open (guard lasts +0 and +1)"), Controller->IsUIOpen(SettingsUIId));
+
+		KeyBindingsTestPrivate::AdvanceFrames(1);
 		Controller->PressEscape();
 		TestFalse(TEXT("two frames later Escape closes them"), Controller->IsUIOpen(SettingsUIId));
 	});
