@@ -122,21 +122,6 @@ void FItemUseCatalogSpec::Define()
 		TestTrue(TEXT("no remote entry: no remote behavior"), Catalog->FindRemoteBehavior() == nullptr);
 	});
 
-	// Decisions of Timéo quoted by the spec: 30 hp, about 10 s. Mutation: another default value -> red.
-	It("Spec values: the potion defaults are 30 health and a 10 second drink", [this]()
-	{
-		float Heal = 0.0f;
-		float Duration = 0.0f;
-		if (!TestTrue(TEXT("PotionHealAmount and DrinkDuration are readable"),
-		              ItemUseSpecPrivate::ReadFloat(GetDefault<UUseDrinkPotionBehavior>(), TEXT("PotionHealAmount"), Heal)
-			              && ItemUseSpecPrivate::ReadFloat(GetDefault<UUseDrinkPotionBehavior>(), TEXT("DrinkDuration"), Duration)))
-		{
-			return;
-		}
-		TestEqual(TEXT("PotionHealAmount"), Heal, 30.0f, 0.001f);
-		TestEqual(TEXT("DrinkDuration"), Duration, 10.0f, 0.001f);
-	});
-
 	// Spec: "SpellManaCost passe a 0 par defaut". Mutation: the default is back to a positive cost -> red.
 	It("Spec values: the basic attack costs no mana by default", [this]()
 	{

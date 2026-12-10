@@ -226,7 +226,6 @@ void FOpenInventoryInputSpec::Define()
 		//           the screen over the settings (exclusivity ignored) -> the open lines turn red.
 		It("Criterion 3: with the settings screen open E and Tab neither open the inventory nor change its tab", [this]()
 		{
-			AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1); // a refusal may log
 			if (!SetupController()) { return; }
 			InventoryWidget->SelectTab(EInventoryTab::Servants);
 			TestTrue(TEXT("harness: the settings screen opens"), Controller->OpenUI(IdSettings));
@@ -253,7 +252,6 @@ void FOpenInventoryInputSpec::Define()
 		//           -> the tab lines turn red; it re-opens (extra OnUIOpenChanged) -> the event count turns red.
 		It("Criterion 4: E or Tab on an open screen neither close it nor change its tab", [this]()
 		{
-			AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1); // a refusal may log
 			if (!SetupController()) { return; }
 
 			Controller->PressOpenServants();
@@ -329,7 +327,6 @@ void FOpenInventoryInputSpec::Define()
 		//           lines turn red.
 		It("API: OpenInventoryOnTab returns true when it opens and false with nothing changed when it is refused", [this]()
 		{
-			AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1); // a refusal may log
 			if (!SetupController()) { return; }
 
 			TestTrue(TEXT("closed screen: opens"), Controller->OpenInventoryOnTab(EInventoryTab::Servants));
@@ -353,7 +350,6 @@ void FOpenInventoryInputSpec::Define()
 		//           the behavior does not open the screen -> the open line turns red; it answers true when the controller refused -> the last line.
 		It("Criterion 8: the remote in hand opens the screen on Inventory even if Servants was remembered and does nothing when refused", [this]()
 		{
-			AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1); // a refusal may log
 			if (!SetupController()) { return; }
 			ATestTimedUsePawn* Pawn = PossessPawn();
 			if (!Pawn) { return; }
@@ -393,7 +389,6 @@ void FOpenInventoryInputSpec::Define()
 		//           secondary interaction (default false) -> the open line turns red.
 		It("Criterion 8: the placed remote opens the screen on Inventory on the right click even if Servants was remembered", [this]()
 		{
-			AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1); // a refusal may log
 			if (!SetupController()) { return; }
 			ATestTimedUsePawn* Pawn = PossessPawn();
 			AInventoryRemote* Remote = World->SpawnActor<AInventoryRemote>(AInventoryRemote::StaticClass(), FTransform::Identity);
