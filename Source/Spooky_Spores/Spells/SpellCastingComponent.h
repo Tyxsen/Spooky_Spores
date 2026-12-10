@@ -34,7 +34,7 @@ private:
 	float SpellDamage = 10.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Spell")
-	float SpellManaCost = 20.0f;
+	float SpellManaCost = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Spell")
 	float HitDelay = 0.2f; // Needs to be set when there'll be an anim

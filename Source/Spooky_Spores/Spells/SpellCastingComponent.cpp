@@ -10,9 +10,6 @@
 USpellCastingComponent::USpellCastingComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-
-	// The basic attack is free (it breaks stone, wood and crops); a spell can set a cost in the editor
-	SpellManaCost = 0.0f;
 }
 
 bool USpellCastingComponent::TryCastSpell()
