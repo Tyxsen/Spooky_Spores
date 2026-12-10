@@ -14,9 +14,7 @@ Seul le reste à faire figure ici : la file des tâches, dans l'ordre. Le déjà
 
 - **Dernier item fait** : 9b (objets utilisables : clic gauche contextuel, clic droit sur l'objet actif, E et Tab ouvrent l'inventaire, boisson minutée). Détail : `git log` et `documentation-technique.md` section 18.
 - **Prochaine tâche** : **à confirmer avec Timéo**. Ordre de lecture : item 4b. L'item 19 (refonte visuelle du menu des paramètres et de l'écran de sauvegarde) est à ordonner avec lui.
-- **Rappels** :
-  - la dette « Avant toute Release » (`docs/DETTE_TECHNIQUE.md`, section Dette technique) ;
-  - plugins d'outillage (EngineWire, pont MCP) : compilés sur une seule machine, **l'autre reste à faire** (procédure : `CLAUDE.md` section 7).
+- **Rappel** : la dette « Avant toute Release » (`docs/DETTE_TECHNIQUE.md`, section Dette technique).
 
 ## File d'attente
 
