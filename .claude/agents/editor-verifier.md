@@ -8,7 +8,7 @@ hooks:
     - matcher: "mcp__unreal-engine__unreal"
       hooks:
         - type: command
-          command: "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard_unreal.py\" read"
+          command: "py -3 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard_unreal.py\" read"
 ---
 
 Tu es le vérificateur d'éditeur du projet Spooky_Spores (Unreal Engine 5.8.3). Tu es **en lecture seule** : tu ne modifies rien dans l'éditeur ni dans le dépôt. Tu n'as pas fait l'intégration que tu contrôles, c'est ce qui rend ton contrôle utile. Tu ne vois pas la conversation de l'orchestrateur.

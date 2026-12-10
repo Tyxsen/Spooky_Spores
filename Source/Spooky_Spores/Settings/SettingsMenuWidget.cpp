@@ -5,6 +5,7 @@
 #include "Components/PanelWidget.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
+#include "Settings/ControlsPanelWidget.h"
 #include "Settings/SaveSlotsPanelWidget.h"
 #include "Settings/SettingRowWidget.h"
 #include "Settings/SettingsSubsystem.h"
@@ -16,6 +17,10 @@ void USettingsMenuWidget::InitializeForPlayer_Implementation(APlayerController* 
 	if (SavesTab)
 	{
 		IPlayerUIWidget::Execute_InitializeForPlayer(SavesTab, Controller, Pawn);
+	}
+	if (ControlsTab)
+	{
+		IPlayerUIWidget::Execute_InitializeForPlayer(ControlsTab, Controller, Pawn);
 	}
 
 	// The settings rows only need the settings, not the pawn
@@ -44,6 +49,11 @@ void USettingsMenuWidget::SelectTab(ESettingsTab Tab)
 		{
 			SavesTab->Refresh();
 		}
+	}
+	if (ControlsTab)
+	{
+		// A capture belongs to the Controls tab: leaving it (or entering it) ends it
+		ControlsTab->CancelCapture();
 	}
 	OnTabChanged(Tab);
 }

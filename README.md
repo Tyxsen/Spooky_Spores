@@ -51,13 +51,15 @@ Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir
 
 Caméra en **première personne**, choisie pour maximiser l'immersion du joueur dans l'univers et le personnage. Positionnée à hauteur d'un humain d'1m80, elle facilite les interactions avec les champs, les établis, et l'environnement en général (le joueur interagit en regardant un objet et en cliquant).
 
-- FOV par défaut : **100°**, réglable de 60° à 120° dans le menu des paramètres (touche **Échap**). Le jeu est en pause quand le menu est ouvert : le nouveau FOV n'est visible qu'à la reprise. Le même menu a un second onglet, **Sauvegardes** (voir plus bas)
+- FOV par défaut : **100°**, réglable de 60° à 120° dans le menu des paramètres (touche **Échap**). Le jeu est en pause quand le menu est ouvert : le nouveau FOV n'est visible qu'à la reprise. Le même menu a deux autres onglets, **Sauvegardes** et **Contrôles** (voir plus bas)
 
 ### Controls
 
+Les touches ci-dessous sont les **touches par défaut** : le joueur les remappe dans l'onglet **Contrôles** du menu des paramètres (voir plus bas). Ne sont pas remappables : Échap, la molette, le regard à la souris, la manette, les clics lus par l'interface de l'inventaire (clic droit sur une pile, Maj + clic).
+
 | Action | Touche |
 |---|---|
-| Déplacement | Z Q S D |
+| Déplacement (les flèches ne déplacent pas) | Z Q S D |
 | Sauter | Espace |
 | Courir | Maj gauche |
 | Regarder autour de soi | Souris |
@@ -76,7 +78,13 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 | Barre de raccourcis : choisir directement un emplacement. Dans l'inventaire, la même touche échange le slot survolé avec cet emplacement de la barre (fusion si même type ; sans effet pendant qu'une pile est au curseur). La télécommande n'est ni divisible ni jetable | 1 à 9 (en AZERTY, la touche chiffre ou la touche non shiftée) |
 | Basculer vue joueur ↔ vue de gestion (top-down) | Touche à définir |
 
-L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son et le remappage des touches y seront ajoutés plus tard.
+L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son y sera ajouté plus tard.
+
+**Remappage des touches** (onglet **Contrôles**) : une ligne par action, deux sections (Exploration : déplacement, saut, course, action principale, objet actif, ouvrir l'inventaire, ouvrir les serviteurs, barre 1 à 9 ; Inventaire : jeter 1 objet, échanger avec la barre 1 à 9).
+- Cliquer sur la touche d'une ligne, puis appuyer sur la nouvelle touche (clavier ; souris : clic gauche, droit, milieu et touches latérales, seulement pour les actions de la section Exploration). Échap annule la capture sans fermer le menu. Refusées : Échap, `²` (console), manette. « Par défaut » restaure une ligne, « Tout réinitialiser » toutes, « Disposition QWERTY (WASD) » remplace les quatre touches de déplacement.
+- Un chiffre de la barre est une seule ligne (la touche chiffre et la touche non shiftée AZERTY correspondante) ; « Jeter toute la pile » suit la touche de « Jeter 1 objet » (avec Ctrl) ; fermer l'inventaire suit les touches d'ouverture.
+- Les changements ne s'appliquent qu'au clic sur **Sauvegarder** (bouton fixe en haut à droite) et sont abandonnés si le menu est fermé avant. Même touche sur deux actions du même contexte : sauvegarde impossible, la raison est affichée. Même touche sur deux actions d'une même section mais de contextes d'input différents (ex. « Ouvrir l'inventaire », dont la touche ferme aussi l'écran, et « Jeter 1 objet ») : simple avertissement, une seule des deux actions fonctionnera. Une même touche dans deux sections (ex. Exploration et Inventaire) ne gêne pas.
+- Les touches sont écrites dans `Saved/Settings/KeyBindings.txt` (seulement celles qui diffèrent du défaut).
 
 **Sauvegardes** (onglet Sauvegardes du menu, touche **Échap**) : trois emplacements manuels et un emplacement automatique.
 - Emplacement vide : *Créer*. Emplacement occupé : *Charger*, *Écraser* ou *Supprimer*. Chaque emplacement affiche la date de sa dernière sauvegarde, le nombre de vagues terminées, le nombre de serviteurs et le temps de jeu.

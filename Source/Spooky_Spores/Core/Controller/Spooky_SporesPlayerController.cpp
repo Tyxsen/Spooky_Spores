@@ -16,7 +16,10 @@
 #include "InputActionValue.h"
 #include "Input/InputContextDefinition.h"
 #include "Input/InputContextStack.h"
+#include "Engine/GameInstance.h"
 #include "Items/TimedUseComponent.h"
+#include "KeyBindings/KeyBindingCatalog.h"
+#include "KeyBindings/KeyBindingsSubsystem.h"
 #include "UI/InventoryScreenWidget.h"
 #include "InputAction.h"
 #include "UI/PlayerUIWidget.h"
@@ -79,6 +82,14 @@ void ASpooky_SporesPlayerController::SetupInputComponent()
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
 	{
+		// Key bindings before the gameplay context: the IMC copies are created when the context is pushed. SetupInputComponent can run again: no duplicate binding.
+		if (UKeyBindingsSubsystem* KeyBindings = GetKeyBindings())
+		{
+			KeyBindings->SetCatalog(KeyBindingCatalog);
+			KeyBindings->OnBindingsApplied.RemoveAll(this);
+			KeyBindings->OnBindingsApplied.AddUObject(this, &ASpooky_SporesPlayerController::HandleBindingsApplied);
+		}
+
 		// Gameplay context first, through the stack (before BeginPlay creates the widgets). SetupInputComponent can run again: no duplicate push.
 		if (GameplayContext && !InputContextStack->IsActive(GameplayContext))
 		{
@@ -420,6 +431,13 @@ void ASpooky_SporesPlayerController::HandleToggleInput(FName Id)
 
 void ASpooky_SporesPlayerController::HandleEscapeInput()
 {
+	// A capture of the Controls tab ends on Escape: Slate and Enhanced Input may handle that same press in either order
+	const UKeyBindingsSubsystem* KeyBindings = GetKeyBindings();
+	if (KeyBindings && KeyBindings->IsEscapeGuardActive())
+	{
+		return;
+	}
+
 	// The Escape menu itself first, whatever its context (non exclusive or none): Escape closes it. One press = one action.
 	if (OpenUIIds.Contains(EscapeMenuId))
 	{
@@ -491,6 +509,12 @@ void ASpooky_SporesPlayerController::HandleActiveMappingsChanged(const TArray<FA
 
 void ASpooky_SporesPlayerController::ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd)
 {
+	// The copy follows the committed keys of the player. Add and remove get the same pointer (one copy per IMC).
+	if (UKeyBindingsSubsystem* KeyBindings = GetKeyBindings())
+	{
+		IMC = KeyBindings->ResolveIMC(IMC);
+	}
+
 	// Default FModifyContextOptions: bIgnoreAllPressedKeysUntilRelease is true, so the key that triggers the change does not act twice.
 	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 	{
@@ -502,6 +526,20 @@ void ASpooky_SporesPlayerController::ApplyMappingContext(const UInputMappingCont
 		{
 			Subsystem->RemoveMappingContext(IMC);
 		}
+	}
+}
+
+UKeyBindingsSubsystem* ASpooky_SporesPlayerController::GetKeyBindings() const
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	return GameInstance ? GameInstance->GetSubsystem<UKeyBindingsSubsystem>() : nullptr;
+}
+
+void ASpooky_SporesPlayerController::HandleBindingsApplied()
+{
+	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		Subsystem->RequestRebuildControlMappings();
 	}
 }
 
