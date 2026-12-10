@@ -121,6 +121,20 @@ public:
 	}
 };
 
+// A longer drink (0.6 s): the second right click comes late enough for a restarted timer to end clearly after the original one.
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestLongPotionBehavior : public UTestShortPotionBehavior
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	UTestLongPotionBehavior()
+	{
+		DrinkDuration = 0.6f;
+	}
+};
+
 UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
 class UTestRedirectPotionBehavior : public UTestShortPotionBehavior
 {
@@ -495,6 +509,24 @@ namespace ItemUseTest
 		{
 			Wrapper.TickTestWorld(0.1f);
 		}
+	}
+
+	// Ticks (0.1 s each) until Done() is true, at most MaxSteps ticks. Returns Done(). OutSteps = ticks really made.
+	// A timer armed between two ticks of this harness fires up to two ticks late (see TimerArmLatencyTicks in SaveSpecHelpers.h):
+	// a positive outcome waits for its condition, only an ABSENCE of effect uses a fixed number of ticks (>= duration + 2 ticks).
+	inline bool AdvanceUntil(FTestWorldWrapper& Wrapper, TFunctionRef<bool()> Done, int32 MaxSteps = 12, int32* OutSteps = nullptr)
+	{
+		int32 Steps = 0;
+		while (!Done() && Steps < MaxSteps)
+		{
+			Wrapper.TickTestWorld(0.1f);
+			++Steps;
+		}
+		if (OutSteps != nullptr)
+		{
+			*OutSteps = Steps;
+		}
+		return Done();
 	}
 }
 

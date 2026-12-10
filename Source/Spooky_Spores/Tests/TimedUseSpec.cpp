@@ -109,7 +109,7 @@ void FTimedUseSpec::Define()
 		TestEqual(TEXT("the callback has not run yet"), FirstCompleted, 0);
 		TestEqual(TEXT("nothing finished yet"), Listener->Finished.Num(), 0);
 
-		Advance(3);
+		ItemUseTest::AdvanceUntil(*Fx.Wrapper, [this]() { return !Pawn->TimedUse->IsBusy(); });
 		TestFalse(TEXT("not busy any more"), Pawn->TimedUse->IsBusy());
 		TestEqual(TEXT("the callback ran once"), FirstCompleted, 1);
 		TestEqual(TEXT("OnTimedUseFinished(true) once"), Listener->CountFinished(true), 1);
@@ -126,15 +126,18 @@ void FTimedUseSpec::Define()
 	It("Criterion 5: Begin while busy is refused and does not disturb the running use", [this]()
 	{
 		if (!SpawnPawn()) { return; }
-		// Timing: original use over after 5 ticks (one-tick margin of the test world), a timer restarted at tick 2 would end around tick 7.
-		TestTrue(TEXT("first Begin"), Pawn->TimedUse->Begin(0.35f, CountInto(&FirstCompleted)));
-		Advance(2);
-		TestFalse(TEXT("second Begin while busy is refused"), Pawn->TimedUse->Begin(0.35f, CountInto(&SecondCompleted), true));
+		// Timing (a timer armed between two ticks of the test world fires up to 2 ticks late): a 0.6 s use armed at tick 0 ends at tick 8
+		// (9 at worst). The refused Begin comes at tick 5; a timer restarted there would end around tick 13. The original use must be over
+		// by tick 9 in total.
+		TestTrue(TEXT("first Begin"), Pawn->TimedUse->Begin(0.6f, CountInto(&FirstCompleted)));
+		Advance(5);
+		TestFalse(TEXT("second Begin while busy is refused"), Pawn->TimedUse->Begin(0.6f, CountInto(&SecondCompleted), true));
 		TestEqual(TEXT("a refused Begin announces nothing"), Listener->StartedCount, 1);
 		TestFalse(TEXT("and does not turn the movement lock on"), Pawn->TimedUse->IsMovementBlocked());
 
-		Advance(3);
-		TestFalse(TEXT("the first use ended on time"), Pawn->TimedUse->IsBusy());
+		int32 Steps = 0;
+		ItemUseTest::AdvanceUntil(*Fx.Wrapper, [this]() { return !Pawn->TimedUse->IsBusy(); }, 12, &Steps);
+		TestTrue(*FString::Printf(TEXT("the first use ended on time (tick %d, 9 at most)"), 5 + Steps), 5 + Steps <= 9 && !Pawn->TimedUse->IsBusy());
 		TestEqual(TEXT("the first callback ran"), FirstCompleted, 1);
 		TestEqual(TEXT("the refused callback never runs"), SecondCompleted, 0);
 	});
@@ -172,7 +175,7 @@ void FTimedUseSpec::Define()
 		TestEqual(TEXT("no late completion event"), Listener->Finished.Num(), 1);
 
 		TestTrue(TEXT("a new use can start after a cancel"), Pawn->TimedUse->Begin(0.35f, CountInto(&SecondCompleted)));
-		Advance(5);
+		ItemUseTest::AdvanceUntil(*Fx.Wrapper, [this]() { return SecondCompleted >= 1; });
 		TestEqual(TEXT("and it completes normally"), SecondCompleted, 1);
 	});
 
@@ -200,7 +203,7 @@ void FTimedUseSpec::Define()
 
 		Pawn->TimedUse->Begin(0.35f, CountInto(&FirstCompleted), true);
 		TestTrue(TEXT("a use with the flag blocks the movement"), Pawn->TimedUse->IsMovementBlocked());
-		Advance(5);
+		ItemUseTest::AdvanceUntil(*Fx.Wrapper, [this]() { return !Pawn->TimedUse->IsMovementBlocked(); });
 		TestFalse(TEXT("the lock is released by the end"), Pawn->TimedUse->IsMovementBlocked());
 	});
 
@@ -217,11 +220,11 @@ void FTimedUseSpec::Define()
 		TestTrue(TEXT("harness: slot 1 becomes active"), Fx.Hotbar->SetActiveSlot(1));
 		TestFalse(TEXT("the change cancelled the use"), Pawn->TimedUse->IsBusy());
 		TestEqual(TEXT("OnTimedUseFinished(false) once"), Listener->CountFinished(false), 1);
-		Advance(5);
+		Advance(8); // non-effect: clearly beyond duration + timer latency
 		TestEqual(TEXT("the callback never ran"), FirstCompleted, 0);
 
 		Pawn->TimedUse->Begin(0.35f, CountInto(&SecondCompleted));
-		Advance(5);
+		ItemUseTest::AdvanceUntil(*Fx.Wrapper, [this]() { return SecondCompleted >= 1; });
 		TestEqual(TEXT("second use completed"), SecondCompleted, 1);
 		const int32 EventsAfterEnd = Listener->Finished.Num();
 		TestTrue(TEXT("harness: slot 2 becomes active"), Fx.Hotbar->SetActiveSlot(2));

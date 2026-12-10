@@ -156,7 +156,9 @@ BEGIN_DEFINE_SPEC(FItemUseSpec, "SpookySpores.ItemUse.Character",
 	// Fills the bar (but the active slot 0 and the Remote slot 8) and the whole inventory with full stacks of bones.
 	bool FillEverythingButActiveSlot();
 	// Potion behavior of the test catalog, a player with Potions potions in slot 0, health at HealthRatio, a listener on the timed use.
-	bool SetupDrink(int32 Potions, float HealthRatio);
+	bool SetupDrink(int32 Potions, float HealthRatio, UClass* PotionBehavior = nullptr);
+	// Ticks until Done() (bounded): the test world fires timers up to two ticks late, so a positive outcome waits for its condition.
+	bool AdvanceUntil(TFunctionRef<bool()> Done, int32 MaxSteps = 12, int32* OutSteps = nullptr);
 	UTimedUseComponent* TimedUse() const;
 	ATestUseTarget* SpawnUseTarget(double X);
 	ATestAttackTarget* SpawnAttackTarget(double X);
@@ -199,6 +201,11 @@ bool FItemUseSpec::SpawnPlayer(UClass* Class)
 void FItemUseSpec::Advance(int32 Steps)
 {
 	ItemUseTest::Advance(*Fx.Base.Wrapper, Steps);
+}
+
+bool FItemUseSpec::AdvanceUntil(TFunctionRef<bool()> Done, int32 MaxSteps, int32* OutSteps)
+{
+	return ItemUseTest::AdvanceUntil(*Fx.Base.Wrapper, Done, MaxSteps, OutSteps);
 }
 
 void FItemUseSpec::Settle()
@@ -248,13 +255,13 @@ UTimedUseComponent* FItemUseSpec::TimedUse() const
 	return Player != nullptr ? Player->FindComponentByClass<UTimedUseComponent>() : nullptr;
 }
 
-bool FItemUseSpec::SetupDrink(int32 Potions, float HealthRatio)
+bool FItemUseSpec::SetupDrink(int32 Potions, float HealthRatio, UClass* PotionBehavior)
 {
 	if (!RequireReady())
 	{
 		return false;
 	}
-	Catalog->SetBehavior(EResourceType::Potion, UTestShortPotionBehavior::StaticClass());
+	Catalog->SetBehavior(EResourceType::Potion, PotionBehavior != nullptr ? PotionBehavior : UTestShortPotionBehavior::StaticClass());
 	if (!SpawnPlayer() || !Stock(EResourceType::Potion, Potions, 0))
 	{
 		return false;
@@ -668,7 +675,7 @@ void FItemUseSpec::Define()
 			ExpectRatio(TEXT("before the end"), Player->Health, 0.5f);
 			TestEqual(TEXT("before the end: no potion spent"), AmountAt(0), 3);
 
-			Advance(3);
+			AdvanceUntil([this]() { return !TimedUse()->IsBusy(); });
 			TestFalse(TEXT("the drink is over"), TimedUse()->IsBusy());
 			ExpectRatio(TEXT("after the end: +30 of 100"), Player->Health, 0.8f);
 			TestEqual(TEXT("after the end: one potion spent"), AmountAt(0), 2);
@@ -681,7 +688,7 @@ void FItemUseSpec::Define()
 		{
 			if (!SetupDrink(3, 0.9f)) { return; }
 			Player->CallUseActiveItem();
-			Advance(5);
+			AdvanceUntil([this]() { return !TimedUse()->IsBusy(); });
 			ExpectRatio(TEXT("capped"), Player->Health, 1.0f);
 			TestEqual(TEXT("the potion was spent"), AmountAt(0), 2);
 		});
@@ -692,7 +699,7 @@ void FItemUseSpec::Define()
 		{
 			if (!SetupDrink(1, 0.5f)) { return; }
 			Player->CallUseActiveItem();
-			Advance(5);
+			AdvanceUntil([this]() { return !TimedUse()->IsBusy(); });
 			TestTrue(TEXT("the slot is empty"), IsSlotEmpty(0));
 			TestEqual(TEXT("it is still active"), Fx.Base.Hotbar->GetActiveSlot(), 0);
 
@@ -737,19 +744,22 @@ void FItemUseSpec::Define()
 		});
 
 		// Spec: "un second clic droit pendant la boisson ne lance pas une seconde boisson" (and the click is ignored: no restart of the timer).
-		// Timing: the drink lasts 0.35 s but the test world timer needs one more tick than the arithmetic says (observed: over after 5 ticks of 0.1 s,
-		//         still running after 4). The second click comes after 2 ticks; at 5 ticks the first drink must be over. A restart at tick 2 would
-		//         end around tick 7: still drinking at tick 5.
-		// Mutation (critical): the click while drinking starts a new timer / a second drink -> the "over at 0.4 s" or the Started count red.
+		// Timing (the test world fires a timer armed between two ticks up to 2 ticks late): a 0.6 s drink armed at tick 0 ends at tick 8 (9 at
+		//         worst). The second click comes at tick 5; a timer restarted there would end around tick 13. The first drink must therefore
+		//         be over by tick 9 in total.
+		// Mutation (critical): the click while drinking starts a new timer / a second drink (or restarts the running one) -> the drink ends
+		//         after tick 9 (the "ended on time" line) or a second Started event arrives (the count line): red.
 		It("Criterion 5: a second right click during the drink is ignored", [this]()
 		{
-			if (!SetupDrink(3, 0.5f)) { return; }
+			if (!SetupDrink(3, 0.5f, UTestLongPotionBehavior::StaticClass())) { return; }
 			Player->CallUseActiveItem();
-			Advance(2);
+			Advance(5);
+			if (!TestTrue(TEXT("precondition: still drinking at tick 5"), TimedUse()->IsBusy())) { return; }
 			Player->CallUseActiveItem();
 			TestEqual(TEXT("still a single drink announced"), TimedListener->StartedCount, 1);
-			Advance(3);
-			TestFalse(TEXT("the first drink ended on time"), TimedUse()->IsBusy());
+			int32 Steps = 0;
+			AdvanceUntil([this]() { return !TimedUse()->IsBusy(); }, 12, &Steps);
+			TestTrue(*FString::Printf(TEXT("the first drink ended on time (tick %d of the original timer, 9 at most)"), 5 + Steps), 5 + Steps <= 9 && !TimedUse()->IsBusy());
 			ExpectRatio(TEXT("healed once"), Player->Health, 0.8f);
 			TestEqual(TEXT("one potion spent"), AmountAt(0), 2);
 		});
@@ -789,7 +799,7 @@ void FItemUseSpec::Define()
 			GetMutableDefault<UTestRedirectPotionBehavior>()->Redirect = Heart->Health;
 
 			Player->CallUseActiveItem();
-			Advance(5);
+			AdvanceUntil([this]() { return !TimedUse()->IsBusy(); });
 			ExpectRatio(TEXT("the redirected component is healed"), Heart->Health, 0.8f);
 			ExpectRatio(TEXT("the player health is not"), Player->Health, 0.5f);
 			TestEqual(TEXT("the potion was spent"), AmountAt(0), 2);
@@ -816,7 +826,7 @@ void FItemUseSpec::Define()
 			Player->CallPrimaryAction();
 			TestFalse(TEXT("the drink is cancelled"), TimedUse()->IsBusy());
 			TestEqual(TEXT("OnTimedUseFinished(false) once"), TimedListener->CountFinished(false), 1);
-			Advance(3);
+			AdvanceUntil([Dummy]() { return Dummy->Health->GetHealthPercent() < 1.0f; });
 			ExpectRatio(TEXT("the attack landed"), Dummy->Health, AfterHit);
 			Advance(5);
 			ExpectRatio(TEXT("nothing was healed"), Player->Health, 0.5f);
@@ -841,7 +851,7 @@ void FItemUseSpec::Define()
 			Player->CallPrimaryAction();
 			TestTrue(TEXT("the refused attack did not cancel the drink"), TimedUse()->IsBusy());
 			TestEqual(TEXT("no OnTimedUseFinished yet"), TimedListener->Finished.Num(), 0);
-			Advance(5);
+			AdvanceUntil([this]() { return !TimedUse()->IsBusy(); });
 			ExpectRatio(TEXT("the drink completed"), Player->Health, 0.8f);
 			TestEqual(TEXT("one potion spent"), AmountAt(0), 2);
 		});
@@ -919,7 +929,7 @@ void FItemUseSpec::Define()
 			TestEqual(TEXT("during the drink: the camera still turns (yaw)"), Player->AimYaw, 3.0f, 0.0001f);
 			TestEqual(TEXT("during the drink: the camera still turns (pitch)"), Player->AimPitch, 2.0f, 0.0001f);
 
-			Advance(5);
+			AdvanceUntil([this]() { return !TimedUse()->IsBusy(); });
 			if (!TestFalse(TEXT("the drink is over"), TimedUse()->IsBusy())) { return; }
 			Player->CallMove(0.0f, 1.0f);
 			TestFalse(TEXT("after the end: DoMove works again"), Player->GetPendingMovementInputVector().IsNearlyZero());
@@ -986,14 +996,14 @@ void FItemUseSpec::Define()
 				|| !AimAt(Field)) { return; }
 
 			Player->CallPrimaryAction();
-			Advance(4); // beyond the hit delay of an attack
+			Advance(6); // a hit lands at most 0.4 s after the click: 6 ticks is clearly beyond
 			FieldPlotTest::ExpectState(*this, TEXT("growing field"), Field, EFieldState::Growing);
 			ExpectRatio(TEXT("growing field: no damage"), Field->Health, 1.0f);
 
 			FieldPlotTest::SetState(Field, EFieldState::Empty);
 			Advance(6); // the swing cooldown of a wrongly started attack is over
 			Player->CallPrimaryAction();
-			Advance(4);
+			Advance(6);
 			FieldPlotTest::ExpectState(*this, TEXT("empty field"), Field, EFieldState::Empty);
 			ExpectRatio(TEXT("empty field: no damage"), Field->Health, 1.0f);
 			TestEqual(TEXT("no drop"), FieldPlotTest::CountDrops(Fx.Base.World), 0);
@@ -1012,7 +1022,7 @@ void FItemUseSpec::Define()
 			Settle();
 
 			Player->CallPrimaryAction();
-			Advance(3);
+			AdvanceUntil([Dummy]() { return Dummy->Health->GetHealthPercent() < 1.0f; });
 			ExpectRatio(TEXT("the target took SpellDamage"), Dummy->Health, AfterHit);
 		});
 
@@ -1031,7 +1041,7 @@ void FItemUseSpec::Define()
 			Settle();
 
 			Player->CallPrimaryAction();
-			Advance(3);
+			AdvanceUntil([Dummy]() { return Dummy->Health->GetHealthPercent() < 1.0f; });
 			ExpectRatio(TEXT("the attack landed"), Dummy->Health, AfterHit);
 			TestTrue(TEXT("the mana did not go down (it only regenerates)"), ManaPlayer->Mana->GetManaRatio() >= Before - 0.001f);
 		});
@@ -1049,19 +1059,19 @@ void FItemUseSpec::Define()
 
 			Target->PrimaryResult = EPrimaryInteractResult::Claimed;
 			Player->CallPrimaryAction();
-			Advance(4);
+			Advance(6);
 			TestEqual(TEXT("Claimed: the target was asked once"), Target->PrimaryCalls, 1);
 			ExpectRatio(TEXT("Claimed: no attack"), Target->Health, 1.0f);
 
 			Target->PrimaryResult = EPrimaryInteractResult::Performed;
 			Player->CallPrimaryAction();
-			Advance(4);
+			Advance(6);
 			TestEqual(TEXT("Performed: the target was asked again"), Target->PrimaryCalls, 2);
 			ExpectRatio(TEXT("Performed: no attack"), Target->Health, 1.0f);
 
 			Target->PrimaryResult = EPrimaryInteractResult::Ignored;
 			Player->CallPrimaryAction();
-			Advance(4);
+			AdvanceUntil([Target]() { return Target->Health->GetHealthPercent() < 1.0f; });
 			TestEqual(TEXT("Ignored: the target was asked a third time"), Target->PrimaryCalls, 3);
 			ExpectRatio(TEXT("Ignored: the click became an attack"), Target->Health, AfterHit);
 		});
