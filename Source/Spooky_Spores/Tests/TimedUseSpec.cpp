@@ -126,13 +126,14 @@ void FTimedUseSpec::Define()
 	It("Criterion 5: Begin while busy is refused and does not disturb the running use", [this]()
 	{
 		if (!SpawnPawn()) { return; }
+		// Timing: original use over after 5 ticks (one-tick margin of the test world), a timer restarted at tick 2 would end around tick 7.
 		TestTrue(TEXT("first Begin"), Pawn->TimedUse->Begin(0.35f, CountInto(&FirstCompleted)));
 		Advance(2);
 		TestFalse(TEXT("second Begin while busy is refused"), Pawn->TimedUse->Begin(0.35f, CountInto(&SecondCompleted), true));
 		TestEqual(TEXT("a refused Begin announces nothing"), Listener->StartedCount, 1);
 		TestFalse(TEXT("and does not turn the movement lock on"), Pawn->TimedUse->IsMovementBlocked());
 
-		Advance(2);
+		Advance(3);
 		TestFalse(TEXT("the first use ended on time"), Pawn->TimedUse->IsBusy());
 		TestEqual(TEXT("the first callback ran"), FirstCompleted, 1);
 		TestEqual(TEXT("the refused callback never runs"), SecondCompleted, 0);

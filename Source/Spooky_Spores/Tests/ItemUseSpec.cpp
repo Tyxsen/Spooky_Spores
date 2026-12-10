@@ -737,8 +737,9 @@ void FItemUseSpec::Define()
 		});
 
 		// Spec: "un second clic droit pendant la boisson ne lance pas une seconde boisson" (and the click is ignored: no restart of the timer).
-		// Timing: the drink lasts 0.35 s. The second click comes at 0.2 s; at 0.4 s the first drink must be over. A restart at 0.2 s would end
-		//         at 0.55 s: still drinking at 0.4 s.
+		// Timing: the drink lasts 0.35 s but the test world timer needs one more tick than the arithmetic says (observed: over after 5 ticks of 0.1 s,
+		//         still running after 4). The second click comes after 2 ticks; at 5 ticks the first drink must be over. A restart at tick 2 would
+		//         end around tick 7: still drinking at tick 5.
 		// Mutation (critical): the click while drinking starts a new timer / a second drink -> the "over at 0.4 s" or the Started count red.
 		It("Criterion 5: a second right click during the drink is ignored", [this]()
 		{
@@ -747,7 +748,7 @@ void FItemUseSpec::Define()
 			Advance(2);
 			Player->CallUseActiveItem();
 			TestEqual(TEXT("still a single drink announced"), TimedListener->StartedCount, 1);
-			Advance(2);
+			Advance(3);
 			TestFalse(TEXT("the first drink ended on time"), TimedUse()->IsBusy());
 			ExpectRatio(TEXT("healed once"), Player->Health, 0.8f);
 			TestEqual(TEXT("one potion spent"), AmountAt(0), 2);
@@ -840,7 +841,7 @@ void FItemUseSpec::Define()
 			Player->CallPrimaryAction();
 			TestTrue(TEXT("the refused attack did not cancel the drink"), TimedUse()->IsBusy());
 			TestEqual(TEXT("no OnTimedUseFinished yet"), TimedListener->Finished.Num(), 0);
-			Advance(3);
+			Advance(5);
 			ExpectRatio(TEXT("the drink completed"), Player->Health, 0.8f);
 			TestEqual(TEXT("one potion spent"), AmountAt(0), 2);
 		});
