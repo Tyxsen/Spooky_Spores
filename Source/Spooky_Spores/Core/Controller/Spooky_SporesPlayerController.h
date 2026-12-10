@@ -15,6 +15,8 @@ class UInputContextDefinition;
 class UInputContextStack;
 class UInputMappingContext;
 class UInventoryCursorSubsystem;
+class UKeyBindingCatalog;
+class UKeyBindingsSubsystem;
 struct FActiveInputMapping;
 struct FInputActionValue;
 class UUserWidget;
@@ -106,9 +108,11 @@ protected:
 	virtual void ApplyModalState(bool bModal);
 
 	// Adds or removes one mapping context in the local player's Enhanced Input subsystem (no-op without a local player). Test seam.
+	// The IMC added is the key-remapped copy of the key bindings subsystem (the same copy is removed later).
 	virtual void ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd);
 
 	// Escape: closes EscapeMenuId if open, else the open exclusive screen if there is one, otherwise opens EscapeMenuId. One press = one action.
+	// Ignored while a key capture of the Controls tab runs or has just ended (the same key press ends the capture).
 	void HandleEscapeInput();
 
 	// E: opens the inventory screen on the Inventory tab. Does nothing if the screen refuses to open (closing is the screen's toggle action).
@@ -127,6 +131,12 @@ protected:
 	void HandleDropStackInput();
 
 private:
+
+	// The key bindings subsystem of the game instance, nullptr outside a game
+	UKeyBindingsSubsystem* GetKeyBindings() const;
+
+	// The remapped keys were applied to the IMC copies: asks Enhanced Input to rebuild the control mappings
+	void HandleBindingsApplied();
 
 	// Applies the diff of the stack: removals first, then additions
 	void HandleActiveMappingsChanged(const TArray<FActiveInputMapping>& Removed, const TArray<FActiveInputMapping>& Added);
@@ -184,6 +194,10 @@ protected:
 	// Widgets created at BeginPlay (local controllers only). Filled in the child Blueprint.
 	UPROPERTY(EditAnywhere, Category = "UI")
 	TArray<FUIWidgetEntry> UIEntries;
+
+	// The remappable rows of the Controls tab (DA_KeyBindingCatalog). Given to the key bindings subsystem before the gameplay context is pushed.
+	UPROPERTY(EditAnywhere, Category = "Input|Key Bindings")
+	TObjectPtr<UKeyBindingCatalog> KeyBindingCatalog = nullptr;
 
 	// Context pushed when the local controller sets up its input, before the widgets are created.
 	UPROPERTY(EditAnywhere, Category = "Input|Contexts")
