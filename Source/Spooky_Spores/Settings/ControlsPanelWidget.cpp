@@ -52,7 +52,7 @@ void UControlsPanelWidget::RebuildRows()
 			UKeyBindingRowWidget* RowWidget = CreateRowWidget();
 			if (!RowWidget) continue;
 
-			RowWidget->Setup(Row.Id);
+			RowWidget->Setup(KeyBindings.Get(), Row.Id);
 			RowWidgets.Add(RowWidget);
 		}
 	}

@@ -10,8 +10,8 @@ class UKeyBindingsSubsystem;
 
 /**
  * One line of the Controls tab (parent of WBP_KeyBindingRow): the name of an action and its key button. The panel creates it,
- * gives it its row Id and asks it to refresh at every change. The Blueprint child only does the layout: it reads the keys
- * and the conflicts from the subsystem (GetKeyBindings) and starts the capture from the button OnClicked (BeginCapture).
+ * gives it the subsystem and its row Id, and asks it to refresh at every change. The Blueprint child only does the layout: it reads the keys
+ * and the conflicts from the subsystem (GetBindings) and starts the capture from the button OnClicked (BeginCapture).
  * The row buttons must not be focusable (a focused button swallows the key of the capture).
  */
 UCLASS(Abstract)
@@ -22,9 +22,9 @@ class SPOOKY_SPORES_API UKeyBindingRowWidget : public UUserWidget
 // -----------FUNCTIONS-----------
 public:
 
-	// Stores the Id of the row it displays, then refreshes
+	// Receives its dependencies: the subsystem and the Id of the row it displays. Then refreshes.
 	UFUNCTION(BlueprintCallable, Category = "KeyBindings|UI")
-	void Setup(FName InRowId);
+	void Setup(UKeyBindingsSubsystem* InBindings, FName InRowId);
 
 	// Fires OnRowRefreshed. Called by the panel whenever the pending keys, the capture or the conflicts change.
 	void RefreshRow();
@@ -32,9 +32,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "KeyBindings|UI")
 	FName GetRowId() const;
 
-	// The key bindings subsystem of the owning player's game instance, nullptr outside a game
+	// The subsystem given to Setup (nullptr before)
 	UFUNCTION(BlueprintPure, Category = "KeyBindings|UI")
-	UKeyBindingsSubsystem* GetKeyBindings() const;
+	UKeyBindingsSubsystem* GetBindings() const;
 
 protected:
 
@@ -47,4 +47,7 @@ private:
 
 	UPROPERTY(VisibleInstanceOnly, Category = "KeyBindings|UI", meta = (AllowPrivateAccess = "true"))
 	FName RowId = NAME_None;
+
+	// Weak: the row must not keep the game instance alive
+	TWeakObjectPtr<UKeyBindingsSubsystem> Bindings;
 };

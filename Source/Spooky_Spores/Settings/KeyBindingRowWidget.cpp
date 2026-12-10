@@ -2,12 +2,11 @@
 
 #include "Settings/KeyBindingRowWidget.h"
 
-#include "Engine/GameInstance.h"
-#include "GameFramework/PlayerController.h"
 #include "KeyBindings/KeyBindingsSubsystem.h"
 
-void UKeyBindingRowWidget::Setup(FName InRowId)
+void UKeyBindingRowWidget::Setup(UKeyBindingsSubsystem* InBindings, FName InRowId)
 {
+	Bindings = InBindings;
 	RowId = InRowId;
 	RefreshRow();
 }
@@ -22,9 +21,7 @@ FName UKeyBindingRowWidget::GetRowId() const
 	return RowId;
 }
 
-UKeyBindingsSubsystem* UKeyBindingRowWidget::GetKeyBindings() const
+UKeyBindingsSubsystem* UKeyBindingRowWidget::GetBindings() const
 {
-	const APlayerController* Controller = GetOwningPlayer();
-	const UGameInstance* GameInstance = Controller ? Controller->GetGameInstance() : nullptr;
-	return GameInstance ? GameInstance->GetSubsystem<UKeyBindingsSubsystem>() : nullptr;
+	return Bindings.Get();
 }
