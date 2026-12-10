@@ -55,8 +55,8 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 ## 4. Architecture : principes
 
 - Schéma du CDC : **Joueur → Interaction → Objets interactifs → Systèmes physiques → Environnement**. Aucun système ne connaît l'implémentation d'un autre.
-- Deux interfaces séparées : `IGrabbable` (manipulable physiquement, `GetGrabbableComponent()`) et `IInteractable` (comportement à déclencher, `OnInteract(AActor* InteractingActor)`). Un objet implémente l'une, l'autre ou les deux.
-- `UInteractionComponent` fait **uniquement de la détection** (un trace par frame) ; `UGrabComponent` uniquement de la télékinésie. **Le Character arbitre** (touche E contextuelle) : aucun composant n'en appelle un autre.
+- Deux interfaces séparées : `IGrabbable` (manipulable physiquement, `GetGrabbableComponent()`) et `IInteractable` (comportement à déclencher : `OnInteract(AActor* InteractingActor)`, `OnPrimaryInteract` au clic gauche, qui renvoie un `EPrimaryInteractResult`, et `OnSecondaryInteract` au clic droit sans usage d'objet). Un objet implémente l'une, l'autre ou les deux.
+- `UInteractionComponent` fait **uniquement de la détection** (un trace par frame) ; `UGrabComponent` uniquement de la télékinésie. **Le Character arbitre** les deux clics : clic gauche = `OnPrimaryInteract` de la cible visée, sinon l'attaque de base ; clic droit = usage de l'objet actif de la barre (`UItemUseBehavior` du `UItemUseCatalog`), sinon `OnSecondaryInteract` de la cible visée. Aucun composant n'en appelle un autre. **Un nouvel objet utilisable = une sous-classe de `UItemUseBehavior` + une entrée du catalogue**, sans toucher au Character.
 - Tous les traces s'appuient sur l'override de `GetActorEyesViewPoint()` du Character (la caméra réelle, pas le défaut du moteur).
 - Les widgets **reçoivent** leurs dépendances, ils ne les cherchent pas.
 - **Le PlayerController possède l'UI** (`UIEntries` / `FUIWidgetEntry`) : ajouter une UI = ajouter une entrée dans le BP du contrôleur (plus un `Context` si elle a ses propres touches), sans C++ dans le Character. Un widget qui a besoin du pawn implémente `IPlayerUIWidget`, de façon idempotente (rappelé à chaque `OnPossess` / `OnUnPossess`).
@@ -76,7 +76,7 @@ Chargé à chaque session **et par chaque sous-agent** : uniquement les règles,
 ## 6. Contrôles
 
 Table des contrôles : `README.md`. Seules les règles sont ici.
-- Le clic droit est réservé à la roue des sorts par le 3C : n'ajoute pas de rôle sans en discuter.
+- Clic gauche = action contextuelle (récolte, sinon attaque de base) ; clic droit = usage de l'objet actif de la barre. La roue des sorts (item 10) n'existe qu'avec le **bâton en main** : maintenir le clic droit l'ouvre, relâcher valide. Sans bâton, le clic droit garde son rôle d'objet actif. N'ajoute pas de rôle à un clic sans en discuter.
 - **`²` (AZERTY) = console Unreal : ne jamais l'assigner.**
 - **Échap** est un binding du jeu (`IA_Escape`, `IMC_Common`) : il ouvre le menu des paramètres et ferme l'écran exclusif ouvert. En PIE il arrête la session par défaut : la commande « Stop » (catégorie *Play World (PIE/SIE)*, page *Keyboard Shortcuts* de l'éditeur) est remappée sur **Maj + Échap**. Réglage local à l'éditeur, hors dépôt, à refaire sur chaque machine.
 - Tout binding clavier est une Input Action dans un IMC porté par un `UInputContextDefinition` (section 4). Les clics et Maj + clic de l'UI sont lus par les widgets (`FPointerEvent`) : ils ne sont pas remappables.
@@ -144,6 +144,7 @@ Question systématique : **à quel moment cette ligne s'exécute-t-elle ?**
 - Un `UE_LOG(..., Error, ...)` au `BeginPlay` d'un acteur fait échouer toute Automation Spec qui le spawne (un Error imprévu = un échec) : pour une configuration manquante, utiliser `Warning`.
 - Une cellule d'UI qui traite un bouton de la souris doit renvoyer `Handled` **même quand l'action est refusée**, si l'écran parent réagit au même bouton : sinon le clic remonte (le clic droit refusé sur un slot jetait un objet). Le clic « hors slot » exige une racine hit-testable ; un visuel sous le curseur est `HitTestInvisible`.
 - Slate peut envoyer le `Enter` de la cellule suivante **avant** le `Leave` de la précédente : un effacement du survol doit être conditionnel au slot encore survolé (`ClearHoveredSlot`), sinon il efface le survol de la nouvelle cellule.
+- Une pause gèle les timers : un usage minuté (boisson, `UTimedUseComponent`) doit être annulé à l'ouverture d'un écran `bPausesGame` (le contrôleur appelle `Cancel` dans `SetUIOpen`), sinon il reprend à la fermeture comme si de rien n'était.
 - `scripts/run-tests.ps1` **ne compile pas** : il lance le dernier binaire en place. Un échec identique, à la même ligne, après un correctif signale un binaire périmé (compiler *Development Editor* d'abord, jamais du Live Coding).
 
 ---

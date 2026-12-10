@@ -54,6 +54,13 @@ void AFieldPlot::OnInteract_Implementation(AActor* InteractingActor)
 	}
 }
 
+EPrimaryInteractResult AFieldPlot::OnPrimaryInteract_Implementation(AActor* InteractingActor)
+{
+	if (CurrentState != EFieldState::Grown) return EPrimaryInteractResult::Claimed;
+
+	return Harvest(InteractingActor) ? EPrimaryInteractResult::Performed : EPrimaryInteractResult::Claimed;
+}
+
 bool AFieldPlot::IsReadyToHarvest() const
 {
 	return CurrentState == EFieldState::Grown;
@@ -85,6 +92,17 @@ int32 AFieldPlot::GetSeedCost() const
 bool AFieldPlot::TryPlant(UBaseInventorySubsystem* SeedSource)
 {
 	if (!IsReadyToPlant() || !SeedSource || !SeedSource->TrySpendResource(EResourceType::Seed, SeedCost))
+	{
+		return false;
+	}
+
+	StartGrowth();
+	return true;
+}
+
+bool AFieldPlot::TryPlantFromActiveSlot(UHotbarSubsystem* Hotbar)
+{
+	if (!IsReadyToPlant() || !Hotbar || !Hotbar->TrySpendActiveItem(EResourceType::Seed, SeedCost))
 	{
 		return false;
 	}
@@ -167,7 +185,7 @@ void AFieldPlot::OnGrowthComplete()
 	SetState(EFieldState::Grown);
 }
 
-void AFieldPlot::Harvest(AActor* HarvestingActor)
+bool AFieldPlot::Harvest(AActor* HarvestingActor)
 {
 	// Entries with a DropClass become drops on the ground (the player picks them up); entries without one are credited at once
 	TMap<EResourceType, int32> DirectCredit;
@@ -184,7 +202,7 @@ void AFieldPlot::Harvest(AActor* HarvestingActor)
 	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
 	if (DirectCredit.Num() > 0 && (!Inventory || !Inventory->CanFit(DirectCredit)))
 	{
-		return;
+		return false;
 	}
 
 	AResourceDrop::SpawnDrops(GetWorld(), HarvestDrops, GetActorLocation(), DropSpawnRadius);
@@ -196,6 +214,7 @@ void AFieldPlot::Harvest(AActor* HarvestingActor)
 	}
 
 	SetState(EFieldState::Empty);
+	return true;
 }
 
 void AFieldPlot::SetState(EFieldState NewState)

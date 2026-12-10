@@ -10,6 +10,7 @@
 #include "FieldPlot.generated.h"
 
 class UBaseInventorySubsystem;
+class UHotbarSubsystem;
 
 UENUM()
 enum class EFieldState : uint8
@@ -31,6 +32,9 @@ public:
 	AFieldPlot();
 
 	virtual void OnInteract_Implementation(AActor* InteractingActor) override;
+
+	// Left click: always consumed (no attack on a field). Grown = harvest (Performed, or Claimed if refused for lack of room), Empty / Growing = Claimed.
+	virtual EPrimaryInteractResult OnPrimaryInteract_Implementation(AActor* InteractingActor) override;
 
 	UFUNCTION(BlueprintPure, Category = "Farming")
 	bool IsReadyToHarvest() const;
@@ -60,6 +64,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Farming")
 	bool TryPlant(UBaseInventorySubsystem* SeedSource);
 
+	// Plants on an Empty field, paying SeedCost from the ACTIVE hotbar slot only. False (nothing changes) if the field is not Empty,
+	// Hotbar is null or the active slot holds too few seeds.
+	bool TryPlantFromActiveSlot(UHotbarSubsystem* Hotbar);
+
 	// What a harvest yields, from HarvestDrops: Amount * SpawnCount per type, whether or not the entry has a DropClass.
 	// Lets a caller check that it fits somewhere before calling TryHarvestYield.
 	TMap<EResourceType, int32> GetHarvestYield() const;
@@ -74,7 +82,8 @@ private:
 
 	// Starts the growth timer and enters the Growing state (the seeds are already paid).
 	void StartGrowth();
-	void Harvest(AActor* HarvestingActor);
+	// True if harvested (drops spawned, field emptied); false if refused (field stays Grown).
+	bool Harvest(AActor* HarvestingActor);
 
 	// Only place that changes CurrentState: tells the field subsystem so that servants react without polling.
 	void SetState(EFieldState NewState);

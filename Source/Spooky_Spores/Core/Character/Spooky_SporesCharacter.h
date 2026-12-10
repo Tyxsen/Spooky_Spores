@@ -15,6 +15,8 @@ class UCameraComponent;
 class UInputAction;
 class AResourceDrop;
 class AServant;
+class UItemUseCatalog;
+class UTimedUseComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -27,6 +29,10 @@ UCLASS(abstract)
 class ASpooky_SporesCharacter : public ACharacter, public ISaveParticipant
 {
 	GENERATED_BODY()
+
+	/** Use in progress (drinking...): see UTimedUseComponent */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UTimedUseComponent* TimedUse = nullptr;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -74,6 +80,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* PlaceServantAction;
 
+	/** Left click Input Action: contextual action (harvest the aimed field or node, otherwise attack) */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	UInputAction* PrimaryAction = nullptr;
+
+	/** Right click Input Action: uses the active hotbar item */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	UInputAction* UseActiveItemAction = nullptr;
+
 	/** Hotbar slot selection Input Action (Axis1D, mouse wheel; the direction is set by a modifier on the mapping) */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* SelectHotbarAction = nullptr;
@@ -94,6 +108,11 @@ protected:
 	/** Speed given to a thrown drop along the view direction (cm/s) */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Throw", meta = (ClampMin = "0.0"))
 	float DropThrowStrength = 300.0f;
+
+	/** ITEMS */
+	/** What the right click does for each hotbar item */
+	UPROPERTY(EditAnywhere, Category = "Items")
+	UItemUseCatalog* ItemUseCatalog = nullptr;
 
 	/** SERVANTS */
 	/** Servant class spawned when a Necrospore is placed (set to the Blueprint child in BP_FirstPersonCharacter) */
@@ -158,7 +177,15 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	virtual void DoCastSpell();
 
-	/** Places a servant at the aimed ground point if the player has a Necrospore */
+	/** Left click: the aimed interactable reacts (harvest), otherwise the basic attack. A real action (harvest, attack that starts) cancels a drink. */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	virtual void DoPrimaryAction();
+
+	/** Right click: uses the active hotbar item (behavior of UItemUseCatalog); if it does not apply, the aimed interactable gets OnSecondaryInteract. Ignored while drinking. */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	virtual void DoUseActiveItem();
+
+	/** Places a servant at the aimed ground point if the player has a Necrospore (taken from the active slot) */
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	virtual void DoPlaceServant();
 

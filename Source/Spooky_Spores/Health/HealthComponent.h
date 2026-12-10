@@ -29,6 +29,10 @@ public:
 	// bIsDead: a restored 0 is a plain value, dying stays the job of damage. C++ only (save system).
 	void SetHealthPercent(float Ratio);
 
+	// Adds Amount (capped by the maximum) and returns what was really added: 0 if full, dead or Amount <= 0.
+	// Broadcasts OnHealthChanged only if the health changes.
+	float Heal(float Amount);
+
 protected:
 	// Called when the game starts
 	virtual void BeginPlay() override;

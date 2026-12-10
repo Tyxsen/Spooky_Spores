@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/Controller/Spooky_SporesPlayerController.h"
 #include "GameFramework/Pawn.h"
+#include "UI/InventoryScreenWidget.h"
 
 AInventoryRemote::AInventoryRemote()
 {
@@ -26,4 +27,13 @@ void AInventoryRemote::OnInteract_Implementation(AActor* InteractingActor)
 	{
 		Controller->OpenUI(ScreenId);
 	}
+}
+
+bool AInventoryRemote::OnSecondaryInteract_Implementation(AActor* InteractingActor)
+{
+	const APawn* InteractingPawn = Cast<APawn>(InteractingActor);
+	if (!InteractingPawn) return false;
+
+	ASpooky_SporesPlayerController* Controller = Cast<ASpooky_SporesPlayerController>(InteractingPawn->GetController());
+	return Controller && Controller->OpenInventoryOnTab(EInventoryTab::Inventory);
 }

@@ -31,6 +31,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	void TryInteract();
 
+	// The aimed actor if it implements IInteractable and is within InteractRange (false and nullptr otherwise).
+	bool GetInteractableTarget(AActor*& OutTarget) const;
+
 	// On-demand trace against the world (not only interactables): returns a ground point in front of the player.
 	// Fails if nothing is hit within PlacementRange or if the hit surface is too steep to stand on.
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Placement")

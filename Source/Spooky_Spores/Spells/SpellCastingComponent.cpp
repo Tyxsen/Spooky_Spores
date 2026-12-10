@@ -16,9 +16,13 @@ bool USpellCastingComponent::TryCastSpell()
 {
 	if (bIsSwinging) return false;
 	
-	UManaComponent* Mana = GetOwner()->FindComponentByClass<UManaComponent>();
-	if (!Mana) return false;
-	if (!Mana->TrySpendMana(SpellManaCost)) return false;
+	// A free attack needs no mana component
+	if (SpellManaCost > 0.0f)
+	{
+		UManaComponent* Mana = GetOwner()->FindComponentByClass<UManaComponent>();
+		if (!Mana) return false;
+		if (!Mana->TrySpendMana(SpellManaCost)) return false;
+	}
 
 	bIsSwinging = true;
 	GetWorld()->GetTimerManager().SetTimer(HitDelayTimerHandle, this, &USpellCastingComponent::ResolveHit, HitDelay, false);

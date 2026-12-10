@@ -45,6 +45,18 @@ float UHealthComponent::GetHealthPercent() const
 	return CurrentHealth / MaxHealth;
 }
 
+float UHealthComponent::Heal(float Amount)
+{
+	if (bIsDead || Amount <= 0.0f) return 0.0f;
+
+	const float Applied = FMath::Min(Amount, MaxHealth - CurrentHealth);
+	if (Applied <= 0.0f) return 0.0f;
+
+	CurrentHealth += Applied;
+	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+	return Applied;
+}
+
 void UHealthComponent::SetHealthPercent(float Ratio)
 {
 	CurrentHealth = FMath::Clamp(Ratio, 0.0f, 1.0f) * MaxHealth;
