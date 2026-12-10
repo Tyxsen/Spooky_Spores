@@ -32,5 +32,5 @@ protected:
 	TMap<EResourceType, TSubclassOf<UItemUseBehavior>> Behaviors;
 
 	UPROPERTY(EditAnywhere, Category = "Items")
-	TSubclassOf<UItemUseBehavior> RemoteUse;
+	TSubclassOf<UItemUseBehavior> RemoteUse = nullptr;
 };

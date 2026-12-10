@@ -19,11 +19,11 @@ public:
 	virtual bool TryUse(const FItemUseContext& Context) const override;
 
 	// The placement itself, shared with the Character's DoPlaceServant. False (nothing spent) without class, ground point or Necrospore in the active slot.
-	static bool PlaceServant(const FItemUseContext& Context, TSubclassOf<AServant> ServantClass);
+	static bool PlaceServant(const FItemUseContext& Context, TSubclassOf<AServant> InServantClass);
 
 // -----------PROPERTIES-----------
 protected:
 	// Servant class spawned (set to the Blueprint child)
 	UPROPERTY(EditAnywhere, Category = "Servants")
-	TSubclassOf<AServant> ServantClass;
+	TSubclassOf<AServant> ServantClass = nullptr;
 };

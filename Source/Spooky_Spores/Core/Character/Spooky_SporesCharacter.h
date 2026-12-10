@@ -32,7 +32,7 @@ class ASpooky_SporesCharacter : public ACharacter, public ISaveParticipant
 
 	/** Use in progress (drinking...): see UTimedUseComponent */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
-	UTimedUseComponent* TimedUse;
+	UTimedUseComponent* TimedUse = nullptr;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
