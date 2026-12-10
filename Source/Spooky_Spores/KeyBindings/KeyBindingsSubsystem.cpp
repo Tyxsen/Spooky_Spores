@@ -46,7 +46,23 @@ namespace
 
 	bool KeyBindingsIsTargetValid(const FKeyBindingTarget& Target)
 	{
-		return Target.IMC && Target.Action && KeyBindingsFindMappingIndex(Target.IMC, Target.Action, Target.DefaultKey) != INDEX_NONE;
+		if (!Target.IMC || !Target.Action) return false;
+
+		const int32 Index = KeyBindingsFindMappingIndex(Target.IMC, Target.Action, Target.DefaultKey);
+		if (Index == INDEX_NONE) return false;
+
+		// Only the first mapping is remapped: a second identical pair would silently keep the old key
+		const TArray<FEnhancedActionKeyMapping>& Mappings = Target.IMC->GetMappings();
+		for (int32 Other = Index + 1; Other < Mappings.Num(); ++Other)
+		{
+			if (Mappings[Other].Action.Get() == Target.Action.Get() && Mappings[Other].Key == Target.DefaultKey)
+			{
+				UE_LOG(LogSpooky_Spores, Warning, TEXT("IMC '%s' maps action '%s' on key '%s' more than once: only the first mapping is remapped"),
+					*GetNameSafe(Target.IMC), *GetNameSafe(Target.Action), *Target.DefaultKey.ToString());
+				break;
+			}
+		}
+		return true;
 	}
 
 	// The mappings a row drives, with the key each one has when the row holds RowKey (linked ones are inert unless at default)

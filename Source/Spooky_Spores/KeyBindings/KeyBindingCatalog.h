@@ -35,7 +35,7 @@ public:
 
 	// The key of this mapping in the IMC asset (never changed by the system, it is how the mapping is found)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KeyBindings")
-	FKey DefaultKey;
+	FKey DefaultKey = EKeys::Invalid;
 
 	// Two targets of different rows only conflict inside the same group (e.g. Exploration, Inventory)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KeyBindings")

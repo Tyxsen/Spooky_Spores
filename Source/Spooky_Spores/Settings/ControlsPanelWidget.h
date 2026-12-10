@@ -88,7 +88,7 @@ protected:
 
 	// Row widget class (WBP_KeyBindingRow)
 	UPROPERTY(EditAnywhere, Category = "KeyBindings|UI")
-	TSubclassOf<UKeyBindingRowWidget> RowClass;
+	TSubclassOf<UKeyBindingRowWidget> RowClass = nullptr;
 
 private:
 
