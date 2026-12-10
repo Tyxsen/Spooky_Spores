@@ -3,7 +3,8 @@
 
 Usage (from a sub-agent frontmatter hook): guard_unreal.py <profile>
   read  : read-only capabilities (bp-integration-planner, editor-verifier)
-  write : read + the editor writes a checklist may need (bp-integrator)
+  write : read + the editor writes a checklist may need (bp-integrator), including
+          node deletion narrowed by check_delete_node (consent grant allowed for it only)
 
 Why this exists: the server exposes ONE tool, so the `tools:` allowlist can no
 longer separate reads from writes. The server's own `effect` label is not
@@ -61,6 +62,9 @@ WRITE = {
     "blueprint.edit_variable": ("manage_blueprint", "edit_variable"),
     # Graph wiring (events, functions, nodes, pins). Constrained by check_edit_graph.
     "blueprint.edit_graph": ("manage_blueprint", "edit_graph"),
+    # Destructive (needs a consent grant). Narrowed by check_delete_node: whole nodes of one
+    # named graph of a project Blueprint; the agent protocol limits it to unused nodes.
+    "blueprint.delete_node": ("manage_blueprint", "delete_node"),
     # Widget STRUCTURE only. bind_widget (creates functions) and add_game_widget
     # (prebuilt HUD pieces, content unknown) are deliberately absent.
     "blueprint.edit_widget_blueprint": ("manage_blueprint", "edit_widget_blueprint"),
@@ -118,7 +122,12 @@ BATCH_EDITS = (GRAPH_EDITS - {"batch"}) | {"add_variable", "add_function", "add_
 DENIED_MEMBERS = {"executeconsolecommand", "consolecommand", "quitgame"}
 # capability id -> param holding a /Game path that must stay under the prefix
 # (also makes it mandatory: compile needs `folder`, edit_graph needs `blueprintPath`).
-PATH_PARAMS = {"blueprint.edit_graph": "blueprintPath", "blueprint.compile": "folder"}
+PATH_PARAMS = {"blueprint.edit_graph": "blueprintPath", "blueprint.compile": "folder",
+               "blueprint.delete_node": "blueprintPath"}
+# The only capability that may carry a consent grant (the server mints one per describe).
+CONSENT_ALLOWED = {"blueprint.delete_node"}
+# Upper bound of nodes in one delete_node call (a cleanup, not a graph wipe).
+DELETE_MAX_NODES = 60
 
 
 def deny(reason):
@@ -170,6 +179,31 @@ def check_edit_graph(params):
                 deny("blueprint.edit_graph: node %r is excluded (console command or quit)" % step.get(key))
 
 
+def check_delete_node(params):
+    """delete_node: whole nodes of one named graph of a project Blueprint, nothing else.
+
+    The hook cannot know whether a node is unused: the integrator protocol requires the
+    ids to come from inspect_graph's unused nodes and from the checklist step."""
+    if params.get("deleteScope", "node") != "node":
+        deny("blueprint.delete_node: only deleteScope 'node' is allowed (pin_links is excluded)")
+    if "pinName" in params:
+        deny("blueprint.delete_node: pinName is not allowed")
+    if "/Maps/" in str(params.get("blueprintPath")):
+        deny("blueprint.delete_node: a level Blueprint is excluded")
+    graph = params.get("graphName")
+    if not isinstance(graph, str) or not graph.strip():
+        deny("blueprint.delete_node: graphName is required")
+    if "construction" in graph.lower():
+        deny("blueprint.delete_node: the Construction Script is excluded")
+    given = [key for key in ("nodeId", "nodeGuid", "nodeIds") if params.get(key)]
+    if len(given) != 1:
+        deny("blueprint.delete_node: give exactly one of nodeId, nodeGuid, nodeIds")
+    ids = params["nodeIds"] if given[0] == "nodeIds" else [params[given[0]]]
+    if (not isinstance(ids, list) or len(ids) > DELETE_MAX_NODES
+            or not all(isinstance(i, str) and i.strip() for i in ids)):
+        deny("blueprint.delete_node: ids must be 1 to %d non-empty strings" % DELETE_MAX_NODES)
+
+
 def main():
     profile = sys.argv[1] if len(sys.argv) > 1 else ""
     if profile == "read":
@@ -213,6 +247,9 @@ def main():
         if capability is None:
             deny("%s/%s is not in the %r allowlist" % (tool, action, profile))
 
+    if "consent" in tool_input and capability not in CONSENT_ALLOWED:
+        deny("%s: a consent grant is not allowed for this capability" % capability)
+
     params = tool_input.get("params")
     if params is None:
         params = {}
@@ -237,6 +274,8 @@ def main():
                  % (capability, PATH_PARAMS[capability], GRAPH_PATH_PREFIX, path))
     if capability == "blueprint.edit_graph":
         check_edit_graph(params)
+    if capability == "blueprint.delete_node":
+        check_delete_node(params)
     if capability == "manage_networking.configure_input":
         check_input_paths(params)
 
