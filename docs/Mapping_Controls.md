@@ -318,3 +318,49 @@ Non automatisable (à tester par toi en PIE, listé dans la dette) : le « même
 **Hors périmètre** : l'onglet « Contrôles » et le remappage joueur (4b), la disposition QWERTY (4b, après vérification dans le code moteur), la vue de gestion (13), la roue des sorts (10), le glisser-déposer du menu des serviteurs (dette de l'item 8).
 
 **À reporter dans `TODO.md` / `README.md` à la fin des branches** (par `consistency-keeper`) : la table des contrôles change (O, Entrée, E, Tab, L, clic droit), l'item 9 devient 9a + 9b, le 4b garde le remappage. **Fait** : 9a (2026-12-09) et 9b (2026-12-10) reportés dans `README.md` (table des contrôles), `documentation-technique.md` (sections 15 et 18) et `TODO.md` (9b retiré de la file, contraintes pour le 4b et l'item 10).
+
+## 12. Item 4b : remappage des touches (brief de Timéo, 2026-12-10)
+
+Brief de Timéo, tel quel :
+- « quand le joueur met deux fois la même touche et que ça coincide, dans le sens ou c'est dans le même contexte, ça met un petit attention. »
+- « un bouton sauvegarder en haut à droite de la nouvelle section de remapping, qu'on verra tout le temps qui permet d'actualiser les touches. »
+- « au niveau de l'ui, j'aimerais donc un truc à la minecraft avec les différents contextes et touche des contextes. »
+- Maquette demandée en plus de la spec du `game-designer` : artefact « Spooky Spores — Maquette onglet Contrôles » (https://claude.ai/artifact/6w9gBuKyNpAfd95mAgWCoT). **La maquette est la proposition de Claude, pas une décision** : elle attend le retour de Timéo.
+
+Rappels déjà décidés (sections 3, 6.2, 9 et `TODO.md` item 4b) : conflit = deux actions du **même** contexte (le même binding dans deux contextes est autorisé, c'est le but du système) ; clics et Maj + clic de l'UI non remappables ; pas de « position physique » des touches (bouton « Disposition QWERTY (WASD) » prévu) ; onglet « Contrôles » à côté de « Sauvegardes » dans les paramètres.
+
+### 12.1 [Proposition] Ce que montre la maquette
+
+- **Une section par contexte** (Exploration, Inventaire, Réservé), comme les catégories de l'écran de touches de Minecraft : une ligne = une action, un bouton-touche, un bouton « par défaut » par ligne.
+- **Clic sur la touche** → « > Appuie sur une touche < » ; **Échap annule** la capture.
+- **Conflit** : la touche passe en ambre et une ligne « Conflit : même touche que… » apparaît sous les **deux** actions concernées. Ambre plutôt que rouge (lisibilité sans dépendre de la teinte). Non bloquant, comme demandé.
+- **Bouton « Sauvegarder » fixe en haut à droite**, hors de la zone qui défile ; à côté, un compteur (« 1 modification non sauvegardée · 2 en conflit »). Les touches modifiées mais non sauvegardées ont une bordure violette.
+- **Pied de page** : « Tout réinitialiser », « Disposition QWERTY (WASD) ».
+- **Lignes liées, non éditables** (grisées, cadenas) : « Jeter toute la pile » (= Ctrl + la touche de « Jeter 1 objet »), « Fermer l'écran » (reprend les touches d'ouverture, cf. `TODO.md` 4b). Section **Réservé** : Échap, clics de l'UI, console `²`.
+- **Les chiffres 1 à 9** sont une rangée de 9 cases par contexte (un chiffre = deux touches physiques AZERTY liées, remappées ensemble).
+
+### 12.2 [Question] Points que Claude ne peut pas trancher seul
+
+1. **Alerte de conflit : l'action perdante.** Deux actions sur la même touche dans le même IMC : la première prend l'input, l'autre ne se déclenche plus (consommation d'input). Alerte non bloquante = le joueur peut **sauvegarder un état où une action est morte**. Proposition : autoriser, comme tu l'as demandé, mais le message le dit explicitement (« l'une des deux actions sera ignorée »). OK, ou on bloque la sauvegarde tant qu'il reste un conflit ?
+2. **Sauvegarder = appliquer.** Proposition : les changements restent en attente dans le menu, et ne s'appliquent au jeu qu'au clic sur « Sauvegarder ». Que devient une modification non sauvegardée quand on ferme le menu (Échap) ? Proposition : elle est **abandonnée**, et le compteur reste visible tant que le menu est ouvert. Ça te va, ou il faut une confirmation « quitter sans sauvegarder ? »
+3. **Périmètre des touches remappables.** `TODO.md` liste `IA_PrimaryAction`, `IA_UseActiveItem`, `IA_OpenInventory`, `IA_OpenServants`, la barre et A. Le bouton QWERTY n'a de sens que si **déplacement, saut, course** le sont aussi : la maquette les inclut. D'accord ?
+4. **Ctrl + A** : la maquette fige Ctrl et lie la touche à « Jeter 1 objet » (le moteur lie déjà les deux mappings dans le même IMC, cf. `CLAUDE.md` section 8). L'alternative (touche de chord libre) double les cas de conflit pour peu de valeur. D'accord ?
+5. **Touches refusées** : `²` (console, `CLAUDE.md` section 6) ; Échap annule la capture. À valider : les boutons de souris sont-ils assignables à « Action principale » et « Utiliser l'objet » (oui, c'est leur défaut) mais pas ailleurs ?
+
+### 12.2b Réponses de Timéo (2026-12-10) : décisions
+
+1. Conflit : « J'aurais tendance à ne pas accepter la sauvegarde maintenant si ça ne crée aucun bug ou problème, c'est ok d'avoir juste un warning. » → **warning seul, la sauvegarde reste possible** ; la spec vérifie dans le moteur ce qui se passe réellement (action ignorée ou non) et le dit dans le message.
+2. « Oui il faut faire en sorte que ça ne ferme pas le menu. » (Échap pendant la capture.)
+3. « Oui on les abandonne si il ferme le menu sans sauvegarder. »
+4. Persistance : « Pas de soucis. » (la spec tranche l'API ou le fichier texte).
+5. « toutes les touches que le joueur va utiliser pour jouer et qui sont dans les input mapping context, doivent être remappables, évidemment dans ton artefact tu as mis des touches unreal mais on les ajoute pas hein, que ce qu'il y a dans les input mapping context. » → la liste vient **des IMC réels**, rien d'ajouté. La maquette a perdu la ligne « Console » et « Clics de l'UI » ; `²` reste seulement une touche **refusée** à la capture. **[À trancher dans la spec, par Timéo]** : Échap (`IA_Escape`, `IMC_Common`) est dans un IMC mais sert d'annulation de capture et de sortie du menu ; un joueur qui le remappe mal ne sait plus fermer le menu. Proposition : le laisser **non remappable** (ligne verrouillée). Idem la souris du regard (`IA_Look`, axe, pas une touche).
+6. Ctrl + A : « Oui je suis d'accord. » (Ctrl figé, touche liée à « Jeter 1 objet »).
+
+Maquette : « je valide complémentent l'artefact que tu m'as proposé » (avec la correction du point 5).
+
+### 12.3 [Proposition] Pièges techniques à traiter dans la spec
+
+- **Échap pendant la capture** : `IA_Escape` (`IMC_Common`, hors pile) ferme aujourd'hui le menu des paramètres. Pendant une capture il doit **annuler la capture et rien d'autre**. Le contexte `RebindCapture` déclaré en section 7 (bloque tout, Échap annule) est le candidat ; à vérifier qu'il masque bien `IMC_Common`, qui n'est pas géré par la pile.
+- **Le clic qui lance la capture** ne doit pas être capturé comme la nouvelle touche d'une action sur clic.
+- **Persistance** : `UEnhancedInputUserSettings` (Player Mappable Keys) écrit son propre `USaveGame`. Or `LoadGameFromSlot` sur un `USaveGame` corrompu fait asserter le moteur (`CLAUDE.md` section 8) et les bindings sont modifiables à la main : à trancher dans la spec après lecture du code 5.8.3 (API utilisée, ou fichier texte `Id=Valeur` comme les réglages), chargement traité comme une **frontière de confiance** (valeur invalide = refus, retour au défaut).
+- Un rechargement de niveau pendant la capture : la capture doit s'annuler proprement.
