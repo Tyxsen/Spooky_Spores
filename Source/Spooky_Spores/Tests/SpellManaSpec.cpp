@@ -443,6 +443,21 @@ void FSpellCastingSpec::Define()
 			TestTrue(TEXT("SelectSlot(3), the last valid slot, works"), Player->Spell->SelectSlot(3));
 		});
 
+		// Review of 10a: selecting the slot that is already selected is not a refusal and not a change. SelectSlot is NOT a toggle (the wheel of 10b
+		// does the deselection itself with ClearSelection): true both times, one broadcast only.
+		// Mutation (critical): the reselection is refused as "no change" (second call false) -> the second line red; it broadcasts again -> the
+		//           announced list { 1, 1 } turns red; it toggles the selection off (back to -1) -> the selection line red.
+		It("Criterion 5: selecting the same slot twice answers true both times and announces it once", [this]()
+		{
+			if (!SpawnPlayer()) { return; }
+			SetSlots({ nullptr, MakeSpell(25.0f, 30.0f) });
+
+			TestTrue(TEXT("first SelectSlot(1)"), Player->Spell->SelectSlot(1));
+			TestTrue(TEXT("second SelectSlot(1), same slot: still accepted"), Player->Spell->SelectSlot(1));
+			ExpectSelection(TEXT("after the two selections"), 1);
+			ExpectAnnounced(TEXT("the same slot twice"), { 1 });
+		});
+
 		// Spec criterion 5: ClearSelection goes back to -1 and announces only a real change.
 		// Mutation: ClearSelection always broadcasts (the second call adds an entry) or never does (the -1 entry is missing) -> red.
 		It("Criterion 5: ClearSelection goes back to -1 and announces only a change", [this]()
@@ -544,6 +559,32 @@ void FSpellCastingSpec::Define()
 			TestEqual(TEXT("it is the spell: its cost is spent"), Player->Mana->GetMana(), Before - 25.0f, 0.001f);
 		});
 
+		// Review of 10a: a Character without mana component (ATestItemUseCharacter) with a selected spell and an active selection: the cast
+		// falls back to the free basic attack, without dereferencing the missing component. The real Character in a Blueprint may lack the
+		// component; "no mana to spend" must not turn a left click into a crash or a free spell.
+		// Mutation (critical): the missing component is dereferenced -> crash; it is read as "cannot afford" and the cast is refused ->
+		//           the "swing starts" line red; it is read as "nothing to pay" and the spell fires for free -> the damage line turns red (30).
+		It("Criterion 7: without a mana component an active selected spell falls back to the basic attack", [this]()
+		{
+			float Basic = 0.0f;
+			if (!Fx.bReady) { AddError(TEXT("Test world, game instance or settings unavailable: harness problem, the assertions of this test did not run.")); return; }
+			if (!ReadBasicDamage(Basic)) { return; }
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ATestItemUseCharacter* NoMana = Fx.Base.World->SpawnActor<ATestItemUseCharacter>(ATestItemUseCharacter::StaticClass(), FTransform(FVector::ZeroVector), Params);
+			if (!TestNotNull(TEXT("harness: the player without mana is spawned"), NoMana) || !TestNotNull(TEXT("harness: it has a spell component"), NoMana->Spell.Get())) { return; }
+			if (!TestNull(TEXT("harness: it really has no mana component"), NoMana->FindComponentByClass<UManaComponent>())) { return; }
+
+			NoMana->Spell->SpellSlots.Reset();
+			NoMana->Spell->SpellSlots.Add(MakeSpell(25.0f, 30.0f));
+			TestTrue(TEXT("harness: SelectSlot(0)"), NoMana->Spell->SelectSlot(0));
+			NoMana->Spell->SetSelectionActive(true);
+
+			TestTrue(TEXT("the swing starts"), NoMana->Spell->TryCastSpell());
+			TestEqual(TEXT("the damage is the basic attack, not the spell's 30"), NoMana->Spell->GetLastCastDamage(), Basic, 0.001f);
+			TestEqual(TEXT("the selection is kept"), NoMana->Spell->GetSelectedSlot(), 0);
+		});
+
 		// Spec: "mana suffisant" with exactly the cost.
 		// Mutation (critical): the comparison is strict (Mana > Cost) -> the spell is replaced by the basic attack, the damage line and the mana
 		//           line turn red.
@@ -595,8 +636,9 @@ void FSpellCastingSpec::Define()
 
 		// Spec criterion 9: the damage is frozen at launch. Observed on the real hit: a target 100 uu ahead of the eye takes the damage of the
 		// spell fired, not the one of the slot selected during the hit delay.
-		// Mutation (critical): ResolveHit reads the CURRENT selection (or LastCastDamage is recomputed from it) -> the target loses 50 instead of
-		//           30 and the LastCastDamage line turns red.
+		// Mutation (critical): ResolveHit reads the CURRENT selection instead of the damage frozen at launch -> the target loses 50 instead of 30:
+		//           ONLY the target health line turns red (GetLastCastDamage keeps its frozen value, the "still 30" line stays green);
+		//           GetLastCastDamage recomputed from the current selection at every read -> only the "GetLastCastDamage is still" line turns red.
 		It("Criterion 9: changing the selection during the swing does not change the damage of the blow", [this]()
 		{
 			if (!SpawnPlayer()) { return; }
@@ -748,8 +790,10 @@ void FSpellManaBarSpec::Define()
 	});
 
 	// Spec criterion 10: initializing twice in a row binds once.
-	// Mutation (critical): InitializeForPlayer binds again without unbinding first (AddDynamic adds a second entry) -> one spend refreshes
-	//           the bar twice, the count line turns red.
+	// Mutation (critical): the binding stops being unique (AddUniqueDynamic replaced by AddDynamic) AND InitializeForPlayer no longer unbinds
+	//           first -> a second entry is added, one spend refreshes the bar twice, the count line turns red.
+	// NOT detected here: removing the unbind alone. The bind is AddUniqueDynamic, which drops the duplicate by itself, so the count stays right
+	//           (same limit as the hotbar widget Spec). The unbind is checked by the tests "a null Pawn resets the bar" (above) and "changing the pawn" (below).
 	It("Criterion 10: two initializations in a row give one refresh per change", [this]()
 	{
 		if (!RequireWorld()) { return; }
