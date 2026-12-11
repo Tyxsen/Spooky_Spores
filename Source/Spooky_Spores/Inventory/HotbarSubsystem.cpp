@@ -17,8 +17,12 @@ namespace
 	constexpr int32 MaxSavedHotbarEntries = 64;
 	const FName HotbarSaveKey(TEXT("Hotbar"));
 
-	// Index of the Remote in a new game (the last slot)
+	// Indices of the unique items in a new game: the Staff, then the Remote in the last slot
+	constexpr int32 DefaultStaffIndex = UHotbarSubsystem::HotbarSlotCount - 2;
 	constexpr int32 DefaultRemoteIndex = UHotbarSubsystem::HotbarSlotCount - 1;
+
+	// Version 2 added the Staff; no other version is read (no migration)
+	constexpr int32 HotbarSaveVersion = 2;
 
 	bool IsSameSlot(const FHotbarSlot& A, const FHotbarSlot& B)
 	{
@@ -34,6 +38,7 @@ void UHotbarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Collection.InitializeDependency<UBaseInventorySubsystem>();
 
 	Slots.Init(FHotbarSlot(), HotbarSlotCount);
+	Slots[DefaultStaffIndex].Kind = EHotbarItemKind::Staff;
 	Slots[DefaultRemoteIndex].Kind = EHotbarItemKind::Remote;
 	ActiveSlot = 0;
 
@@ -61,7 +66,7 @@ FName UHotbarSubsystem::GetSaveKey() const
 
 int32 UHotbarSubsystem::GetSaveVersion() const
 {
-	return 1;
+	return HotbarSaveVersion;
 }
 
 void UHotbarSubsystem::WriteSave(FSaveSection& Section) const
@@ -87,13 +92,20 @@ void UHotbarSubsystem::WriteSave(FSaveSection& Section) const
 
 bool UHotbarSubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 {
+	// Only version 2 is read: a version 1 file (no Staff) is refused as is, never migrated
+	if (SavedVersion != HotbarSaveVersion)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: version %d, only version %d is read"), SavedVersion, HotbarSaveVersion);
+		return false;
+	}
+
 	UBaseInventorySubsystem* Inventory = FindInventory();
 	if (!Inventory)
 	{
 		return false;
 	}
 
-	// The remote is always there, so "Slots" is always written: absent or not a valid list is a refusal
+	// The remote and the staff are always there, so "Slots" is always written: absent or not a valid list is a refusal
 	TArray<FSaveSection> Entries;
 	if (!Section.TryGetArray(TEXT("Slots"), Entries, MaxSavedHotbarEntries))
 	{
@@ -105,6 +117,7 @@ bool UHotbarSubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 	TArray<FHotbarSlot> Restored;
 	Restored.Init(FHotbarSlot(), HotbarSlotCount);
 	int32 RemoteCount = 0;
+	int32 StaffCount = 0;
 	for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
 	{
 		const FSaveSection& Entry = Entries[EntryIndex];
@@ -148,6 +161,16 @@ bool UHotbarSubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 			Target.Type = ReadType;
 			Target.Amount = ReadAmount;
 		}
+		else if (ReadKind == EHotbarItemKind::Staff)
+		{
+			// A unique item carries no Type nor Amount: a file that has one is not what we wrote
+			if (Entry.HasField(TEXT("Type")) || Entry.HasField(TEXT("Amount")))
+			{
+				UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: the staff of entry %d has a type or an amount"), EntryIndex);
+				return false;
+			}
+			++StaffCount;
+		}
 		else
 		{
 			++RemoteCount;
@@ -155,9 +178,9 @@ bool UHotbarSubsystem::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 		Target.Kind = ReadKind;
 	}
 
-	if (RemoteCount != 1)
+	if (RemoteCount != 1 || StaffCount != 1)
 	{
-		UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: %d remotes instead of exactly one"), RemoteCount);
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("Hotbar save refused: %d remotes and %d staffs instead of exactly one each"), RemoteCount, StaffCount);
 		return false;
 	}
 
@@ -219,12 +242,11 @@ bool UHotbarSubsystem::TryTransfer(EItemContainer From, int32 FromIndex, EItemCo
 		return false;
 	}
 
-	// The remote lives in the hotbar only (it is never in the inventory): it moves to an empty hotbar slot, or swaps with a hotbar
-	// stack (the stack takes its old slot). Never to or from the inventory, never merged.
-	if (Source.Kind == EHotbarItemKind::Remote || Target.Kind == EHotbarItemKind::Remote)
+	// A unique item (remote, staff) lives in the hotbar only (it is never in the inventory): it moves to an empty hotbar slot, or swaps
+	// with a hotbar stack or the other unique item (the other one takes its old slot). Never to or from the inventory, never merged.
+	if (IsUniqueItem(Source.Kind) || IsUniqueItem(Target.Kind))
 	{
-		if (From != EItemContainer::Hotbar || To != EItemContainer::Hotbar
-			|| (Source.Kind == EHotbarItemKind::Remote && Target.Kind == EHotbarItemKind::Remote))
+		if (From != EItemContainer::Hotbar || To != EItemContainer::Hotbar)
 		{
 			return false;
 		}
@@ -582,8 +604,8 @@ bool UHotbarSubsystem::TryPutIntoSlot(EItemContainer Container, int32 SlotIndex,
 		return false;
 	}
 
-	// The remote is not a stack, and another type does not merge (a swap is the caller's business)
-	if (Content.Kind == EHotbarItemKind::Remote || (Content.Kind == EHotbarItemKind::Resource && Content.Type != Type))
+	// A unique item is not a stack, and another type does not merge (a swap is the caller's business)
+	if (IsUniqueItem(Content.Kind) || (Content.Kind == EHotbarItemKind::Resource && Content.Type != Type))
 	{
 		return false;
 	}

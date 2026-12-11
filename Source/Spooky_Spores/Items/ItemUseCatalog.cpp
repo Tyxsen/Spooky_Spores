@@ -9,7 +9,17 @@ const UItemUseBehavior* UItemUseCatalog::FindBehavior(EResourceType Type) const
 	return (BehaviorClass && *BehaviorClass) ? GetDefault<UItemUseBehavior>(*BehaviorClass) : nullptr;
 }
 
-const UItemUseBehavior* UItemUseCatalog::FindRemoteBehavior() const
+const UItemUseBehavior* UItemUseCatalog::FindBehaviorFor(const FHotbarSlot& Slot) const
 {
-	return RemoteUse ? GetDefault<UItemUseBehavior>(RemoteUse) : nullptr;
+	switch (Slot.Kind)
+	{
+	case EHotbarItemKind::Resource:
+		return FindBehavior(Slot.Type);
+	case EHotbarItemKind::Remote:
+		return RemoteUse ? GetDefault<UItemUseBehavior>(RemoteUse) : nullptr;
+	case EHotbarItemKind::Staff:
+		return StaffUse ? GetDefault<UItemUseBehavior>(StaffUse) : nullptr;
+	default:
+		return nullptr;
+	}
 }

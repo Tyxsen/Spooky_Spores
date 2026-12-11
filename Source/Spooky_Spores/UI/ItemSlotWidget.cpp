@@ -99,7 +99,7 @@ void UItemSlotWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FP
 	// The cell itself stays in place: only this visual follows the mouse
 	if (UItemDragVisualWidget* Visual = CreateDragVisual())
 	{
-		Visual->SetDraggedContent(Content.Type, Content.Amount, Content.Kind == EHotbarItemKind::Remote);
+		Visual->SetDraggedContent(Content.Type, Content.Amount, Content.Kind);
 		Operation->DefaultDragVisual = Visual;
 	}
 	OutOperation = Operation;

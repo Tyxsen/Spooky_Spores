@@ -18,14 +18,22 @@ enum class EItemContainer : uint8
 	Hotbar
 };
 
-// What a hotbar slot holds. The remote is a unique item, not a resource: it has no EResourceType.
+// What a hotbar slot holds. The remote and the staff are unique items, not resources: they have no EResourceType.
+// Serialized by name (SaveValidation::EnumToString): never rename a value.
 UENUM(BlueprintType)
 enum class EHotbarItemKind : uint8
 {
 	Empty,
 	Resource,
-	Remote
+	Remote,
+	Staff
 };
+
+// A unique item: exactly one exists, it lives in the hotbar only and never leaves it (no inventory, no merge, no throw, no cursor).
+inline bool IsUniqueItem(EHotbarItemKind Kind)
+{
+	return Kind == EHotbarItemKind::Remote || Kind == EHotbarItemKind::Staff;
+}
 
 // Index of the slot that changed.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHotbarSlotChanged, int32, SlotIndex);
@@ -54,7 +62,7 @@ struct FHotbarSlot
  * The player's hotbar (4th bar of the shared inventory): 9 slots that the servants do not see. A separate container from the
  * 27 slots of UBaseInventorySubsystem, which does not know it. The player's own stock is "hotbar + inventory" (hotbar first):
  * the player-side pickup, planting, cauldron and Necrospore placement go through this class; the servants never do.
- * Holds a unique Remote (slot 9 at the start of a game): it can only move between hotbar slots.
+ * Holds two unique items, the Staff (slot 8) and the Remote (slot 9) at the start of a game: they can only move between hotbar slots.
  * Also a save participant (key "Hotbar"): it registers itself in Initialize and leaves in Deinitialize.
  */
 UCLASS(BlueprintType)
@@ -67,7 +75,8 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	// ISaveParticipant: the non-empty slots only, as { Slot, Kind (enum name), Type, Amount } (a Remote has no Type nor Amount).
+	// ISaveParticipant: the non-empty slots only, as { Slot, Kind (enum name), Type, Amount } (a Remote or a Staff has no Type nor Amount).
+	// Version 2 = one Staff and one Remote. Any other version (the 1 included) is refused: no migration.
 	// ReadSave validates the whole file section before changing anything: a bad entry refuses the section (never clamped).
 	// The active slot is UI state: it is not saved.
 	virtual FName GetSaveKey() const override;
@@ -85,7 +94,7 @@ public:
 	// Moves the whole stack of one slot onto another one, whatever the containers (drop of a drag). Empty target: move.
 	// Same type: merge up to the stack size, the rest stays in the source (full target: refused). Different type: the two stacks
 	// are swapped. Invalid or equal index, empty source: refused (false), nothing changes and nothing is broadcast.
-	// The Remote goes to an EMPTY hotbar slot or swaps with a hotbar stack; never to or from the inventory, never merged.
+	// A unique item (Remote, Staff) goes to an EMPTY hotbar slot or swaps with a hotbar stack or the other unique item; never to or from the inventory, never merged.
 	UFUNCTION(BlueprintCallable, Category = "Hotbar")
 	bool TryTransfer(EItemContainer From, int32 FromIndex, EItemContainer To, int32 ToIndex);
 
@@ -108,18 +117,18 @@ public:
 	// Reads a slot of either container as a hotbar slot (an empty inventory slot gives Kind Empty). False, Out untouched, on an invalid index.
 	bool ReadContainerSlot(EItemContainer Container, int32 SlotIndex, FHotbarSlot& Out) const;
 
-	// Takes at most Amount (> 0) out of ONE slot of either container. Only a resource stack can be taken: an empty slot, the Remote or an
+	// Takes at most Amount (> 0) out of ONE slot of either container. Only a resource stack can be taken: an empty slot, a unique item or an
 	// invalid index is refused (false, nothing changes, OutTaken untouched). OutTaken holds what actually came out (Kind Resource).
 	bool TryTakeFromSlot(EItemContainer Container, int32 SlotIndex, int32 Amount, FHotbarSlot& OutTaken);
 
 	// Puts as much as fits of Amount (> 0) of Type into ONE slot of either container: the slot must be empty or hold the same type.
 	// OutRemainder is what did not fit (always set: Amount when refused). False (nothing changes) if nothing could be put: invalid index,
-	// the Remote, another type or a full stack.
+	// a unique item, another type or a full stack.
 	bool TryPutIntoSlot(EItemContainer Container, int32 SlotIndex, EResourceType Type, int32 Amount, int32& OutRemainder);
 
 	// Shift + click: moves the stack of the slot to the OTHER container. Completes the not full stacks of the same type first (index order),
 	// then fills the empty slots; moves the most it can, the rest stays in the source. False (nothing changes) if nothing moved:
-	// empty slot, invalid index, no room, or the Remote (it never goes to the inventory).
+	// empty slot, invalid index, no room, or a unique item (it never goes to the inventory).
 	bool TryQuickMove(EItemContainer Container, int32 SlotIndex);
 
 	UFUNCTION(BlueprintPure, Category = "Hotbar")

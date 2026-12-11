@@ -18,6 +18,7 @@
 #include "Input/InputContextStack.h"
 #include "Engine/GameInstance.h"
 #include "Items/TimedUseComponent.h"
+#include "Spells/SpellWheelComponent.h"
 #include "KeyBindings/KeyBindingCatalog.h"
 #include "KeyBindings/KeyBindingsSubsystem.h"
 #include "UI/InventoryScreenWidget.h"
@@ -405,6 +406,12 @@ bool ASpooky_SporesPlayerController::SetUIOpen(FName Id, bool bOpen)
 			if (UTimedUseComponent* TimedUse = GetPawn()->FindComponentByClass<UTimedUseComponent>())
 			{
 				TimedUse->Cancel();
+			}
+
+			// Same for the spell wheel: it closes without validating, and the world gets its speed back before the pause
+			if (USpellWheelComponent* SpellWheel = GetPawn()->FindComponentByClass<USpellWheelComponent>())
+			{
+				SpellWheel->Close(false);
 			}
 		}
 

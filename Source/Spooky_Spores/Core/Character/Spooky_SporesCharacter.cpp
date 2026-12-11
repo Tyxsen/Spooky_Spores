@@ -29,11 +29,23 @@
 #include "Settings/SettingsSubsystem.h"
 #include "Spells/ManaComponent.h"
 #include "Spells/SpellCastingComponent.h"
+#include "Spells/SpellWheelComponent.h"
 
 namespace
 {
 	// Bound of a saved play time, in seconds (about 31 years): the file is untrusted
 	constexpr float MaxSavedPlayTime = 1.0e9f;
+
+	// What an item behavior may need to act, for the use started or released by this pawn
+	FItemUseContext BuildCharacterUseContext(ASpooky_SporesCharacter* User, UHotbarSubsystem* Hotbar, UTimedUseComponent* TimedUse)
+	{
+		FItemUseContext Context;
+		Context.User = User;
+		Context.Interaction = User->FindComponentByClass<UInteractionComponent>();
+		Context.Hotbar = Hotbar;
+		Context.TimedUse = TimedUse;
+		return Context;
+	}
 }
 
 ASpooky_SporesCharacter::ASpooky_SporesCharacter()
@@ -42,6 +54,7 @@ ASpooky_SporesCharacter::ASpooky_SporesCharacter()
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
 	
 	TimedUse = CreateDefaultSubobject<UTimedUseComponent>(TEXT("TimedUse"));
+	SpellWheel = CreateDefaultSubobject<USpellWheelComponent>(TEXT("SpellWheel"));
 
 	// Create the first person mesh that will be viewed only by this character's owner
 	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("First Person Mesh"));
@@ -215,6 +228,10 @@ void ASpooky_SporesCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 		if (UseActiveItemAction)
 		{
 			EnhancedInputComponent->BindAction(UseActiveItemAction, ETriggerEvent::Started, this, &ASpooky_SporesCharacter::DoUseActiveItem);
+
+			// Held uses (the staff wheel) end on the release, or when the input is cancelled (a second call does nothing)
+			EnhancedInputComponent->BindAction(UseActiveItemAction, ETriggerEvent::Completed, this, &ASpooky_SporesCharacter::DoUseActiveItemReleased);
+			EnhancedInputComponent->BindAction(UseActiveItemAction, ETriggerEvent::Canceled, this, &ASpooky_SporesCharacter::DoUseActiveItemReleased);
 		}
 
 		// Hotbar selection (mouse wheel)
@@ -286,6 +303,13 @@ void ASpooky_SporesCharacter::DoSelectHotbarSlotNumber(int32 SlotNumber)
 
 void ASpooky_SporesCharacter::DoAim(float Yaw, float Pitch)
 {
+	// Spell wheel open: the mouse moves its cursor, the camera stays still
+	if (SpellWheel->IsOpen())
+	{
+		SpellWheel->AddCursorInput(Yaw, Pitch);
+		return;
+	}
+
 	if (GetController())
 	{
 		// pass the rotation inputs
@@ -381,6 +405,9 @@ void ASpooky_SporesCharacter::DoCastSpell()
 
 void ASpooky_SporesCharacter::DoPrimaryAction()
 {
+	// Spell wheel open: the left click does nothing
+	if (SpellWheel->IsOpen()) return;
+
 	UInteractionComponent* Interaction = FindComponentByClass<UInteractionComponent>();
 	AActor* Target = nullptr;
 	if (Interaction && Interaction->GetInteractableTarget(Target))
@@ -405,28 +432,22 @@ void ASpooky_SporesCharacter::DoUseActiveItem()
 	UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
 	if (!Hotbar) return;
 
-	FItemUseContext Context;
-	Context.User = this;
-	Context.Interaction = FindComponentByClass<UInteractionComponent>();
-	Context.Hotbar = Hotbar;
-	Context.TimedUse = TimedUse;
+	const FItemUseContext Context = BuildCharacterUseContext(this, Hotbar, TimedUse);
 
 	// The Character knows no item: the catalog maps the active slot to a behavior (none = no use)
 	FHotbarSlot ActiveItem;
 	const UItemUseBehavior* Behavior = nullptr;
 	if (ItemUseCatalog && Hotbar->GetSlotAt(Hotbar->GetActiveSlot(), ActiveItem))
 	{
-		if (ActiveItem.Kind == EHotbarItemKind::Resource)
-		{
-			Behavior = ItemUseCatalog->FindBehavior(ActiveItem.Type);
-		}
-		else if (ActiveItem.Kind == EHotbarItemKind::Remote)
-		{
-			Behavior = ItemUseCatalog->FindRemoteBehavior();
-		}
+		Behavior = ItemUseCatalog->FindBehaviorFor(ActiveItem);
 	}
 
-	if (Behavior && Behavior->TryUse(Context)) return;
+	if (Behavior && Behavior->TryUse(Context))
+	{
+		// Remembered for the release: the active slot may have changed by then
+		HeldUseBehavior = Behavior;
+		return;
+	}
 
 	// The item does not apply (or there is none): the aimed interactable gets the click (placed remote)
 	AActor* Target = nullptr;
@@ -436,16 +457,24 @@ void ASpooky_SporesCharacter::DoUseActiveItem()
 	}
 }
 
+void ASpooky_SporesCharacter::DoUseActiveItemReleased()
+{
+	// Forgotten first: Canceled then Completed (or a release without a use) end up here with nothing to do the second time
+	const UItemUseBehavior* Behavior = HeldUseBehavior.Get();
+	HeldUseBehavior.Reset();
+	if (!Behavior) return;
+
+	const UWorld* World = GetWorld();
+	UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+	Behavior->OnUseReleased(BuildCharacterUseContext(this, Hotbar, TimedUse));
+}
+
 void ASpooky_SporesCharacter::DoPlaceServant()
 {
 	UWorld* World = GetWorld();
-	FItemUseContext Context;
-	Context.User = this;
-	Context.Interaction = FindComponentByClass<UInteractionComponent>();
-	Context.Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
-	Context.TimedUse = TimedUse;
+	UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
 
-	UUsePlaceServantBehavior::PlaceServant(Context, ServantClass);
+	UUsePlaceServantBehavior::PlaceServant(BuildCharacterUseContext(this, Hotbar, TimedUse), ServantClass);
 }
 
 void ASpooky_SporesCharacter::HandleSprintStateChanged(bool bNewIsSprinting)
