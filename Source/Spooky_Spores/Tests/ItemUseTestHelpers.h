@@ -4,6 +4,7 @@
 // they are NotBlueprintable / NotPlaceable and never used by the game (same approach as PlayerUITestHelpers.h).
 //
 // - UTestUseBehaviorA / B / C: recording behaviors (the catalog hands out class default objects, so the record lives on the CDO).
+// - UTestUseBehaviorD and UTestHeldBehaviorE / F (item 10b): a fourth recording behavior, and two that also record OnUseReleased.
 // - UTestUseCatalog: UItemUseCatalog with public setters (the real tables are protected UPROPERTYs).
 // - UTestShortPotionBehavior (DrinkDuration 0.35 s) and UTestRedirectPotionBehavior (FindHealTarget redirected): short drinks for a ticked world.
 // - UTestPlaceServantBehavior: the Necrospore behavior with a servant class (the real one gets it from its Blueprint child).
@@ -90,6 +91,47 @@ class UTestUseBehaviorC : public UTestUseBehaviorA
 };
 
 UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestUseBehaviorD : public UTestUseBehaviorA
+{
+	GENERATED_BODY()
+};
+
+// A held use (item 10b): TryUse is recorded like the others, and every OnUseReleased is recorded too, with the context it received.
+// Two subclasses (E, F) give the catalog two distinct held behaviors: the Character must release the one whose TryUse succeeded.
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestHeldBehaviorE : public UTestUseBehaviorA
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	virtual void OnUseReleased(const FItemUseContext& Context) const override
+	{
+		++ReleaseCalls;
+		LastReleaseContext = Context;
+	}
+
+	// Resets the TryUse record (Reset of the base) and the release record.
+	void ResetHeld() const
+	{
+		Reset();
+		ReleaseCalls = 0;
+		LastReleaseContext = FItemUseContext();
+	}
+
+// -----------PROPERTIES-----------
+public:
+	mutable int32 ReleaseCalls = 0;
+	mutable FItemUseContext LastReleaseContext;
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestHeldBehaviorF : public UTestHeldBehaviorE
+{
+	GENERATED_BODY()
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
 class UTestUseCatalog : public UItemUseCatalog
 {
 	GENERATED_BODY()
@@ -104,6 +146,11 @@ public:
 	void SetRemote(TSubclassOf<UItemUseBehavior> BehaviorClass)
 	{
 		RemoteUse = BehaviorClass;
+	}
+
+	void SetStaff(TSubclassOf<UItemUseBehavior> BehaviorClass)
+	{
+		StaffUse = BehaviorClass;
 	}
 };
 
@@ -191,6 +238,8 @@ public:
 
 	// The protected Do* handlers (what the Input Actions trigger).
 	void CallUseActiveItem() { DoUseActiveItem(); }
+	void CallUseActiveItemReleased() { DoUseActiveItemReleased(); }
+	void CallCastSpell() { DoCastSpell(); }
 	void CallPrimaryAction() { DoPrimaryAction(); }
 	void CallMove(float Right, float Forward) { DoMove(Right, Forward); }
 	void CallJumpStart() { DoJumpStart(); }

@@ -16,7 +16,8 @@
 
 namespace HotbarTest
 {
-	// Fills the 8 free slots of the bar (everything but the Remote) with full stacks of FillerType, taken from the player's pickup.
+	// Fills every EMPTY slot of the bar (7 in a new game: the Staff and the Remote hold the two others) with full stacks of FillerType,
+	// taken from the player's pickup.
 	// Call it AFTER the inventory is configured (the stack size comes from it) and with a filler type that the test does not use
 	// (an existing non-full stack of the filler type would take part of it). Leaves the inventory untouched.
 	inline bool FillBar(FAutomationTestBase& Test, UWorld* World, EResourceType FillerType = EResourceType::Bone)
@@ -28,7 +29,12 @@ namespace HotbarTest
 			return false;
 		}
 		const int32 InventoryCountBefore = Inventory->GetResourceCount(FillerType);
-		const int32 FreeSlots = Hotbar->GetSlotCount() - 1; // the Remote holds the ninth one
+		int32 FreeSlots = 0;
+		for (int32 Index = 0; Index < Hotbar->GetSlotCount(); ++Index)
+		{
+			FHotbarSlot Probe;
+			FreeSlots += (Hotbar->GetSlotAt(Index, Probe) && Probe.Kind == EHotbarItemKind::Empty) ? 1 : 0;
+		}
 		if (!Test.TestTrue(TEXT("harness: the filler stacks fit in an empty bar"), Hotbar->TryAddPlayerResource(FillerType, FreeSlots * Inventory->GetStackMax(FillerType))))
 		{
 			return false;
