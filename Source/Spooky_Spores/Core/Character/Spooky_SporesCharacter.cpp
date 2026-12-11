@@ -393,6 +393,9 @@ void ASpooky_SporesCharacter::DoSprintStop()
 
 void ASpooky_SporesCharacter::DoCastSpell()
 {
+	// Single entry point (bound to CastSpellAction and called by DoPrimaryAction): no cast while the spell wheel is open
+	if (SpellWheel->IsOpen()) return;
+
 	if (USpellCastingComponent* SpellCasting = FindComponentByClass<USpellCastingComponent>())
 	{
 		// An attack that really starts interrupts a use in progress; one refused (cooldown) does not
