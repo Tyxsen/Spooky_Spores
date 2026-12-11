@@ -7,8 +7,11 @@
 // - USpellWheelTestListener: records OnWheelOpenChanged and OnWheelCursorChanged (a dynamic delegate can only call a UFUNCTION).
 // - USpellWheelTestWidget: USpellWheelWidget whose substitution point ApplyView records every FSpellWheelView it is asked to draw (a test
 //   world has no CreateWidget, hence no Blueprint), plus public access to the protected NativeConstruct / NativeDestruct. ApplyView is a
-//   BlueprintNativeEvent: it is intercepted in ProcessEvent by name and the struct parameter is read by reflection (same approach as
-//   UTestItemDragVisualWidget).
+//   BlueprintNativeEvent and USpellWheelTestWidget is a native class: the UHT thunk of a native class calls ApplyView_Implementation directly
+//   and never goes through ProcessEvent (SpellWheelWidget.gen.cpp, USpellWheelWidget::ApplyView: ProcessEvent only if the owner class of the
+//   UFunction is not CLASS_Native). So the view is captured by overriding ApplyView_Implementation (public virtual, declared by UHT).
+//   Contrast with UTestItemDragVisualWidget, whose SetDraggedContent is a BlueprintImplementableEvent: it has no native body, so its thunk
+//   always calls ProcessEvent, which is where that harness intercepts it.
 // - SpellWheelTest::AddSlotEntry / BuildHotbarSection: version 2 hotbar sections built with the keys of the spec (Slots, Slot, Kind, Type, Amount).
 
 #pragma once
@@ -82,21 +85,9 @@ class USpellWheelTestWidget : public USpellWheelWidget
 
 // -----------FUNCTIONS-----------
 public:
-	virtual void ProcessEvent(UFunction* Function, void* Parms) override
+	virtual void ApplyView_Implementation(const FSpellWheelView& View) override
 	{
-		if (Function != nullptr && Function->GetFName() == FName(TEXT("ApplyView")))
-		{
-			for (TFieldIterator<FProperty> Param(Function); Param && Parms != nullptr && Param->HasAnyPropertyFlags(CPF_Parm); ++Param)
-			{
-				const FStructProperty* AsStruct = CastField<FStructProperty>(*Param);
-				if (AsStruct != nullptr && AsStruct->Struct == FSpellWheelView::StaticStruct())
-				{
-					Views.Add(*AsStruct->ContainerPtrToValuePtr<FSpellWheelView>(Parms));
-				}
-			}
-			return;
-		}
-		Super::ProcessEvent(Function, Parms);
+		Views.Add(View);
 	}
 
 	// What the viewport does when the widget is added to the screen / removed from it (protected in UUserWidget).
