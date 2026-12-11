@@ -100,9 +100,9 @@ void USpellWheelWidget::PushView()
 	View.SelectedSlot = CurrentSpellCasting ? CurrentSpellCasting->GetSelectedSlot() : -1;
 
 	// Always one entry per sector: an empty slot (or no casting component) gives an empty text
-	for (int32 Slot = 0; Slot < USpellCastingComponent::SpellSlotCount; ++Slot)
+	for (int32 SlotIndex = 0; SlotIndex < USpellCastingComponent::SpellSlotCount; ++SlotIndex)
 	{
-		const USpellDefinition* Spell = CurrentSpellCasting ? CurrentSpellCasting->GetSpellAtSlot(Slot) : nullptr;
+		const USpellDefinition* Spell = CurrentSpellCasting ? CurrentSpellCasting->GetSpellAtSlot(SlotIndex) : nullptr;
 		View.SlotNames.Add(Spell ? Spell->DisplayName : FText::GetEmpty());
 	}
 

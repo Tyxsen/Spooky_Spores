@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/ItemUseCatalog.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Items/ItemUseBehavior.h"
 
 const UItemUseBehavior* UItemUseCatalog::FindBehavior(EResourceType Type) const

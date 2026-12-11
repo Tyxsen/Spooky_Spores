@@ -4,10 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
-#include "Inventory/HotbarSubsystem.h"
 #include "Resources/ResourceTypes.h"
 #include "ItemUseCatalog.generated.h"
 
+struct FHotbarSlot;
 class UItemUseBehavior;
 
 /**
