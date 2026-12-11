@@ -68,7 +68,9 @@ BEGIN_DEFINE_SPEC(FSpellManaComponentSpec, "SpookySpores.Spells.Mana",
 	bool SpawnMana();
 	void ResetHeard();
 	void ExpectHeard(const FString& What, int32 Count, float LastMana, float LastMax);
-	void TickWorld(float Seconds);
+	// Advances the world by Seconds of game time in steps of 0.05 s. A single TickTestWorld(1.0f) would NOT advance one second: UWorld::Tick
+	// clamps the frame time to AWorldSettings::MaxUndilatedFrameTime (0.4 s, BaseGame.ini), so one second is lost to 0.4. Returns the ticks made.
+	int32 TickWorld(float Seconds);
 
 END_DEFINE_SPEC(FSpellManaComponentSpec)
 
@@ -107,9 +109,15 @@ void FSpellManaComponentSpec::ExpectHeard(const FString& What, int32 Count, floa
 	}
 }
 
-void FSpellManaComponentSpec::TickWorld(float Seconds)
+int32 FSpellManaComponentSpec::TickWorld(float Seconds)
 {
-	Wrapper->TickTestWorld(Seconds);
+	constexpr float TickStep = 0.05f;
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Seconds / TickStep - 0.001f));
+	for (int32 Index = 0; Index < Steps; ++Index)
+	{
+		Wrapper->TickTestWorld(TickStep);
+	}
+	return Steps;
 }
 
 void FSpellManaComponentSpec::Define()
@@ -176,30 +184,41 @@ void FSpellManaComponentSpec::Define()
 	});
 
 	// Spec criterion 3: 5 per second, one broadcast per change, none at full reserve, never above the maximum.
-	// Mutation (critical): the rate is the old 2 per second -> 77 instead of 80; the regeneration is not capped -> 103 instead of 100; the
-	//           regeneration broadcasts even at full reserve -> the "full" broadcast count turns red.
+	// The spec says "a tick of 1 s", but the engine clamps one frame to 0.4 s: the rate is checked on ONE tick of 0.2 s (one change, one
+	// broadcast) and over one real second made of 20 ticks of 0.05 s (one broadcast per tick, each tick changes the value).
+	// Mutation (critical): the rate is the old 2 per second -> 75.4 after 0.2 s and 77 after one second instead of 76 and 80; the regeneration
+	//           is not capped -> 103 instead of 100; the regeneration broadcasts even at full reserve -> the "full" broadcast count turns red.
 	It("Criterion 3: regeneration gives 5 per second, announces each change, stops at the maximum", [this]()
 	{
 		if (!SpawnMana()) { return; }
 		TestTrue(TEXT("harness: spend 25"), Mana->TrySpendMana(25.0f));
 		ResetHeard();
 
-		TickWorld(1.0f);
-		TestEqual(TEXT("75 + one second of regeneration"), Mana->GetMana(), 80.0f, 0.01f);
-		ExpectHeard(TEXT("regeneration"), 1, 80.0f, 100.0f);
+		Wrapper->TickTestWorld(0.2f);
+		TestEqual(TEXT("75 + 0.2 s of regeneration"), Mana->GetMana(), 76.0f, 0.01f);
+		ExpectHeard(TEXT("one tick of regeneration"), 1, 76.0f, 100.0f);
 
-		// At 98 a second of regeneration would reach 103: it must stop at 100.
+		Mana->SetManaRatio(0.75f);
+		TestEqual(TEXT("harness: back to 75 through the ratio"), Mana->GetMana(), 75.0f, 0.01f);
+		ResetHeard();
+		const int32 Steps = TickWorld(1.0f);
+		TestEqual(TEXT("75 + one real second of regeneration"), Mana->GetMana(), 80.0f, 0.01f);
+		ExpectHeard(TEXT("one second of regeneration"), Steps, 80.0f, 100.0f);
+
+		// At 98 a second of regeneration would reach 103: it must stop at 100. The reserve is full after 8 ticks of 0.25 (9 if the sum
+		// falls a hair short of 100), then nothing more is announced.
 		Mana->SetManaRatio(0.98f);
 		TestEqual(TEXT("harness: 98 through the ratio"), Mana->GetMana(), 98.0f, 0.01f);
 		ResetHeard();
-		TickWorld(1.0f);
+		const int32 CapSteps = TickWorld(1.0f);
 		TestEqual(TEXT("capped at the maximum"), Mana->GetMana(), 100.0f, 0.001f);
 		TestTrue(TEXT("never above GetMaxMana"), Mana->GetMana() <= Mana->GetMaxMana());
-		ExpectHeard(TEXT("last regeneration step"), 1, 100.0f, 100.0f);
+		TestEqual(TEXT("the last broadcast is the full reserve"), Heard->LastNewHealth, 100.0f, 0.001f);
+		TestTrue(*FString::Printf(TEXT("announcements stop once full (%d broadcasts over %d ticks)"), Heard->ChangedCount, CapSteps),
+			Heard->ChangedCount >= 8 && Heard->ChangedCount <= 9);
 
 		ResetHeard();
-		TickWorld(1.0f);
-		TickWorld(1.0f);
+		TickWorld(2.0f);
 		TestEqual(TEXT("still full"), Mana->GetMana(), 100.0f, 0.001f);
 		TestEqual(TEXT("no broadcast at full reserve"), Heard->ChangedCount, 0);
 	});
