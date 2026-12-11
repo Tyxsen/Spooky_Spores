@@ -146,7 +146,7 @@ void UInventoryScreenWidget::UpdateCursorVisual()
 	// Only when it changes: SetDraggedContent is a Blueprint event, no need to run it every frame
 	if (!bCursorVisualHasContent || ShownCursorType != Stack.Type || ShownCursorAmount != Stack.Amount)
 	{
-		CursorVisual->SetDraggedContent(Stack.Type, Stack.Amount, false);
+		CursorVisual->SetDraggedContent(Stack.Type, Stack.Amount, EHotbarItemKind::Resource);
 		bCursorVisualHasContent = true;
 		ShownCursorType = Stack.Type;
 		ShownCursorAmount = Stack.Amount;

@@ -7,11 +7,12 @@
 #include "Resources/ResourceTypes.h"
 #include "ItemUseCatalog.generated.h"
 
+struct FHotbarSlot;
 class UItemUseBehavior;
 
 /**
  * Which behavior the right click runs for which hotbar item. The Character only reads this table: it knows no item.
- * The remote has no EResourceType, hence its own entry.
+ * The remote and the staff have no EResourceType, hence their own entries.
  */
 UCLASS(BlueprintType)
 class SPOOKY_SPORES_API UItemUseCatalog : public UDataAsset
@@ -23,8 +24,8 @@ public:
 	// Behavior (class default object) of a resource, nullptr if the type has none (wood, stone...).
 	const UItemUseBehavior* FindBehavior(EResourceType Type) const;
 
-	// Behavior of the remote, nullptr if none.
-	const UItemUseBehavior* FindRemoteBehavior() const;
+	// Behavior of what a hotbar slot holds (resource, remote, staff), nullptr if it has none or the slot is empty.
+	const UItemUseBehavior* FindBehaviorFor(const FHotbarSlot& Slot) const;
 
 // -----------PROPERTIES-----------
 protected:
@@ -33,4 +34,7 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Items")
 	TSubclassOf<UItemUseBehavior> RemoteUse = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Items")
+	TSubclassOf<UItemUseBehavior> StaffUse = nullptr;
 };

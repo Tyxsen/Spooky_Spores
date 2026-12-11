@@ -84,8 +84,8 @@ bool UInventoryCursorSubsystem::LeftClickSlot(EItemContainer Container, int32 Sl
 		return false;
 	}
 
-	// Nothing goes into the Remote slot
-	if (Content.Kind == EHotbarItemKind::Remote)
+	// Nothing goes into a unique item slot (remote, staff)
+	if (IsUniqueItem(Content.Kind))
 	{
 		return false;
 	}

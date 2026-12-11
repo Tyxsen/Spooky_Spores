@@ -12,9 +12,9 @@ Seul le reste à faire figure ici : la file des tâches, dans l'ordre. Le déjà
 
 ## Prochaine session
 
-- **Dernier item fait** : 4b (remappage des touches : onglet « Contrôles » du menu des paramètres, catalogue de 29 rangées, copies transitoires des IMC, fichier `Saved/Settings/KeyBindings.txt`). Détail : `documentation-technique.md` section 19 et `git log`.
-- **Prochaine tâche** : **à confirmer avec Timéo**, entre l'item 10 (roue de sorts + mana, suite logique de la boucle principale) et l'item 19 (refonte visuelle des menus, objectif secondaire, `CLAUDE.md` section 9).
-- **Si l'item 10** : ses actions d'input qui ont une touche (maintien et relâchement du clic droit, etc.) entrent dans le catalogue (`DA_KeyBindingCatalog`, une rangée par binding de gameplay) et, si leur id est connu du code, dans `KeyBindingRowIds` (`KeyBindings/KeyBindingCatalog.h`). Un mapping absent du catalogue n'est pas remappable.
+- **Dernier item fait** : 10 (mana généralisé à 100 / 5 par seconde, `USpellDefinition`, 4 emplacements de sorts, bâton à l'index 7 de la barre, roue des sorts au clic droit maintenu, barre de mana). Détail : `documentation-technique.md` sections 9 et 18, et `git log`.
+- **Prochaine tâche** : **à confirmer avec Timéo**, entre l'item 11 (sorts 2 et 3, suite logique de la boucle principale) et l'item 19 (refonte visuelle des menus, objectif secondaire, `CLAUDE.md` section 9).
+- **Si l'item 11 ou 12** : un sort = une entrée `USpellDefinition` dans `SpellSlots` du composant `SpellCasting` de `BP_FirstPersonCharacter` ; le coût en mana (`ManaCost`) et les dégâts (`Damage`) sont dans le DataAsset. Remplacer `DA_Spell_Provisional` de l'emplacement 2 (index 1). Une rangée de `DA_KeyBindingCatalog` seulement si un nouveau binding apparaît (la roue n'en a aucune : le clic droit reste `IA_UseActiveItem`). Un sort qui modifie le time dilation global entrerait en conflit avec la roue, propriétaire unique (`docs/DETTE_TECHNIQUE.md`). Le grab, débranché des touches, est prévu comme sort du bâton (`README.md`).
 - **Si l'item 19** : conserver l'onglet Contrôles (`WBP_ControlsPanel`, `WBP_KeyBindingRow`) et traiter les débordements de texte constatés en PIE dans cet onglet (`docs/DETTE_TECHNIQUE.md`, « Menu des paramètres »).
 - **Rappel** : la dette « Avant toute Release » (`docs/DETTE_TECHNIQUE.md`, section Dette technique).
 
@@ -24,9 +24,8 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 
 | N° | Item | Dépend de | Notes |
 |---|---|---|---|
-| 10 | Roue de sorts (clic droit maintenu avec le bâton en main) + mana généralisé | 9b (fait) | 4 emplacements, recharge ~5 s. Voir le détail ci-dessous |
-| 11 | Sorts 2 et 3 | — | |
-| 12 | Sort 4 | — | |
+| 11 | Sorts 2 et 3 | 10 (fait) | Une entrée `USpellDefinition` par sort, voir « Prochaine session » |
+| 12 | Sort 4 | 10 (fait) | Idem |
 | 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place |
 | 13 | Vue de gestion top-down (pause à l'entrée) | 14 (indissociable) | Réutiliser `bPausesGame` / `ApplyModalState` du PlayerController (item 6) |
 | 14 | Construction façon city-builder | 13 (indissociable) | Voir le détail ci-dessous |
@@ -37,12 +36,6 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 | 20 | Un Blueprint ou static mesh par objet jeté | 9a (fait) | Voir le détail ci-dessous |
 
 ### Détail des items
-
-**10. Roue de sorts + mana généralisé.** Décision de Timéo : « La roue ne s'ouvrira qu'avec le baton en main, c'est à dire que quand le joueur fera un clic droit avec le baton en main ça fera son "action" et ça ouvrira la roue des sorts. » puis « en fait en réalité il doit maintenir le clic droit mais seulement avec le baton en main, parce que le relachement du clic droit servira à sélectionner le sort sur lequel il est, dans le cas où il vise un sort et pas du rien évidemment. »
-- Le bâton est un objet de la barre : son usage (clic droit maintenu) ouvre la roue, relâcher valide le sort visé ; il passe par un `UItemUseBehavior` et une entrée de `UItemUseCatalog` (`documentation-technique.md` section 18). Sans bâton en main, le clic droit garde son rôle d'objet actif. Pas de contexte « objet équipé » (abandonné, `docs/Mapping_Controls.md` section 11).
-- À spécifier : le clic droit n'est lié qu'en `Started` aujourd'hui, le maintien et le relâchement sont à ajouter ; la sélection du secteur remplace le regard, donc voir si la roue exige un contexte d'input (`UInputContextDefinition` + entrée, sans toucher à la pile). `IMC_MouseLook` n'est pas géré par la pile (`MobileExcludedMappingContexts`, toujours actif). Le clic droit en inventaire est lu par les widgets, sans conflit avec la roue.
-- `SpellManaCost` vaut 0 (attaque de base gratuite) : à régler pour les vrais sorts.
-- Remappage (livré au 4b) : une touche ajoutée par la roue (ou le maintien du clic droit s'il devient un mapping) = une rangée de `DA_KeyBindingCatalog` ; la molette et le regard ne sont pas remappables (`documentation-technique.md` section 19).
 
 **14. Construction façon city-builder.** Grille, placement, rotation, déplacement, aperçu vert/rouge. Cases du chemin vers le village verrouillées en permanence (`GDD.md` section 3). Indissociable du 13. L'agrandissement de la base doit mettre à jour `BP_BaseZone`. Sauvegarde : le nom d'un acteur spawné n'est pas stable, donc les champs posés par la construction devront être des acteurs **dynamiques** (`RegisterDynamicActor`, modèle `AServant` / `AResourceDrop`) et non des acteurs placés (`SaveKeys::ForPlacedActor`) ; même chose pour les chaudrons construits (item 15).
 

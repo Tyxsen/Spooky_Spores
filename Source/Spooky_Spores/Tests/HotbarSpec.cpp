@@ -5,7 +5,7 @@
 //
 // World: FTestWorldWrapper Game world with BeginPlay done; time only advances through TickTestWorld. The hotbar and the inventory are the
 // world's UWorldSubsystems. UseWorld configures a small inventory (4 slots, readable stacks) and EMPTIES it; the bar always starts with the
-// default state of a new game (Remote at index 8). Bar and inventory signals are recorded by listeners.
+// default state of a new game (Staff at index 7, Remote at index 8). Bar and inventory signals are recorded by listeners.
 // Bar contents are built through the public API: PutInBar parks a stack in a scratch inventory slot (TryAddToSlot) then moves it with
 // TryTransfer into an EMPTY bar slot (an assertion of the first transfer test, so a broken transfer shows up there first).
 // Every test lists its mutation: the change of behaviour that must turn it red.
@@ -13,7 +13,7 @@
 // Assumptions that the spec does not state (also listed in the report):
 //   - the bar stack sizes are the inventory ones (spec: "stacks = ceux de l'inventaire");
 //   - TryAddPlayerResource / TrySpendPlayerResource refuse an amount <= 0 (the inventory contract, which the hotbar extends);
-//   - the save entries write Kind and Type as enum names (strings), like the inventory section; a Remote entry has Slot and Kind only.
+//   - the save entries write Kind and Type as enum names (strings), like the inventory section; a Remote or Staff entry has Slot and Kind only.
 //     The "valid section" controls of the save tests fail first if the real format differs, before any refusal test can be misread;
 //   - a pickup into the inventory broadcasts OnResourceChanged once per type.
 //   - the active slot logic of the Character (8c) is tested through a concrete test subclass (Tests/HotbarUITestHelpers.h) created with NewObject
@@ -84,6 +84,10 @@ namespace HotbarSpecPrivate
 		TFunction<void(FSaveSection& Entry, bool bLast)> Apply;
 	};
 
+	// Save format version of the hotbar section since the staff (item 10b). Written here on purpose: reading it from the subsystem would
+	// follow a wrong bump instead of catching it (the version test pins the literal).
+	constexpr int32 HotbarSpecSaveVersion = 2;
+
 	const EResourceType AllTypes[] = { EResourceType::Seed, EResourceType::Wheat, EResourceType::Wood, EResourceType::Stone,
 	                                   EResourceType::Bone, EResourceType::Potion, EResourceType::Necrospore };
 
@@ -108,6 +112,7 @@ namespace HotbarSpecPrivate
 		{
 		case EHotbarItemKind::Resource: return FString::Printf(TEXT("%s x%d"), *TypeName(Slot.Type), Slot.Amount);
 		case EHotbarItemKind::Remote: return FString(TEXT("Remote"));
+		case EHotbarItemKind::Staff: return FString(TEXT("Staff"));
 		default: return FString(TEXT("empty"));
 		}
 	}
@@ -161,6 +166,13 @@ namespace HotbarSpecPrivate
 	{
 		FHotbarSlot Slot;
 		Slot.Kind = EHotbarItemKind::Remote;
+		State.Bar[Index] = Slot;
+	}
+
+	void SetBarStaff(FHotbarSpecState& State, int32 Index)
+	{
+		FHotbarSlot Slot;
+		Slot.Kind = EHotbarItemKind::Staff;
 		State.Bar[Index] = Slot;
 	}
 
@@ -227,14 +239,27 @@ namespace HotbarSpecPrivate
 		Entry.SetString(TEXT("Kind"), KindName(EHotbarItemKind::Remote));
 	}
 
-	// A valid section: Wheat 7 at 0 (entry 0), the Remote at 3 (entry 1, optional), Necrospore 5 at 6 (the stack max of Necrospore, the last entry).
-	FSaveSection BuildBaseSection(bool bWithRemote = true)
+	void AddStaffEntry(FSaveSection& Section, int32 Slot)
+	{
+		FSaveSection Entry = Section.AddArrayEntry(TEXT("Slots"));
+		Entry.SetInt(TEXT("Slot"), Slot);
+		Entry.SetString(TEXT("Kind"), KindName(EHotbarItemKind::Staff));
+	}
+
+	// A valid version 2 section: Wheat 7 at 0 (entry 0), the Remote at 3 (entry 1, optional), the Staff at 7 (entry 2, optional), Necrospore 5
+	// at 6 (the stack max of Necrospore, the last entry). The last entry stays a resource: the faults that rewrite Type and Amount apply to it,
+	// and a Staff has neither.
+	FSaveSection BuildBaseSection(bool bWithRemote = true, bool bWithStaff = true)
 	{
 		FSaveSection Section;
 		AddResourceEntry(Section, 0, EResourceType::Wheat, 7);
 		if (bWithRemote)
 		{
 			AddRemoteEntry(Section, 3);
+		}
+		if (bWithStaff)
+		{
+			AddStaffEntry(Section, 7);
 		}
 		AddResourceEntry(Section, 6, EResourceType::Necrospore, 5);
 		return Section;
@@ -281,6 +306,7 @@ BEGIN_DEFINE_SPEC(FHotbarSpec, "SpookySpores.Inventory.Hotbar",
 	// Exactly these bar slots were announced (each once or more, no other) and exactly these inventory types, once each.
 	void ExpectHeard(const FString& What, const TArray<int32>& BarSlots, const TArray<EResourceType>& InvTypes);
 	int32 CountRemotes() const;
+	int32 CountStaffs() const;
 	int32 BarSum(EResourceType Type) const;
 
 	bool PutInInv(EResourceType Type, int32 Amount, int32 InvIndex);
@@ -470,6 +496,17 @@ int32 FHotbarSpec::CountRemotes() const
 	return Count;
 }
 
+int32 FHotbarSpec::CountStaffs() const
+{
+	int32 Count = 0;
+	for (int32 Index = 0; Index < Hotbar->GetSlotCount(); ++Index)
+	{
+		FHotbarSlot Slot;
+		Count += (Hotbar->GetSlotAt(Index, Slot) && Slot.Kind == EHotbarItemKind::Staff) ? 1 : 0;
+	}
+	return Count;
+}
+
 int32 FHotbarSpec::BarSum(EResourceType Type) const
 {
 	int32 Sum = 0;
@@ -505,6 +542,7 @@ void FHotbarSpec::ExpectTransfer(const FString& What, EItemContainer From, int32
 	ExpectHeard(What, BarSlots, InvTypes);
 	ExpectSignalsSawFinalState(What, BarSlots.Num() + InvTypes.Num());
 	TestEqual(*FString::Printf(TEXT("%s: exactly one Remote"), *What), CountRemotes(), 1);
+	TestEqual(*FString::Printf(TEXT("%s: exactly one Staff"), *What), CountStaffs(), 1);
 }
 
 void FHotbarSpec::ExpectRefusal(const FString& What, EItemContainer From, int32 FromIndex, EItemContainer To, int32 ToIndex)
@@ -515,6 +553,7 @@ void FHotbarSpec::ExpectRefusal(const FString& What, EItemContainer From, int32 
 	ExpectState(What, Before);
 	ExpectHeard(What, TArray<int32>(), TArray<EResourceType>());
 	TestEqual(*FString::Printf(TEXT("%s: exactly one Remote"), *What), CountRemotes(), 1);
+	TestEqual(*FString::Printf(TEXT("%s: exactly one Staff"), *What), CountStaffs(), 1);
 }
 
 void FHotbarSpec::ExpectPickup(const FString& What, EResourceType Type, int32 Amount, const HotbarSpecPrivate::FHotbarSpecState& Expected,
@@ -618,10 +657,11 @@ void FHotbarSpec::Define()
 	// ------------------------------------------------------------------------------------------------------------------------------
 	Describe("Initial state (criterion 1)", [this]()
 	{
-		// Mutation: the Remote is created at another index (0) or not at all, or twice -> the Kind lines / the count line red;
+		// Mutation: the Remote or the Staff is created at another index (the Staff at 8 and the Remote at 7 swapped, or at 0) or not at all, or
+		//           twice -> the Kind lines / the count lines red;
 		//           the empty slots are not Empty (default Kind wrong) -> red; GetSlotAt overwrites Out or accepts index 9 / -1 -> the sentinel
 		//           lines red; the active slot starts at 1 -> the last line red.
-		It("Criterion 1: a new game has 9 slots with the Remote at index 8 and eight empty ones and the active slot is 0", [this]()
+		It("Criterion 1: a new game has 9 slots with the Staff at index 7 and the Remote at index 8 and seven empty ones and the active slot is 0", [this]()
 		{
 			if (!RequireWorld() || !BindWorld()) { return; }
 			TestEqual(TEXT("GetSlotCount"), Hotbar->GetSlotCount(), 9);
@@ -629,7 +669,11 @@ void FHotbarSpec::Define()
 			{
 				FHotbarSlot Slot;
 				if (!TestTrue(*FString::Printf(TEXT("GetSlotAt(%d) succeeds"), Index), Hotbar->GetSlotAt(Index, Slot))) { continue; }
-				if (Index == 8)
+				if (Index == 7)
+				{
+					TestTrue(TEXT("index 7 holds the Staff"), Slot.Kind == EHotbarItemKind::Staff);
+				}
+				else if (Index == 8)
 				{
 					TestTrue(TEXT("index 8 holds the Remote"), Slot.Kind == EHotbarItemKind::Remote);
 				}
@@ -640,6 +684,7 @@ void FHotbarSpec::Define()
 				}
 			}
 			TestEqual(TEXT("exactly one Remote"), CountRemotes(), 1);
+			TestEqual(TEXT("exactly one Staff"), CountStaffs(), 1);
 
 			FHotbarSlot Out;
 			Out.Kind = EHotbarItemKind::Resource;
@@ -1010,7 +1055,8 @@ void FHotbarSpec::Define()
 		It("Criterion 5: a yield spread over both containers completes the partial stack then fills the bar then the inventory", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
-			for (int32 Index = 2; Index <= 7; ++Index)
+			// Slots 2 to 6: the Staff (7) and the Remote (8) hold the others, so the bar keeps exactly the empty slots 0 and 1.
+			for (int32 Index = 2; Index <= 6; ++Index)
 			{
 				if (!PutInBar(EResourceType::Bone, 10, Index)) { return; }
 			}
@@ -1032,7 +1078,7 @@ void FHotbarSpec::Define()
 		It("Criterion 6: a pickup that does not fit in both containers together changes nothing and says nothing", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10)) { return; }
-			for (int32 Index = 0; Index <= 6; ++Index)
+			for (int32 Index = 0; Index <= 5; ++Index)
 			{
 				if (!PutInBar(EResourceType::Bone, 10, Index)) { return; }
 			}
@@ -1040,15 +1086,15 @@ void FHotbarSpec::Define()
 			{
 				if (!PutInInv(EResourceType::Stone, 10, Index)) { return; }
 			}
-			// One empty bar slot (7) and one empty inventory slot (3): room for two new stacks, not three.
+			// One empty bar slot (6: the Staff and the Remote hold 7 and 8) and one empty inventory slot (3): room for two new stacks, not three.
 			ExpectPickupRefused(TEXT("25 Wheat need three stacks"), EResourceType::Wheat, 25);
 			ExpectPickupRefused(TEXT("21 Wheat need three stacks (just above the capacity)"), EResourceType::Wheat, 21);
 
 			FHotbarSpecState Expected = CaptureState();
-			SetBar(Expected, 7, EResourceType::Wheat, 10);
+			SetBar(Expected, 6, EResourceType::Wheat, 10);
 			SetInv(Expected, 3, EResourceType::Wheat, 10);
 			ExpectPickup(TEXT("control: 20 Wheat fit exactly"), EResourceType::Wheat, 20, Expected,
-			             TArray<int32>{ 7 }, TArray<EResourceType>{ EResourceType::Wheat });
+			             TArray<int32>{ 6 }, TArray<EResourceType>{ EResourceType::Wheat });
 		});
 
 		// Mutation: a full stack of the same type is topped up from nowhere (amount lost) or a new type steals the Remote slot -> red;
@@ -1218,7 +1264,7 @@ void FHotbarSpec::Define()
 			SimulateOverlap(Drop, Pawn);
 			ServantFieldTest::TickFor(*Wrapper, 0.3);
 			TestTrue(TEXT("both containers are full of Wheat: the drop stays"), Weak.IsValid());
-			TestEqual(TEXT("nothing credited: 8 bar stacks and one inventory stack"), Hotbar->GetPlayerResourceCount(EResourceType::Wheat), 90);
+			TestEqual(TEXT("nothing credited: 7 bar stacks and one inventory stack"), Hotbar->GetPlayerResourceCount(EResourceType::Wheat), 80);
 			ClearHeard();
 
 			TestTrue(TEXT("spend 4: it comes out of the bar"), Hotbar->TrySpendPlayerResource(EResourceType::Wheat, 4));
@@ -1226,7 +1272,7 @@ void FHotbarSpec::Define()
 			TestEqual(TEXT("no OnResourceChanged: only OnHotbarChanged can wake the drop"), InvListener->Changes.Num(), 0);
 			ServantFieldTest::TickFor(*Wrapper, 0.3); // no new overlap is simulated
 			TestFalse(TEXT("room made in the bar: the drop was picked up without a new overlap"), Weak.IsValid());
-			TestEqual(TEXT("credited whole: 86 + 4"), Hotbar->GetPlayerResourceCount(EResourceType::Wheat), 90);
+			TestEqual(TEXT("credited whole: 76 + 4"), Hotbar->GetPlayerResourceCount(EResourceType::Wheat), 80);
 			TestEqual(TEXT("it went to the bar, not to the (full) inventory"), Inventory->GetResourceCount(EResourceType::Wheat), 10);
 		});
 	});
@@ -1365,23 +1411,24 @@ void FHotbarSpec::Define()
 	// ------------------------------------------------------------------------------------------------------------------------------
 	Describe("Save participant Hotbar (criterion 8)", [this]()
 	{
-		// Mutation: another key or a version other than 1 -> the lines red.
-		It("Criterion 8: the participant key is Hotbar and its version is 1", [this]()
+		// Mutation: another key or a version other than 2 (the 1 of before the staff, or a forgotten bump) -> the lines red.
+		It("Criterion 8: the participant key is Hotbar and its version is 2", [this]()
 		{
 			if (!RequireWorld() || !BindWorld()) { return; }
 			TestTrue(TEXT("key Hotbar"), Hotbar->GetSaveKey() == FName(TEXT("Hotbar")));
-			TestEqual(TEXT("version 1"), Hotbar->GetSaveVersion(), 1);
+			TestEqual(TEXT("version 2"), Hotbar->GetSaveVersion(), HotbarSpecSaveVersion);
 		});
 
-		// Mutation (critical): the Remote is not written or not read back (no Remote after the load) or comes back at index 8 -> the state lines red;
-		//           empty slots are written too (Slots has 9 entries) -> the entry-count line red; the amount of a stack is lost -> red;
-		//           the active slot is written and restored (3 or 5 instead of 0) -> the last line red; ReadSave forgets to replace the slots that
-		//           the file does not mention (the live Seed stays) -> the state lines red.
-		It("Criterion 8: WriteSave then ReadSave restores the bar with the Remote and resets the active slot and not the inventory", [this]()
+		// Mutation (critical): the Remote or the Staff is not written or not read back (no Remote / Staff after the load) or comes back at its
+		//           default index (8 / 7) -> the state lines red; empty slots are written too (Slots has 9 entries) -> the entry-count line red;
+		//           the amount of a stack is lost -> red; the active slot is written and restored (3 or 5 instead of 0) -> the last line red;
+		//           ReadSave forgets to replace the slots that the file does not mention (the live Seed stays) -> the state lines red.
+		It("Criterion 8: WriteSave then ReadSave restores the bar with the Staff and the Remote and resets the active slot and not the inventory", [this]()
 		{
 			if (!RequireWorld() || !BindWorld()) { return; }
 			if (!PutInBar(EResourceType::Wheat, 7, 0) || !PutInBar(EResourceType::Necrospore, 5, 6)) { return; }
 			TestTrue(TEXT("harness: the Remote moves to slot 3"), Hotbar->TryTransfer(EItemContainer::Hotbar, 8, EItemContainer::Hotbar, 3));
+			TestTrue(TEXT("harness: the Staff moves to slot 5"), Hotbar->TryTransfer(EItemContainer::Hotbar, 7, EItemContainer::Hotbar, 5));
 			for (int32 Step = 0; Step < 3; ++Step) { Hotbar->StepActiveSlot(1); }
 			TestEqual(TEXT("harness: the active slot is 3 when saving"), Hotbar->GetActiveSlot(), 3);
 			const FHotbarSpecState Saved = CaptureState();
@@ -1390,7 +1437,7 @@ void FHotbarSpec::Define()
 			Hotbar->WriteSave(Section);
 			TArray<FSaveSection> Entries;
 			if (!TestTrue(TEXT("Slots is a list"), Section.TryGetArray(TEXT("Slots"), Entries, 64))) { return; }
-			TestEqual(TEXT("only the 3 non-empty slots are written"), Entries.Num(), 3);
+			TestEqual(TEXT("only the 4 non-empty slots are written"), Entries.Num(), 4);
 			TArray<int32> WrittenSlots;
 			for (const FSaveSection& Entry : Entries)
 			{
@@ -1398,13 +1445,14 @@ void FHotbarSpec::Define()
 				if (Entry.TryGetInt(TEXT("Slot"), Slot, 0, 8)) { WrittenSlots.Add(Slot); }
 			}
 			WrittenSlots.Sort();
-			TestTrue(TEXT("the written slots are 0 3 and 6"), WrittenSlots == TArray<int32>({ 0, 3, 6 }));
+			TestTrue(TEXT("the written slots are 0 3 5 and 6"), WrittenSlots == TArray<int32>({ 0, 3, 5, 6 }));
 
-			// Change everything: the Remote goes back, the stacks are spent, something else is parked, the active slot moves.
+			// Change everything: the unique items go back, the stacks are spent, something else is parked, the active slot moves.
 			TestTrue(TEXT("harness: Remote back to 8"), Hotbar->TryTransfer(EItemContainer::Hotbar, 3, EItemContainer::Hotbar, 8));
+			TestTrue(TEXT("harness: Staff back to 7"), Hotbar->TryTransfer(EItemContainer::Hotbar, 5, EItemContainer::Hotbar, 7));
 			TestTrue(TEXT("harness: spend the Wheat"), Hotbar->TrySpendPlayerResource(EResourceType::Wheat, 7));
 			TestTrue(TEXT("harness: spend the Necrospore"), Hotbar->TrySpendPlayerResource(EResourceType::Necrospore, 5));
-			if (!PutInBar(EResourceType::Seed, 2, 5)) { return; }
+			if (!PutInBar(EResourceType::Seed, 2, 4)) { return; }
 			Hotbar->StepActiveSlot(1);
 			Hotbar->StepActiveSlot(1);
 			TestEqual(TEXT("harness: the active slot is 5 before the load"), Hotbar->GetActiveSlot(), 5);
@@ -1414,6 +1462,7 @@ void FHotbarSpec::Define()
 			TestTrue(TEXT("ReadSave accepts the section it wrote"), Hotbar->ReadSave(Section, Hotbar->GetSaveVersion()));
 			ExpectState(TEXT("after ReadSave"), Expected);
 			TestEqual(TEXT("exactly one Remote"), CountRemotes(), 1);
+			TestEqual(TEXT("exactly one Staff"), CountStaffs(), 1);
 			TestEqual(TEXT("the active slot is back to 0 (not saved, not 3, not 5)"), Hotbar->GetActiveSlot(), 0);
 		});
 
@@ -1428,11 +1477,12 @@ void FHotbarSpec::Define()
 			if (!RequireWorld() || !BindWorld()) { return; }
 
 			// Control first: the base section is valid (and the same one the variants tamper with), so a refusal below is about the tampering
-			// and not about the format of the section. It also sets the live state: Remote at 3, Wheat 7 at 0, Necrospore 5 at 6.
+			// and not about the format of the section. It also sets the live state: Remote at 3, Staff at 7, Wheat 7 at 0, Necrospore 5 at 6.
 			{
 				const FSaveSection Control = BuildBaseSection();
-				if (!TestTrue(TEXT("control: ReadSave accepts a valid section (format assumption of this spec)"), Hotbar->ReadSave(Control, 1))) { return; }
+				if (!TestTrue(TEXT("control: ReadSave accepts a valid version 2 section (format assumption of this spec)"), Hotbar->ReadSave(Control, HotbarSpecSaveVersion))) { return; }
 				FHotbarSlot Slot;
+				TestTrue(TEXT("control: the Staff is at index 7"), Hotbar->GetSlotAt(7, Slot) && Slot.Kind == EHotbarItemKind::Staff);
 				TestTrue(TEXT("control: the Remote is at index 3"), Hotbar->GetSlotAt(3, Slot) && Slot.Kind == EHotbarItemKind::Remote);
 				TestTrue(TEXT("control: Wheat 7 at index 0"), Hotbar->GetSlotAt(0, Slot) && Slot.Kind == EHotbarItemKind::Resource
 					&& Slot.Type == EResourceType::Wheat && Slot.Amount == 7);
@@ -1441,6 +1491,7 @@ void FHotbarSpec::Define()
 			}
 			// The live state differs from the base section on purpose: a partial application would be visible.
 			TestTrue(TEXT("harness: Remote to slot 8"), Hotbar->TryTransfer(EItemContainer::Hotbar, 3, EItemContainer::Hotbar, 8));
+			TestTrue(TEXT("harness: Staff to slot 2"), Hotbar->TryTransfer(EItemContainer::Hotbar, 7, EItemContainer::Hotbar, 2));
 			TestTrue(TEXT("harness: spend the Wheat"), Hotbar->TrySpendPlayerResource(EResourceType::Wheat, 7));
 			TestTrue(TEXT("harness: spend the Necrospore"), Hotbar->TrySpendPlayerResource(EResourceType::Necrospore, 5));
 			if (!PutInBar(EResourceType::Seed, 4, 1)) { return; }
@@ -1464,6 +1515,7 @@ void FHotbarSpec::Define()
 				{ TEXT("Amount above the stack max of Necrospore (6 > 5)"), [](FSaveSection& Entry, bool)
 					{ Entry.SetString(TEXT("Type"), TypeName(EResourceType::Necrospore)); Entry.SetInt(TEXT("Amount"), 6); } },
 				{ TEXT("two Remotes"), [](FSaveSection& Entry, bool) { Entry.SetString(TEXT("Kind"), KindName(EHotbarItemKind::Remote)); } },
+				{ TEXT("two Staffs"), [](FSaveSection& Entry, bool) { Entry.SetString(TEXT("Kind"), KindName(EHotbarItemKind::Staff)); } },
 			};
 
 			TArray<FHotbarSaveVariant> Variants;
@@ -1479,7 +1531,19 @@ void FHotbarSpec::Define()
 				}
 			}
 			// Faults of the whole section. "no Remote" is only seen once every entry has been read: the two valid ones must not have been applied.
-			Variants.Add({ TEXT("no Remote"), []() { return BuildBaseSection(false); } });
+			Variants.Add({ TEXT("no Remote"), []() { return BuildBaseSection(false, true); } });
+			Variants.Add({ TEXT("no Staff"), []() { return BuildBaseSection(true, false); } });
+			Variants.Add({ TEXT("neither Staff nor Remote"), []() { return BuildBaseSection(false, false); } });
+			// A Staff is not a resource: an entry that gives it a Type is refused, whatever its Amount.
+			Variants.Add({ TEXT("Staff with a Type"), []()
+			{
+				FSaveSection Section = BuildBaseSection(true, false);
+				FSaveSection Entry = Section.AddArrayEntry(TEXT("Slots"));
+				Entry.SetInt(TEXT("Slot"), 7);
+				Entry.SetString(TEXT("Kind"), KindName(EHotbarItemKind::Staff));
+				Entry.SetString(TEXT("Type"), TypeName(EResourceType::Wheat));
+				return Section;
+			} });
 			Variants.Add({ TEXT("Slots absent"), []() { return FSaveSection(); } });
 			Variants.Add({ TEXT("Slots is not a list"), []() { FSaveSection Section; Section.SetInt(TEXT("Slots"), 3); return Section; } });
 			Variants.Add({ TEXT("65 entries (also duplicates: the 64 limit cannot be isolated, the bar has 9 slots)"), []()
@@ -1494,27 +1558,58 @@ void FHotbarSpec::Define()
 			for (const FHotbarSaveVariant& Variant : Variants)
 			{
 				const FSaveSection Section = Variant.Build();
-				TestFalse(*FString::Printf(TEXT("%s: ReadSave refuses"), *Variant.Name), Hotbar->ReadSave(Section, 1));
+				TestFalse(*FString::Printf(TEXT("%s: ReadSave refuses"), *Variant.Name), Hotbar->ReadSave(Section, HotbarSpecSaveVersion));
 				ExpectState(FString::Printf(TEXT("%s: the bar is intact"), *Variant.Name), Before);
 				TestEqual(*FString::Printf(TEXT("%s: the active slot is intact"), *Variant.Name), Hotbar->GetActiveSlot(), 2);
 			}
 		});
 
+		// Spec (item 10b): "Toute autre version (dont la 1) : refusee, barre inchangee, sans migration ni clamp". The section is valid in every
+		// other respect (it is the control of the previous test, plus a version 1 of the same content): only the version can make it fail.
+		// Mutation (critical): the version is not checked, or the 1 is migrated (the old section is accepted and the Staff added by hand) ->
+		//           the version 1 line red; any version >= 2 accepted (a "<" check instead of "!=") -> the version 3 line red; the control (version 2)
+		//           refused -> the control line red; a refusal that still touches the bar or the active slot -> the intact lines red.
+		It("Criterion 8: a valid section is refused whatever its version but 2 and the bar stays intact", [this]()
+		{
+			if (!RequireWorld() || !BindWorld()) { return; }
+			if (!PutInBar(EResourceType::Seed, 4, 1)) { return; }
+			Hotbar->StepActiveSlot(1);
+			Hotbar->StepActiveSlot(1);
+			const FHotbarSpecState Before = CaptureState();
+
+			const FSaveSection Valid = BuildBaseSection();
+			const int32 RefusedVersions[] = { 1, 0, 3, -1 };
+			for (const int32 Version : RefusedVersions)
+			{
+				TestFalse(*FString::Printf(TEXT("a valid section read as version %d is refused"), Version), Hotbar->ReadSave(Valid, Version));
+				ExpectState(*FString::Printf(TEXT("version %d refused: the bar is intact"), Version), Before);
+				TestEqual(*FString::Printf(TEXT("version %d refused: the active slot is intact"), Version), Hotbar->GetActiveSlot(), 2);
+			}
+
+			// Control: the very same section is accepted as version 2, so the refusals above are about the version only.
+			TestTrue(TEXT("control: the same section read as version 2 is accepted"), Hotbar->ReadSave(Valid, HotbarSpecSaveVersion));
+			FHotbarSlot Slot;
+			TestTrue(TEXT("control: it applied (Wheat 7 at index 0)"), Hotbar->GetSlotAt(0, Slot) && Slot.Kind == EHotbarItemKind::Resource
+				&& Slot.Type == EResourceType::Wheat && Slot.Amount == 7);
+		});
+
 		// Mutation: the boundaries are refused (Slot 8 or Amount == max treated as out of range, Amount 1 refused) -> the accepted / state lines red;
-		//           a Remote at index 0 is rejected (the Remote is not bound to slot 8) -> red.
-		It("Criterion 8: the boundary values are accepted Slot 0 and 8 Amount 1 and the stack max and the Remote anywhere", [this]()
+		//           a Remote at index 0 is rejected (the Remote is not bound to slot 8), or the Staff must stay at 7 -> red.
+		It("Criterion 8: the boundary values are accepted Slot 0 and 8 Amount 1 and the stack max and the unique items anywhere", [this]()
 		{
 			if (!RequireWorld() || !BindWorld()) { return; }
 			FSaveSection Section;
 			AddRemoteEntry(Section, 0);
+			AddStaffEntry(Section, 1);
 			AddResourceEntry(Section, 8, EResourceType::Wheat, 64);
 			AddResourceEntry(Section, 4, EResourceType::Seed, 1);
 			AddResourceEntry(Section, 5, EResourceType::Potion, 16);
-			TestTrue(TEXT("ReadSave accepts the boundaries"), Hotbar->ReadSave(Section, 1));
+			TestTrue(TEXT("ReadSave accepts the boundaries"), Hotbar->ReadSave(Section, HotbarSpecSaveVersion));
 
 			FHotbarSpecState Expected = CaptureState();
 			for (int32 Index = 0; Index < 9; ++Index) { SetBarEmpty(Expected, Index); }
 			SetBarRemote(Expected, 0);
+			SetBarStaff(Expected, 1);
 			SetBar(Expected, 8, EResourceType::Wheat, 64);
 			SetBar(Expected, 4, EResourceType::Seed, 1);
 			SetBar(Expected, 5, EResourceType::Potion, 16);
@@ -1756,7 +1851,8 @@ void FHotbarSpec::Define()
 		{
 			if (!RequireWorld() || !UseWorld(4, 64)) { return; }
 			if (!PutInBar(EResourceType::Seed, 60, 0)) { return; }
-			for (int32 Index = 1; Index <= 7; ++Index)
+			// Slots 1 to 6: the Staff (7) and the Remote (8) hold the others, so with slot 0 the bar has no empty slot left.
+			for (int32 Index = 1; Index <= 6; ++Index)
 			{
 				if (!PutInBar(EResourceType::Bone, 64, Index)) { return; }
 			}

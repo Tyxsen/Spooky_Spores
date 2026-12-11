@@ -134,7 +134,7 @@ struct FDragContentCall
 {
 	EResourceType DraggedType = EResourceType::Seed;
 	int32 DraggedAmount = 0;
-	bool bDraggedRemote = false;
+	EHotbarItemKind DraggedKind = EHotbarItemKind::Empty;
 };
 
 // UItemDragVisualWidget is Abstract (this subclass is not) and SetDraggedContent is a BlueprintImplementableEvent: intercepted in ProcessEvent
@@ -169,9 +169,16 @@ public:
 				{
 					if (const FIntProperty* AsInt = CastField<FIntProperty>(*Param)) { Call.DraggedAmount = AsInt->GetPropertyValue(ParamValue); }
 				}
-				else if (Param->GetFName() == FName(TEXT("bIsRemote")))
+				else if (Param->GetFName() == FName(TEXT("Kind")))
 				{
-					if (const FBoolProperty* AsBool = CastField<FBoolProperty>(*Param)) { Call.bDraggedRemote = AsBool->GetPropertyValue(ParamValue); }
+					if (const FEnumProperty* AsEnum = CastField<FEnumProperty>(*Param))
+					{
+						Call.DraggedKind = static_cast<EHotbarItemKind>(AsEnum->GetUnderlyingProperty()->GetSignedIntPropertyValue(ParamValue));
+					}
+					else if (const FByteProperty* AsByte = CastField<FByteProperty>(*Param))
+					{
+						Call.DraggedKind = static_cast<EHotbarItemKind>(AsByte->GetPropertyValue(ParamValue));
+					}
 				}
 			}
 			Calls.Add(Call);

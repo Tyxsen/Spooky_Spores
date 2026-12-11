@@ -90,17 +90,31 @@ void FItemUseCatalogSpec::Define()
 {
 	// Mutation: FindBehavior ignores the type (returns the first entry) or the remote entry is read for a resource type -> the A / B / C
 	//           identity lines turn red; the class itself (not its default object) is instantiated -> the identity lines turn red.
-	It("Criterion 10: each type gets its own behavior and the remote has its own entry", [this]()
+	It("Criterion 10: each type gets its own behavior and the remote and the staff have their own entries", [this]()
 	{
 		UTestUseCatalog* Catalog = NewObject<UTestUseCatalog>(GetTransientPackage());
 		TStrongObjectPtr<UTestUseCatalog> Keep(Catalog);
 		Catalog->SetBehavior(EResourceType::Seed, UTestUseBehaviorA::StaticClass());
 		Catalog->SetBehavior(EResourceType::Potion, UTestUseBehaviorB::StaticClass());
 		Catalog->SetRemote(UTestUseBehaviorC::StaticClass());
+		Catalog->SetStaff(UTestUseBehaviorD::StaticClass());
+
+		FHotbarSlot Resource;
+		Resource.Kind = EHotbarItemKind::Resource;
+		Resource.Amount = 1;
+		FHotbarSlot Remote;
+		Remote.Kind = EHotbarItemKind::Remote;
+		FHotbarSlot Staff;
+		Staff.Kind = EHotbarItemKind::Staff;
 
 		TestTrue(TEXT("Seed gives the default object of its behavior class"), Catalog->FindBehavior(EResourceType::Seed) == GetDefault<UTestUseBehaviorA>());
 		TestTrue(TEXT("Potion gives another behavior"), Catalog->FindBehavior(EResourceType::Potion) == GetDefault<UTestUseBehaviorB>());
-		TestTrue(TEXT("the remote has its own behavior"), Catalog->FindRemoteBehavior() == GetDefault<UTestUseBehaviorC>());
+		Resource.Type = EResourceType::Seed;
+		TestTrue(TEXT("a Seed slot gives the behavior of Seed"), Catalog->FindBehaviorFor(Resource) == GetDefault<UTestUseBehaviorA>());
+		Resource.Type = EResourceType::Potion;
+		TestTrue(TEXT("a Potion slot gives the behavior of Potion"), Catalog->FindBehaviorFor(Resource) == GetDefault<UTestUseBehaviorB>());
+		TestTrue(TEXT("the remote slot has its own behavior"), Catalog->FindBehaviorFor(Remote) == GetDefault<UTestUseBehaviorC>());
+		TestTrue(TEXT("the staff slot has its own behavior (not the remote's)"), Catalog->FindBehaviorFor(Staff) == GetDefault<UTestUseBehaviorD>());
 	});
 
 	// Mutation: an unknown type falls back to a default behavior (or to the remote one) -> the null lines turn red; an entry whose class is
@@ -111,7 +125,14 @@ void FItemUseCatalogSpec::Define()
 		TStrongObjectPtr<UTestUseCatalog> Keep(Catalog);
 		TestTrue(TEXT("empty catalog: Seed"), Catalog->FindBehavior(EResourceType::Seed) == nullptr);
 		TestTrue(TEXT("empty catalog: Wood"), Catalog->FindBehavior(EResourceType::Wood) == nullptr);
-		TestTrue(TEXT("empty catalog: remote"), Catalog->FindRemoteBehavior() == nullptr);
+		FHotbarSlot Remote;
+		Remote.Kind = EHotbarItemKind::Remote;
+		FHotbarSlot Staff;
+		Staff.Kind = EHotbarItemKind::Staff;
+		FHotbarSlot EmptySlot;
+		TestTrue(TEXT("empty catalog: remote"), Catalog->FindBehaviorFor(Remote) == nullptr);
+		TestTrue(TEXT("empty catalog: staff"), Catalog->FindBehaviorFor(Staff) == nullptr);
+		TestTrue(TEXT("empty catalog: an empty slot"), Catalog->FindBehaviorFor(EmptySlot) == nullptr);
 
 		Catalog->SetBehavior(EResourceType::Seed, UTestUseBehaviorA::StaticClass());
 		Catalog->SetBehavior(EResourceType::Wheat, nullptr); // an entry without class
@@ -119,7 +140,13 @@ void FItemUseCatalogSpec::Define()
 		TestTrue(TEXT("Stone is not in the catalog"), Catalog->FindBehavior(EResourceType::Stone) == nullptr);
 		TestTrue(TEXT("Bone is not in the catalog"), Catalog->FindBehavior(EResourceType::Bone) == nullptr);
 		TestTrue(TEXT("an entry with no class gives no behavior"), Catalog->FindBehavior(EResourceType::Wheat) == nullptr);
-		TestTrue(TEXT("no remote entry: no remote behavior"), Catalog->FindRemoteBehavior() == nullptr);
+		TestTrue(TEXT("no remote entry: no remote behavior"), Catalog->FindBehaviorFor(Remote) == nullptr);
+		TestTrue(TEXT("no staff entry: no staff behavior"), Catalog->FindBehaviorFor(Staff) == nullptr);
+
+		// A catalog with only the remote entry gives nothing for the staff (the two unique items do not share an entry).
+		Catalog->SetRemote(UTestUseBehaviorC::StaticClass());
+		TestTrue(TEXT("only the remote entry is set: the staff still has none"), Catalog->FindBehaviorFor(Staff) == nullptr);
+		TestTrue(TEXT("only the remote entry is set: the remote has one"), Catalog->FindBehaviorFor(Remote) == GetDefault<UTestUseBehaviorC>());
 	});
 
 	// Spec: "SpellManaCost passe a 0 par defaut". Mutation: the default is back to a positive cost -> red.
@@ -153,7 +180,7 @@ BEGIN_DEFINE_SPEC(FItemUseSpec, "SpookySpores.ItemUse.Character",
 	bool IsSlotEmpty(int32 Index) const;
 	// A stack parked in an EMPTY hotbar slot.
 	bool Stock(EResourceType Type, int32 Amount, int32 Index);
-	// Fills the bar (but the active slot 0 and the Remote slot 8) and the whole inventory with full stacks of bones.
+	// Fills the bar (but the active slot 0 and the slots the Staff (7) and the Remote (8) hold) and the whole inventory with full stacks of bones.
 	bool FillEverythingButActiveSlot();
 	// Potion behavior of the test catalog, a player with Potions potions in slot 0, health at HealthRatio, a listener on the timed use.
 	bool SetupDrink(int32 Potions, float HealthRatio, UClass* PotionBehavior = nullptr);
@@ -232,9 +259,12 @@ bool FItemUseSpec::Stock(EResourceType Type, int32 Amount, int32 Index)
 
 bool FItemUseSpec::FillEverythingButActiveSlot()
 {
-	const int32 RemoteSlot = Fx.Base.Hotbar->GetSlotCount() - 1;
-	for (int32 Index = 1; Index < RemoteSlot; ++Index)
+	for (int32 Index = 1; Index < Fx.Base.Hotbar->GetSlotCount(); ++Index)
 	{
+		if (!IsSlotEmpty(Index))
+		{
+			continue; // the Staff and the Remote stay where they are
+		}
 		if (!Stock(EResourceType::Bone, 10, Index))
 		{
 			return false;

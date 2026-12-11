@@ -14,7 +14,7 @@ void UManaComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	CurrentMana = MaxMana;
+	SetCurrentMana(MaxMana);
 }
 
 // Called every frame
@@ -22,14 +22,14 @@ void UManaComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	CurrentMana = FMath::Clamp(CurrentMana + RegenRate * DeltaTime, 0.f, MaxMana);
+	SetCurrentMana(FMath::Clamp(CurrentMana + RegenRate * DeltaTime, 0.f, MaxMana));
 }
 
 bool UManaComponent::TrySpendMana(float Cost)
 {
 	if (CurrentMana < Cost) return false;
 	
-	CurrentMana -= Cost;
+	SetCurrentMana(CurrentMana - Cost);
 	return true;
 }
 
@@ -40,6 +40,29 @@ float UManaComponent::GetManaRatio() const
 
 void UManaComponent::SetManaRatio(float Ratio)
 {
-	CurrentMana = FMath::Clamp(Ratio, 0.0f, 1.0f) * MaxMana;
+	SetCurrentMana(FMath::Clamp(Ratio, 0.0f, 1.0f) * MaxMana);
+}
+
+float UManaComponent::GetMana() const
+{
+	return CurrentMana;
+}
+
+float UManaComponent::GetMaxMana() const
+{
+	return MaxMana;
+}
+
+bool UManaComponent::CanAfford(float Cost) const
+{
+	return CurrentMana >= Cost;
+}
+
+void UManaComponent::SetCurrentMana(float NewMana)
+{
+	if (NewMana == CurrentMana) return;
+
+	CurrentMana = NewMana;
+	OnManaChanged.Broadcast(CurrentMana, MaxMana);
 }
 

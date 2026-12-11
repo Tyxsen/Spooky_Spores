@@ -5,7 +5,7 @@
 // The extensions of UHotbarSubsystem (SetActiveSlot, TryQuickMove, TryTakeFromSlot, TryPutIntoSlot) are in HotbarSpec.cpp.
 //
 // World: FTestWorldWrapper Game world with BeginPlay done (Tests/InventoryCursorTestHelpers.h, CursorTest::FFixture): a small inventory (4 slots
-// of 10 unless stated), the default bar (Remote at index 8). The throw listener is bound only by the tests that want a throw to be acceptable.
+// of 10 unless stated), the default bar (Staff at index 7, Remote at index 8). The throw listener is bound only by the tests that want a throw to be acceptable.
 // Every test lists its mutation (critical ones) : the change of behaviour that must turn it red.
 //
 // Not automated here (spec, "Hors perimetre"): real Slate clicks, A / Ctrl + A key routing, 1-9 on AZERTY, the impulse during the pause,
@@ -306,8 +306,8 @@ void FInventoryCursorSpec::Define()
 		{
 			if (!bReady) { return; }
 			Fx.Inventory->Configure(2, 10, TMap<EResourceType, int32>()); // 2 slots: easy to fill (EMPTIES the inventory)
-			// Full bar (8 slots of Bone), then inventory: slot 0 Wheat, slot 1 Stone (full).
-			for (int32 Index = 0; Index < 8; ++Index)
+			// Full bar (the 7 free slots hold Bone: the Staff and the Remote hold the others), then inventory: slot 0 Wheat, slot 1 Stone (full).
+			for (int32 Index = 0; Index < 7; ++Index)
 			{
 				if (!Fx.PutBar(*this, EResourceType::Bone, 10, Index)) { return; }
 			}
@@ -331,7 +331,7 @@ void FInventoryCursorSpec::Define()
 		{
 			if (!bReady) { return; }
 			Fx.Inventory->Configure(2, 10, TMap<EResourceType, int32>()); // 2 slots: easy to fill (EMPTIES the inventory)
-			for (int32 Index = 0; Index < 8; ++Index)
+			for (int32 Index = 0; Index < 7; ++Index)
 			{
 				if (!Fx.PutBar(*this, EResourceType::Bone, 10, Index)) { return; }
 			}
@@ -995,7 +995,7 @@ void FInventoryThrowSpec::Define()
 			Fx.Inventory->Configure(2, 10, TMap<EResourceType, int32>()); // 2 slots: easy to fill (EMPTIES the inventory)
 			if (!TestNotNull(TEXT("harness: character spawned"), SpawnCharacter(ATestThrowCharacter::StaticClass()))) { return; }
 			Fx.Listen();
-			for (int32 Index = 0; Index < 8; ++Index)
+			for (int32 Index = 0; Index < 7; ++Index)
 			{
 				if (!Fx.PutBar(*this, EResourceType::Bone, 10, Index)) { return; }
 			}

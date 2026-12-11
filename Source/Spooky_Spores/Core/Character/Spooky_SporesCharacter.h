@@ -15,7 +15,9 @@ class UCameraComponent;
 class UInputAction;
 class AResourceDrop;
 class AServant;
+class UItemUseBehavior;
 class UItemUseCatalog;
+class USpellWheelComponent;
 class UTimedUseComponent;
 struct FInputActionValue;
 
@@ -33,6 +35,10 @@ class ASpooky_SporesCharacter : public ACharacter, public ISaveParticipant
 	/** Use in progress (drinking...): see UTimedUseComponent */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UTimedUseComponent* TimedUse = nullptr;
+
+	/** Spell wheel of the staff: open while the right click is held with the staff in hand (see USpellWheelComponent) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	USpellWheelComponent* SpellWheel = nullptr;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -185,6 +191,10 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	virtual void DoUseActiveItem();
 
+	/** Right click released (or input cancelled): tells the behavior whose use started, not the one of the slot that is active now. Does nothing if no use is held. */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	virtual void DoUseActiveItemReleased();
+
 	/** Places a servant at the aimed ground point if the player has a Necrospore (taken from the active slot) */
 	UFUNCTION(BlueprintCallable, Category = "Input")
 	virtual void DoPlaceServant();
@@ -251,5 +261,8 @@ private:
 
 	/** World time at the moment the save was restored (0 for a new game) */
 	double WorldTimeAtRestore = 0.0;
+
+	/** Behavior whose TryUse succeeded on the last right click, until the release. Weak: it is a class default object of the catalog. */
+	TWeakObjectPtr<const UItemUseBehavior> HeldUseBehavior;
 };
 

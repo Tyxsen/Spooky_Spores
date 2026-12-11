@@ -72,6 +72,7 @@ namespace HotbarUISpecPrivate
 		{
 		case EHotbarItemKind::Resource: return FString::Printf(TEXT("%s x%d"), *TypeName(Slot.Type), Slot.Amount);
 		case EHotbarItemKind::Remote: return FString(TEXT("Remote"));
+		case EHotbarItemKind::Staff: return FString(TEXT("Staff"));
 		default: return FString(TEXT("empty"));
 		}
 	}
@@ -411,6 +412,8 @@ void FHotbarUISpec::Define()
 			ExpectDrop(TEXT("full target (Stone 10 onto Stone 10)"), EItemContainer::Inventory, 1, EItemContainer::Hotbar, 3, Before);
 			ExpectDrop(TEXT("the Remote onto an empty inventory cell"), EItemContainer::Hotbar, 8, EItemContainer::Inventory, 2, Before);
 			ExpectDrop(TEXT("a resource onto the Remote cell"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 8, Before);
+			ExpectDrop(TEXT("the Staff onto an empty inventory cell"), EItemContainer::Hotbar, 7, EItemContainer::Inventory, 2, Before);
+			ExpectDrop(TEXT("a resource onto the Staff cell"), EItemContainer::Inventory, 0, EItemContainer::Hotbar, 7, Before);
 			ExpectDrop(TEXT("an empty source cell"), EItemContainer::Hotbar, 6, EItemContainer::Hotbar, 7, Before);
 			ExpectDrop(TEXT("a cell dropped on itself"), EItemContainer::Hotbar, 0, EItemContainer::Hotbar, 0, Before);
 			ExpectDrop(TEXT("an operation whose index does not exist"), EItemContainer::Inventory, 99, EItemContainer::Hotbar, 1, Before);
@@ -527,16 +530,17 @@ void FHotbarUISpec::Define()
 
 		// Mutation (critical): the visual is not created, or is created but not set as DefaultDragVisual -> the "visual" line red;
 		//           SetDraggedContent is not called, or called with a constant / a stale amount or the wrong type -> the Type / Amount lines red;
-		//           bIsRemote always false (or always true) -> the Remote / resource lines red.
-		It("Criterion 10: the drag visual receives the type and the amount of the dragged cell and the Remote flag", [this]()
+		//           Kind always Resource (the Staff or the Remote shown as a stack), or the Staff and the Remote swapped -> the Kind lines red.
+		It("Criterion 10: the drag visual receives the type and the amount of the dragged cell and its kind (resource, Remote or Staff)", [this]()
 		{
 			if (!RequireWorld() || !UseWorld(4, 10) || !SpawnController()) { return; }
 			if (!HotbarTest::PutInHotbar(*this, World, EResourceType::Wood, 6, 3) || !HotbarTest::PutInInventory(*this, World, EResourceType::Stone, 3, 2)) { return; }
 
-			const struct { EItemContainer Where; int32 At; bool bRemote; EResourceType What; int32 HowMany; const TCHAR* Label; } Cases[] = {
-				{ EItemContainer::Hotbar, 3, false, EResourceType::Wood, 6, TEXT("bar stack") },
-				{ EItemContainer::Inventory, 2, false, EResourceType::Stone, 3, TEXT("inventory stack") },
-				{ EItemContainer::Hotbar, 8, true, EResourceType::Seed, 0, TEXT("Remote") },
+			const struct { EItemContainer Where; int32 At; EHotbarItemKind Kind; EResourceType What; int32 HowMany; const TCHAR* Label; } Cases[] = {
+				{ EItemContainer::Hotbar, 3, EHotbarItemKind::Resource, EResourceType::Wood, 6, TEXT("bar stack") },
+				{ EItemContainer::Inventory, 2, EHotbarItemKind::Resource, EResourceType::Stone, 3, TEXT("inventory stack") },
+				{ EItemContainer::Hotbar, 8, EHotbarItemKind::Remote, EResourceType::Seed, 0, TEXT("Remote") },
+				{ EItemContainer::Hotbar, 7, EHotbarItemKind::Staff, EResourceType::Seed, 0, TEXT("Staff") },
 			};
 			for (const auto& Case : Cases)
 			{
@@ -549,10 +553,10 @@ void FHotbarUISpec::Define()
 				if (!TestNotNull(*FString::Printf(TEXT("%s: the operation carries a visual of DragVisualClass"), Case.Label), Visual)) { continue; }
 				Keep.Add(TStrongObjectPtr<UObject>(Visual));
 				if (!TestEqual(*FString::Printf(TEXT("%s: SetDraggedContent called once"), Case.Label), Visual->Calls.Num(), 1)) { continue; }
-				TestEqual(*FString::Printf(TEXT("%s: bIsRemote"), Case.Label), Visual->Calls[0].bDraggedRemote, Case.bRemote);
-				if (!Case.bRemote)
+				TestTrue(*FString::Printf(TEXT("%s: Kind"), Case.Label), Visual->Calls[0].DraggedKind == Case.Kind);
+				if (Case.Kind == EHotbarItemKind::Resource)
 				{
-					// Type and Amount are meaningless for the Remote (header): only checked for a resource.
+					// Type and Amount are meaningless for a unique item (header): only checked for a resource.
 					TestTrue(*FString::Printf(TEXT("%s: type"), Case.Label), Visual->Calls[0].DraggedType == Case.What);
 					TestEqual(*FString::Printf(TEXT("%s: amount"), Case.Label), Visual->Calls[0].DraggedAmount, Case.HowMany);
 				}
@@ -701,6 +705,8 @@ void FHotbarUISpec::Define()
 			TestTrue(TEXT("slot 0 is Wheat 3"), Slot.Kind == EHotbarItemKind::Resource && Slot.Type == EResourceType::Wheat && Slot.Amount == 3);
 			TestTrue(TEXT("GetSlotAt(8) succeeds"), Row->GetSlotAt(8, Slot));
 			TestTrue(TEXT("slot 8 is the Remote"), Slot.Kind == EHotbarItemKind::Remote);
+			TestTrue(TEXT("GetSlotAt(7) succeeds"), Row->GetSlotAt(7, Slot));
+			TestTrue(TEXT("slot 7 is the Staff"), Slot.Kind == EHotbarItemKind::Staff);
 			TestEqual(TEXT("GetActiveSlot starts at 0"), Row->GetActiveSlot(), 0);
 			Hotbar->StepActiveSlot(1);
 			TestEqual(TEXT("GetActiveSlot follows the bar"), Row->GetActiveSlot(), 1);

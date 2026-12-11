@@ -6,6 +6,10 @@
 #include "Components/ActorComponent.h"
 #include "SpellCastingComponent.generated.h"
 
+class USpellDefinition;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSelectedSlotChanged, int32, NewSlot);
+
 
 UCLASS( ClassGroup=(Custom), meta=(BlueprintSpawnableComponent) )
 class SPOOKY_SPORES_API USpellCastingComponent : public UActorComponent
@@ -17,8 +21,39 @@ public:
 	// Sets default values for this component's properties
 	USpellCastingComponent();
 
+	// Left click without interactive target. Selected spell (selection active, mana enough) = its cost and damage,
+	// otherwise the free basic attack (SpellManaCost, SpellDamage). False only during the swing cooldown (nothing spent).
 	UFUNCTION(BlueprintCallable, Category = "Spell")
 	bool TryCastSpell();
+
+	// Spell of the slot. Nullptr if the slot is empty, null or out of 0..SpellSlotCount-1.
+	UFUNCTION(BlueprintPure, Category = "Spell")
+	USpellDefinition* GetSpellAtSlot(int32 SlotIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = "Spell")
+	int32 GetSelectedSlot() const { return SelectedSlot; }
+
+	UFUNCTION(BlueprintPure, Category = "Spell")
+	USpellDefinition* GetSelectedSpell() const;
+
+	// False (selection and broadcasts unchanged) on an empty, null or out of range slot.
+	UFUNCTION(BlueprintCallable, Category = "Spell")
+	bool SelectSlot(int32 SlotIndex);
+
+	// Back to -1. Broadcasts only if the selection changed.
+	UFUNCTION(BlueprintCallable, Category = "Spell")
+	void ClearSelection();
+
+	// The selection only replaces the basic attack while active (enabled by the staff, item 10b).
+	UFUNCTION(BlueprintCallable, Category = "Spell")
+	void SetSelectionActive(bool bActive);
+
+	UFUNCTION(BlueprintPure, Category = "Spell")
+	bool IsSelectionActive() const { return bSelectionActive; }
+
+	// Damage of the last swing started (frozen at launch).
+	UFUNCTION(BlueprintPure, Category = "Spell")
+	float GetLastCastDamage() const { return LastCastDamage; }
 
 private:
 	UFUNCTION()
@@ -29,6 +64,16 @@ private:
 
 	
 // -----------PROPERTIES-----------
+public:
+	static constexpr int32 SpellSlotCount = 4;
+
+	UPROPERTY(BlueprintAssignable, Category = "Spell")
+	FOnSelectedSlotChanged OnSelectedSlotChanged;
+
+	// Missing or null entries are empty slots; entries beyond SpellSlotCount are ignored.
+	UPROPERTY(EditAnywhere, Category = "Spell|Slots")
+	TArray<TObjectPtr<USpellDefinition>> SpellSlots;
+
 private:
 	UPROPERTY(EditAnywhere, Category = "Spell")
 	float SpellDamage = 10.0f;
@@ -41,6 +86,11 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Spell")
 	float SwingCooldown = 0.5f; // Time between two hit
+
+	// Runtime state, not saved (back to -1 on load)
+	int32 SelectedSlot = -1;
+	bool bSelectionActive = false;
+	float LastCastDamage = 0.0f;
 
 	bool bIsSwinging = false;
 	FTimerHandle HitDelayTimerHandle;

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Inventory/HotbarSubsystem.h"
 #include "Resources/ResourceTypes.h"
 #include "ItemDragVisualWidget.generated.h"
 
@@ -19,7 +20,7 @@ class SPOOKY_SPORES_API UItemDragVisualWidget : public UUserWidget
 // -----------FUNCTIONS-----------
 public:
 	// Called once, right after the creation, with the content of the dragged cell.
-	// Type and Amount are only meaningful when bIsRemote is false.
+	// Type and Amount are only meaningful when Kind is Resource (a unique item has neither).
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|UI")
-	void SetDraggedContent(EResourceType Type, int32 Amount, bool bIsRemote);
+	void SetDraggedContent(EResourceType Type, int32 Amount, EHotbarItemKind Kind);
 };

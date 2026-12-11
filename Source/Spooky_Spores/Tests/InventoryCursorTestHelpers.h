@@ -8,7 +8,7 @@
 //   CreateCursorVisual test seam (CreateWidget returns nullptr without LocalPlayer) providing a recording UTestItemDragVisualWidget.
 // - ATestThrowCharacter (DropClass set) and ATestNoDropCharacter (DropClass left empty): concrete Characters (the real one is abstract).
 // - CursorTest::FFixture: a test world with BeginPlay done, the three subsystems found, a small empty inventory and the default bar
-//   (Remote at index 8). The throw listener is NOT bound by default: binding it is what makes a throw acceptable (Listen()).
+//   (Staff at index 7, Remote at index 8). The throw listener is NOT bound by default: binding it is what makes a throw acceptable (Listen()).
 
 #pragma once
 
@@ -176,6 +176,7 @@ namespace CursorTest
 		case EHotbarItemKind::Resource:
 			return FString::Printf(TEXT("%s x%d"), *StaticEnum<EResourceType>()->GetNameStringByValue(static_cast<int64>(Slot.Type)), Slot.Amount);
 		case EHotbarItemKind::Remote: return FString(TEXT("Remote"));
+		case EHotbarItemKind::Staff: return FString(TEXT("Staff"));
 		default: return FString(TEXT("empty"));
 		}
 	}

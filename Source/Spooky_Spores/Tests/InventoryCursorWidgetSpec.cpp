@@ -43,6 +43,7 @@ namespace InvCursorWidgetSpecPrivate
 {
 	constexpr EItemContainer Inv = EItemContainer::Inventory;
 	constexpr EItemContainer Bar = EItemContainer::Hotbar;
+	constexpr int32 StaffIndex = 7;
 	constexpr int32 RemoteIndex = 8;
 
 	bool IsMasked(ESlateVisibility Visibility)
@@ -67,7 +68,7 @@ BEGIN_DEFINE_SPEC(FInventoryCursorWidgetSpec, "SpookySpores.Inventory.CursorWidg
 	UTestItemSlotWidget* MakeCell(EItemContainer Container, int32 Index);
 	// Visible screen, initialized for the controller, with the test visual class.
 	UTestCursorScreenWidget* MakeScreen();
-	// 2 inventory slots (Wheat 5 then Stone 10), the 8 free bar slots full of Bone; the half of the Wheat is taken, then the origin is full
+	// 2 inventory slots (Wheat 5 then Stone 10), the 7 free bar slots full of Bone; the half of the Wheat is taken, then the origin is full
 	// again: the held stack (Wheat 3) fits nowhere.
 	bool HoldStackThatFitsNowhere();
 
@@ -111,7 +112,7 @@ UTestCursorScreenWidget* FInventoryCursorWidgetSpec::MakeScreen()
 bool FInventoryCursorWidgetSpec::HoldStackThatFitsNowhere()
 {
 	Fx.Inventory->Configure(2, 10, TMap<EResourceType, int32>()); // EMPTIES the inventory
-	for (int32 Index = 0; Index < 8; ++Index)
+	for (int32 Index = 0; Index < 7; ++Index)
 	{
 		if (!Fx.PutBar(*this, EResourceType::Bone, 10, Index)) { return false; }
 	}
@@ -255,11 +256,12 @@ void FInventoryCursorWidgetSpec::Define()
 			MakeCell(Inv, 1)->CallNativeOnMouseButtonDown(EKeys::LeftMouseButton, true);
 			ExpectSlot(*this, TEXT("the clicked pile received the held stack (4 + 3)"), Fx.Read(Inv, 1), EResourceType::Wheat, 7);
 			TestTrue(TEXT("the cursor is empty"), Fx.Cursor->GetCursorStack().Kind == EHotbarItemKind::Empty);
-			for (int32 Index = 0; Index < 8; ++Index)
+			for (int32 Index = 0; Index < 7; ++Index)
 			{
 				ExpectSlot(*this, FString::Printf(TEXT("bar slot %d untouched (no quick move)"), Index), Fx.Read(Bar, Index), EResourceType::Wheat, 0);
 			}
 			TestTrue(TEXT("the Remote is still in its slot"), Fx.Read(Bar, RemoteIndex).Kind == EHotbarItemKind::Remote);
+			TestTrue(TEXT("the Staff is still in its slot"), Fx.Read(Bar, StaffIndex).Kind == EHotbarItemKind::Staff);
 			ExpectSlot(*this, TEXT("the origin pile keeps what was left"), Fx.Read(Inv, 0), EResourceType::Wheat, 2);
 		});
 
@@ -298,7 +300,7 @@ void FInventoryCursorWidgetSpec::Define()
 			if (!TestTrue(TEXT("its content was set"), Visual->Calls.Num() > 0)) { return; }
 			TestTrue(TEXT("type Wheat"), Visual->Calls.Last().DraggedType == EResourceType::Wheat);
 			TestEqual(TEXT("amount 3"), Visual->Calls.Last().DraggedAmount, 3);
-			TestFalse(TEXT("not a Remote"), Visual->Calls.Last().bDraggedRemote);
+			TestTrue(TEXT("a resource (not a Remote nor a Staff)"), Visual->Calls.Last().DraggedKind == EHotbarItemKind::Resource);
 
 			TestTrue(TEXT("harness: put 1 down"), Fx.Cursor->RightClickSlot(Inv, 1));
 			Screen->CallNativeTick();
@@ -469,6 +471,28 @@ void FInventoryCursorWidgetSpec::Define()
 			Controller->PressHotbarSwap(9.0f);
 			TestTrue(TEXT("key 9: the Remote is now in bar slot 1"), Fx.Read(Bar, 1).Kind == EHotbarItemKind::Remote);
 			ExpectSlot(*this, TEXT("key 9: bar slot 8 holds the Stone"), Fx.Read(Bar, RemoteIndex), EResourceType::Stone, 3);
+		});
+
+		// Spec 10b: the Staff (bar slot 7, key 8) never leaves the bar. Key 8 over an INVENTORY slot is refused whatever it holds (stack or empty),
+		// key 8 over a BAR slot swaps the two slots (bar <-> bar).
+		// Mutation (critical): key 8 treats the Staff like a resource (the exemption of unique items only covers the Remote) -> the Staff enters
+		//           the inventory slot: the "unchanged" lines and the Staff lines red; key 8 over a bar slot refused -> the last lines red.
+		It("key 8 never takes the Staff into the inventory and swaps it with a hovered bar slot", [this]()
+		{
+			if (!bReady || !Fx.PutBar(*this, EResourceType::Seed, 4, 2) || !Fx.PutInv(*this, EResourceType::Wheat, 5, 0)) { return; }
+			Fx.Cursor->SetHoveredSlot(Inv, 0);
+			FSnapshot Before = Fx.Capture();
+			Controller->PressHotbarSwap(8.0f);
+			Fx.ExpectSame(*this, TEXT("key 8 over an inventory stack"), Before);
+			Fx.Cursor->SetHoveredSlot(Inv, 3);
+			Controller->PressHotbarSwap(8.0f);
+			Fx.ExpectSame(*this, TEXT("key 8 over an empty inventory slot"), Before);
+			TestTrue(TEXT("the Staff is still in its slot"), Fx.Read(Bar, StaffIndex).Kind == EHotbarItemKind::Staff);
+
+			Fx.Cursor->SetHoveredSlot(Bar, 2);
+			Controller->PressHotbarSwap(8.0f);
+			TestTrue(TEXT("key 8 over a bar slot: the Staff is now in bar slot 2"), Fx.Read(Bar, 2).Kind == EHotbarItemKind::Staff);
+			ExpectSlot(*this, TEXT("key 8 over a bar slot: the Seed went to slot 7"), Fx.Read(Bar, StaffIndex), EResourceType::Seed, 4);
 		});
 
 		// Mutation: 0 or 10 are mapped to a slot (modulo / clamp) -> the unchanged lines red.

@@ -34,4 +34,8 @@ public:
 	// True = the use was done, the click is consumed. False = the use does not apply (wrong target, nothing to spend...):
 	// the caller falls back to the aimed interactable.
 	virtual bool TryUse(const FItemUseContext& Context) const PURE_VIRTUAL(UItemUseBehavior::TryUse, return false;);
+
+	// The right click is released after a TryUse that returned true (also when the input is cancelled). Nothing by default: only a held
+	// use (the staff wheel) needs it. Called on the behavior whose TryUse succeeded, whatever the active slot is by then.
+	virtual void OnUseReleased(const FItemUseContext& Context) const {}
 };
