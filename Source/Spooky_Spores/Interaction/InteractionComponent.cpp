@@ -37,6 +37,7 @@ void UInteractionComponent::UpdateInteractionTrace()
 	if (GetWorld()->LineTraceSingleByObjectType(HitResult, EyeLocation, TraceEnd, CollisionObjectParams, QueryParams))
 	{
 		ActualTarget = HitResult.GetActor();
+		ActualImpactPoint = HitResult.Location;
 		CurrentTargetDistance = FVector::Dist(EyeLocation, HitResult.Location);
 		/** DrawDebugLine(
 			GetWorld(),
@@ -50,6 +51,7 @@ void UInteractionComponent::UpdateInteractionTrace()
 		); */
 	} else {
 		ActualTarget = nullptr;
+		ActualImpactPoint = FVector::ZeroVector;
 		CurrentTargetDistance = TNumericLimits<float>::Max();
 		/** DrawDebugLine(
 			GetWorld(),
@@ -109,6 +111,15 @@ bool UInteractionComponent::IsAttackableTarget(AActor*& OutTarget) const
 		return false;
 	}
 	OutTarget = ActualTarget.Get();
+	return true;
+}
+
+bool UInteractionComponent::GetAttackImpactPoint(FVector& OutLocation) const
+{
+	OutLocation = FVector::ZeroVector;
+	if (!ActualTarget.IsValid() || CurrentTargetDistance > AttackRange) return false;
+
+	OutLocation = ActualImpactPoint;
 	return true;
 }
 

@@ -9,6 +9,7 @@
 class AEnemyPathSpline;
 class AEnemySoldier;
 class UEnemyTargetSubsystem;
+class UStatusEffectComponent;
 struct FPathFollowingResult;
 
 UCLASS()
@@ -53,6 +54,9 @@ private:
 	bool IsInAttackRange(const AEnemySoldier& Soldier, const AActor& Target) const;
 
 	UEnemyTargetSubsystem* GetTargetSubsystem() const;
+
+	// The status effect component of the controlled pawn, nullptr if it has none.
+	const UStatusEffectComponent* GetPawnStatusEffects() const;
 
 	UFUNCTION()
 	void HandleAttackTimer();

@@ -7,6 +7,7 @@
 #include "SpellCastingComponent.generated.h"
 
 class USpellDefinition;
+class UStatusEffectDefinition;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSelectedSlotChanged, int32, NewSlot);
 
@@ -55,6 +56,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Spell")
 	float GetLastCastDamage() const { return LastCastDamage; }
 
+	// Status effect of the last swing started (frozen at launch). Nullptr for the basic attack.
+	UFUNCTION(BlueprintPure, Category = "Spell")
+	const UStatusEffectDefinition* GetLastCastEffect() const;
+
+	// Applies the frozen effect to Target's status effect component. Ignored without effect, valid target or component.
+	// Public: tests call it directly (no trace in a test world).
+	void ApplyLastCastEffect(AActor* Target);
+
 private:
 	UFUNCTION()
 	void ResolveHit();
@@ -91,6 +100,12 @@ private:
 	int32 SelectedSlot = -1;
 	bool bSelectionActive = false;
 	float LastCastDamage = 0.0f;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Spell|Runtime")
+	TObjectPtr<UStatusEffectDefinition> LastCastEffect = nullptr;
+
+	// TEMPORARY (debug marker): colour of the spell frozen at launch.
+	FLinearColor LastCastDebugColor = FLinearColor::White;
 
 	bool bIsSwinging = false;
 	FTimerHandle HitDelayTimerHandle;

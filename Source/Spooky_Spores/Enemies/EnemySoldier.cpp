@@ -1,10 +1,13 @@
 #include "Enemies/EnemySoldier.h"
+#include "CollisionChannels.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "Enemies/EnemyRegistrySubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Health/HealthComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Resources/ResourceDrop.h"
+#include "StatusEffects/StatusEffectComponent.h"
 
 // Sets default values
 AEnemySoldier::AEnemySoldier()
@@ -13,6 +16,11 @@ AEnemySoldier::AEnemySoldier()
 	PrimaryActorTick.bCanEverTick = false;
 
 	HealthComponent = CreateDefaultSubobject<UHealthComponent>(TEXT("HealthComponent"));
+	StatusEffectComponent = CreateDefaultSubobject<UStatusEffectComponent>(TEXT("StatusEffectComponent"));
+
+	// The aiming trace (UInteractionComponent, LineTraceSingleByObjectType) only sees the Interactable object type:
+	// without it no spell can hit a soldier. Profile and responses are left untouched (Pawn profile keeps its collision behavior).
+	GetCapsuleComponent()->SetCollisionObjectType(COLLISION_INTERACTABLE);
 
 	// Face movement direction instead of control rotation, so it turns to match AddMovementInput (spline or target chase).
 	bUseControllerRotationYaw = false;

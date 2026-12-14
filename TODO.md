@@ -12,9 +12,9 @@ Seul le reste à faire figure ici : la file des tâches, dans l'ordre. Le déjà
 
 ## Prochaine session
 
-- **Dernier item fait** : 10 (mana généralisé à 100 / 5 par seconde, `USpellDefinition`, 4 emplacements de sorts, bâton à l'index 7 de la barre, roue des sorts au clic droit maintenu, barre de mana). Détail : `documentation-technique.md` sections 9 et 18, et `git log`.
-- **Prochaine tâche** : **à confirmer avec Timéo**, entre l'item 11 (sorts 2 et 3, suite logique de la boucle principale) et l'item 19 (refonte visuelle des menus, objectif secondaire, `CLAUDE.md` section 9).
-- **Si l'item 11 ou 12** : un sort = une entrée `USpellDefinition` dans `SpellSlots` du composant `SpellCasting` de `BP_FirstPersonCharacter` ; le coût en mana (`ManaCost`) et les dégâts (`Damage`) sont dans le DataAsset. Remplacer `DA_Spell_Provisional` de l'emplacement 2 (index 1). Une rangée de `DA_KeyBindingCatalog` seulement si un nouveau binding apparaît (la roue n'en a aucune : le clic droit reste `IA_UseActiveItem`). Un sort qui modifie le time dilation global entrerait en conflit avec la roue, propriétaire unique (`docs/DETTE_TECHNIQUE.md`). Le grab, débranché des touches, est prévu comme sort du bâton (`README.md`).
+- **Dernier item fait** : 11 (sorts Gel et Feu, socle d'effets d'état `UStatusEffectComponent` / `UStatusEffectDefinition`, `SpellSlots` = vide, Gel, Feu, vide). Détail : `documentation-technique.md` sections 9, 11 et 20, et `git log`.
+- **Prochaine tâche** : **à confirmer avec Timéo**, entre l'item 12 (lumière, réutilise le socle d'effets d'état) et l'item 19 (refonte visuelle des menus, objectif secondaire, `CLAUDE.md` section 9).
+- **Si l'item 12** : un sort = une entrée `USpellDefinition` dans `SpellSlots` du composant `SpellCasting` de `BP_FirstPersonCharacter` (emplacements 1 et 4 libres ; la lumière est prévue pour l'emplacement 4, à confirmer avec Timéo). Le sort est **en zone** et l'aveuglement donne une **chance de rater les attaques** (conception de l'item 12, en cours de cadrage avec Timéo) : ajouter à `USpellDefinition` / `UStatusEffectDefinition` les champs nécessaires (zone, chance de rater), un getter agrégé sur `UStatusEffectComponent` lu par `AEnemyAIController::HandleAttackTimer` (l'API `ApplyEffect` / `RemoveEffect` / `HasEffect` ne change pas), et réutiliser `SpellDebug::DrawMarker` pour la sphère de zone tant que le repère de test existe (`docs/DETTE_TECHNIQUE.md`, « Avant toute Release »). Une rangée de `DA_KeyBindingCatalog` seulement si un nouveau binding apparaît (la roue n'en a aucune : le clic droit reste `IA_UseActiveItem`). Un sort qui modifie le time dilation global entrerait en conflit avec la roue, propriétaire unique (`docs/DETTE_TECHNIQUE.md`). Le grab, débranché des touches, est prévu comme sort du bâton (`README.md`) : aucun item ne le porte aujourd'hui.
 - **Si l'item 19** : conserver l'onglet Contrôles (`WBP_ControlsPanel`, `WBP_KeyBindingRow`) et traiter les débordements de texte constatés en PIE dans cet onglet (`docs/DETTE_TECHNIQUE.md`, « Menu des paramètres »).
 - **Rappel** : la dette « Avant toute Release » (`docs/DETTE_TECHNIQUE.md`, section Dette technique).
 
@@ -24,9 +24,8 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 
 | N° | Item | Dépend de | Notes |
 |---|---|---|---|
-| 11 | Sorts 2 et 3 | 10 (fait) | Une entrée `USpellDefinition` par sort, voir « Prochaine session » |
-| 12 | Sort 4 | 10 (fait) | Idem |
-| 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place |
+| 12 | Sort 4 : lumière (zone, aveuglement) | 10, 11 (faits) | Réutilise le socle d'effets d'état de l'item 11, voir « Prochaine session » |
+| 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place. Inclut les sorts : gel 30 mana et 3 s, feu 25 mana et 10 par tick pendant 5 s, régénération 5/s, réserve 100 (environ 3 gels de suite) |
 | 13 | Vue de gestion top-down (pause à l'entrée) | 14 (indissociable) | Réutiliser `bPausesGame` / `ApplyModalState` du PlayerController (item 6) |
 | 14 | Construction façon city-builder | 13 (indissociable) | Voir le détail ci-dessous |
 | 15 | Construction ↔ ressources | 14 | Voir le détail ci-dessous |
