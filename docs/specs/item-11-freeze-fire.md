@@ -17,7 +17,10 @@ Le joueur dispose de deux sorts de bâton à cible unique qui changent le combat
 - **Repère visuel de test (DEBUG TEMPORAIRE)** : `SpellDebug::DrawMarker(World, Center, Radius, Color, Duration)` (`DrawDebugSphere` à durée, jamais persistant par tick), gaté par la CVar `Spooky.SpellDebug` (1 par défaut, 0 = rien) ; renvoie si dessiné. `ResolveHit` l'appelle : cible touchée = point d'impact, rayon 15, `DebugColor` du sort ; coup dans le vide = gris à `AttackRange` devant les yeux. Aucun widget. Le rayon permettra une sphère de zone à l'item 12.
 - **Impact** : `UInteractionComponent::GetAttackImpactPoint` (nouveau) lit le `HitResult.Location` mémorisé par le trace (jamais lu sans touche, piège section 8).
 
+- **Capsule du soldat visible du trace (ajout de revue, validé par Timéo)** : le trace de visée ne voit que le type d'objet `Interactable`. Le constructeur de `AEnemySoldier` fixe `GetCapsuleComponent()->SetCollisionObjectType(COLLISION_INTERACTABLE)` (`CollisionChannels.h`), sans changer profil ni réponses : un soldat devient visible du trace sans devenir saisissable ni interactif (il n'implémente ni `IGrabbable` ni `IInteractable`).
+
 ## Critères d'acceptation
+- [ ] Capsule d'un `AEnemySoldier` fraîchement spawné : type d'objet = `COLLISION_INTERACTABLE` (le type, jamais le nom du profil, CLAUDE.md section 5) ; un trace `LineTraceSingleByObjectType` sur ce canal touche le soldat (mutation : ligne retirée -> rouge).
 - [ ] `ApplyEffect(Freeze)` : `IsMovementBlocked` et `IsAttackBlocked` vrais ; à `Duration` écoulée (pas de 0.05 s) : faux, `OnEffectEnded` diffusé une fois, tick désactivé.
 - [ ] Brûlure (5 s, 1 s, 10) sur 100 PV : exactement 5 ticks de 10, PV 50 ; instigateur reçu = le contrôleur passé, causeur = le causeur passé.
 - [ ] Même effet réappliqué à mi-durée : `GetRemainingTime` repart à `Duration`, une seule instance, pas de second `OnEffectStarted` ; brûlure relancée : 5 ticks complets après le rafraîchissement.

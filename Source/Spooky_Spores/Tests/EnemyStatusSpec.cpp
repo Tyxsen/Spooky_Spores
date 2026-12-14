@@ -24,6 +24,10 @@
 #include "Enemies/EnemyPathSpline.h"
 #include "Enemies/EnemySoldier.h"
 #include "Enemies/EnemyTargetSubsystem.h"
+#include "CollisionChannels.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Health/HealthComponent.h"
@@ -224,9 +228,36 @@ void FEnemyStatusSpec::Define()
 	});
 
 	// ------------------------------------------------------------------------------------------------------------------------------
+	// Capsule seen by the aiming trace: the capsule is of object type Interactable (the type, never the profile name: PhysicsInteractable
+	// is a redirector) AND an object-type trace on that channel hits this very soldier. No tick: the soldier stays where it spawned.
+	// Mutation (critical): the constructor line setting the capsule object type is removed (the capsule is a Pawn again) -> both the
+	// object-type line and the trace line turn red (the trace hits nothing); the type is set on the mesh instead of the capsule -> idem
+	//           for the capsule line; the trace is "hit anything" -> impossible here: the hit actor must be the soldier itself.
+	It("Item 11: the capsule of a fresh soldier is an Interactable object and an Interactable trace hits the soldier", [this]()
+	{
+		if (!RequireWorld()) { return; }
+		ATestStatusSoldier* Soldier = SpawnSoldier(FVector::ZeroVector, 6000.0);
+		if (Soldier == nullptr) { return; }
+		const UCapsuleComponent* Capsule = Soldier->GetCapsuleComponent();
+		if (!TestNotNull(TEXT("the soldier has a capsule"), Capsule)) { return; }
+		TestEqual(TEXT("the capsule object type is Interactable"), Capsule->GetCollisionObjectType(), static_cast<ECollisionChannel>(COLLISION_INTERACTABLE));
+		TestTrue(TEXT("harness: the capsule answers queries"), Capsule->GetCollisionEnabled() != ECollisionEnabled::NoCollision
+			&& Capsule->GetCollisionEnabled() != ECollisionEnabled::PhysicsOnly);
+
+		// Horizontal line through the capsule centre, from 300 u on one side to 300 u on the other: it must cross the capsule.
+		const FVector Centre = Capsule->GetComponentLocation();
+		FHitResult Hit;
+		const bool bHit = World->LineTraceSingleByObjectType(Hit, Centre - FVector(300.0, 0.0, 0.0), Centre + FVector(300.0, 0.0, 0.0),
+			FCollisionObjectQueryParams(COLLISION_INTERACTABLE));
+		TestTrue(TEXT("the Interactable object trace hits something"), bHit);
+		TestTrue(TEXT("and what it hits is the soldier"), Hit.GetActor() == Soldier);
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
 	// Criterion 7, Transit: a frozen soldier neither moves nor advances along its spline; it goes on afterwards.
-	// The spline is short (800) and the zone has a target: if the guard did not stop the Transit logic, the distance along the spline would
-	// keep advancing during the freeze (about 300 u/s), reach the end and the soldier would enter Engage and CHOOSE a target while frozen.
+	// The spline is short (400) and the zone has a target: if the guard did not stop the Transit logic, the distance along the spline would
+	// keep advancing during the freeze (about 300 u/s, so well past 400 within the 2.6 s observed, even at half speed or with a slow start),
+	// reach the end and the soldier would enter Engage and CHOOSE a target while frozen.
 	// Mutation (critical): the frozen soldier still advances DistanceAlongSpline (guard placed after TickTransit, or only the movement input
 	//           is cut) -> it reaches Engage while frozen: the "no target during the freeze" line turns red; the soldier is not stopped
 	//           (StopMovementImmediately missing, momentum kept) -> the position or velocity lines turn red; the blocked flag is not read
@@ -237,7 +268,7 @@ void FEnemyStatusSpec::Define()
 		if (!TestNotNull(TEXT("harness: zone"), SpawnLayoutZone())) { return; }
 		ATestDestructible* Target = SpawnTarget(FVector(2500.0, 0.0, 0.0));
 		if (Target == nullptr) { return; }
-		ATestStatusSoldier* Soldier = SpawnSoldier(FVector::ZeroVector, 800.0);
+		ATestStatusSoldier* Soldier = SpawnSoldier(FVector::ZeroVector, 400.0);
 		ATestStatusAIController* Seam = SeamOf(Soldier);
 		if (!TestNotNull(TEXT("harness: soldier with the status test controller"), Seam)) { return; }
 		UStatusEffectComponent* Status = Soldier->FindComponentByClass<UStatusEffectComponent>();
