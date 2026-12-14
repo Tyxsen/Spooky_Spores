@@ -34,6 +34,10 @@ public:
 	// The aimed actor if it implements IInteractable and is within InteractRange (false and nullptr otherwise).
 	bool GetInteractableTarget(AActor*& OutTarget) const;
 
+	// Where the trace touched the aimed actor, if that actor is attackable (within AttackRange, same rule as IsAttackableTarget).
+	// False and zero vector when nothing is aimed: the stored hit is never read without a touch.
+	bool GetAttackImpactPoint(FVector& OutLocation) const;
+
 	// On-demand trace against the world (not only interactables): returns a ground point in front of the player.
 	// Fails if nothing is hit within PlacementRange or if the hit surface is too steep to stand on.
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Placement")
@@ -59,6 +63,9 @@ private:
 	
 	// Actual target registered by the line trace
 	TWeakObjectPtr<AActor> ActualTarget;
+
+	// Hit location of the same trace; meaningful only while ActualTarget is valid.
+	FVector ActualImpactPoint = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Interaction|Placement")
 	float PlacementRange = 300.0f;

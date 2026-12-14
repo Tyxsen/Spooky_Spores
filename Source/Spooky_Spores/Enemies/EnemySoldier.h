@@ -9,6 +9,7 @@
 
 class UHealthComponent;
 class AEnemyPathSpline;
+class UStatusEffectComponent;
 
 UCLASS()
 class SPOOKY_SPORES_API AEnemySoldier : public ACharacter
@@ -55,6 +56,10 @@ private:
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UHealthComponent> HealthComponent;
+
+	// Freeze, burn... Read by the AI controller (blocked movement / attacks) and fed by the spells.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStatusEffectComponent> StatusEffectComponent;
 
 	UPROPERTY(EditAnywhere, Category = "Combat")
 	float AttackDamage = 10.0f;

@@ -13,7 +13,9 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Enemies/Destructible.h"
+#include "GameFramework/PawnMovementComponent.h"
 #include "Health/HealthComponent.h"
+#include "StatusEffects/StatusEffectComponent.h"
 #include "Base/BaseZone.h"
 #include "Base/BaseZoneSubsystem.h"
 #include "Spooky_Spores.h"
@@ -77,6 +79,25 @@ void AEnemyAIController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AEnemyAIController::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	// Frozen (or any effect blocking movement): no spline progress, no move request, no velocity. The controller only
+	// reads the aggregate; it does not know which effect it is.
+	const UStatusEffectComponent* StatusEffects = GetPawnStatusEffects();
+	if (StatusEffects && StatusEffects->IsMovementBlocked())
+	{
+		// Flag first: StopMovement calls OnMoveCompleted synchronously, which must not read this as a failed move.
+		bIsMovingToTarget = false;
+		StopMovement();
+
+		if (APawn* ControlledPawn = GetPawn())
+		{
+			if (UPawnMovementComponent* Movement = ControlledPawn->GetMovementComponent())
+			{
+				Movement->StopMovementImmediately();
+			}
+		}
+		return;
+	}
 
 	switch (CurrentState)
 	{
@@ -333,6 +354,12 @@ UEnemyTargetSubsystem* AEnemyAIController::GetTargetSubsystem() const
 	return World ? World->GetSubsystem<UEnemyTargetSubsystem>() : nullptr;
 }
 
+const UStatusEffectComponent* AEnemyAIController::GetPawnStatusEffects() const
+{
+	const APawn* ControlledPawn = GetPawn();
+	return ControlledPawn ? ControlledPawn->FindComponentByClass<UStatusEffectComponent>() : nullptr;
+}
+
 void AEnemyAIController::HandleAttackTimer()
 {
 	// The target may have died since the last tick; TickEngage then clears this timer and picks a new target.
@@ -341,6 +368,10 @@ void AEnemyAIController::HandleAttackTimer()
 	// The timer is not cleared on UnPossess, so the pawn can be null here.
 	AEnemySoldier* Soldier = Cast<AEnemySoldier>(GetPawn());
 	if (!Soldier) return;
+
+	// Frozen (or any effect blocking attacks): the hit is skipped, the timer keeps running and hits resume after the effect.
+	const UStatusEffectComponent* StatusEffects = GetPawnStatusEffects();
+	if (StatusEffects && StatusEffects->IsAttackBlocked()) return;
 
 	// Skip the hit while pushed out of range: the timer keeps running and hits resume once back in range.
 	if (!IsInAttackRange(*Soldier, *CurrentTarget.Get())) return;
