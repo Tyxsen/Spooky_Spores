@@ -43,9 +43,10 @@ Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir
 
 **Combat**
 - Sorts infligeant des dégâts modérés, proportionnels au niveau du sort
-- Variété de sorts envisagée : aveuglement (réduit la précision ou empêche le tir des archers), gel (ralentit les ennemis), feu (dégâts sur la durée)
-- Coût en mana avec recharge automatique : réserve de 100, régénération de 5 par seconde, coût de 25 par sort (le sort provisoire actuel) : **4 utilisations** au maximum d'affilée, et ~5 secondes de régénération pour récupérer un sort. L'attaque de base est gratuite et sert de repli quand la mana ne suffit pas
-- 4 emplacements de sorts, un sort sélectionné à la fois (non sauvegardé). Aujourd'hui un seul sort, provisoire ; les autres arrivent avec les items 11 et 12
+- Sorts livrés, à cible unique (le soldat visé), avec un effet qui dure : **gel** (le soldat ne bouge plus et n'attaque plus pendant 3 s) et **feu** (10 dégâts par seconde pendant 5 s ; annule un gel en cours). Gel sur un soldat qui brûle : la brûlure continue. Relancer le même sort rafraîchit la durée, sans cumul
+- Sort envisagé, pas encore livré : aveuglement (réduit la précision ou empêche le tir des archers)
+- Coût en mana avec recharge automatique : réserve de 100, régénération de 5 par seconde, coût de 30 pour le gel et de 25 pour le feu (valeurs de départ) : **3 gels** ou **4 feux** au maximum d'affilée, et 5 à 6 secondes de régénération pour récupérer un sort. L'attaque de base est gratuite et sert de repli quand la mana ne suffit pas
+- 4 emplacements de sorts, un sort sélectionné à la fois (non sauvegardé). Aujourd'hui : emplacement 2 = gel, emplacement 3 = feu ; les emplacements 1 et 4 sont libres (le sort de lumière est à venir)
 
 ### Camera
 
