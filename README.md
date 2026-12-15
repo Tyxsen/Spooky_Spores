@@ -43,10 +43,9 @@ Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir
 
 **Combat**
 - Sorts infligeant des dégâts modérés, proportionnels au niveau du sort
-- Sorts livrés, à cible unique (le soldat visé), avec un effet qui dure : **gel** (le soldat ne bouge plus et n'attaque plus pendant 3 s) et **feu** (10 dégâts par seconde pendant 5 s ; annule un gel en cours). Gel sur un soldat qui brûle : la brûlure continue. Relancer le même sort rafraîchit la durée, sans cumul
-- Sort envisagé, pas encore livré : aveuglement (réduit la précision ou empêche le tir des archers)
-- Coût en mana avec recharge automatique : réserve de 100, régénération de 5 par seconde, coût de 30 pour le gel et de 25 pour le feu (valeurs de départ) : **3 gels** ou **4 feux** au maximum d'affilée, et 5 à 6 secondes de régénération pour récupérer un sort. L'attaque de base est gratuite et sert de repli quand la mana ne suffit pas
-- 4 emplacements de sorts, un sort sélectionné à la fois (non sauvegardé). Aujourd'hui : emplacement 2 = gel, emplacement 3 = feu ; les emplacements 1 et 4 sont libres (le sort de lumière est à venir)
+- Sorts livrés avec un effet qui dure. À cible unique (le soldat visé) : **gel** (le soldat ne bouge plus et n'attaque plus pendant 3 s) et **feu** (10 dégâts par seconde pendant 5 s ; annule un gel en cours). Gel sur un soldat qui brûle : la brûlure continue. Relancer le même sort rafraîchit la durée, sans cumul. **Lumière**, sort **de zone** centré sur le joueur (rayon de 600 unités, sans viser) : aveugle pendant 5 s les soldats vivants du rayon, qui ratent une partie de leurs attaques (environ une sur deux, valeur de départ) mais continuent d'avancer. Un soldat sous l'effet d'un sort prend une teinte le temps de l'effet : jaunâtre (lumière), bleue (gel), rouge (feu) ; si plusieurs effets teintés sont actifs, le dernier lancé l'emporte
+- Coût en mana avec recharge automatique : réserve de 100, régénération de 5 par seconde, coût de 30 pour le gel, de 25 pour le feu et de 20 pour la lumière (valeurs de départ) : **3 gels** ou **4 feux** au maximum d'affilée, et 5 à 6 secondes de régénération pour récupérer un sort. L'attaque de base est gratuite et sert de repli quand la mana ne suffit pas
+- 4 emplacements de sorts, un sort sélectionné à la fois (non sauvegardé). Aujourd'hui : emplacement 2 = gel, emplacement 3 = feu, emplacement 4 = lumière ; l'emplacement 1 est libre
 
 ### Camera
 
