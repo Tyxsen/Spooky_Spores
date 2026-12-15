@@ -25,6 +25,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spell", meta = (ClampMin = "0.0"))
 	float Damage = 10.0f;
 
+	// > 0 = area spell: hits every living enemy within this radius (cm) of the caster, no aim needed. 0 = single target.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spell|Area", meta = (ClampMin = "0.0"))
+	float AreaRadius = 0.0f;
+
 	// Status effect applied to the target on hit. Nullptr = none.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spell")
 	TObjectPtr<UStatusEffectDefinition> Effect = nullptr;

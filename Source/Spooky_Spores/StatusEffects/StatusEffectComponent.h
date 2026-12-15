@@ -7,6 +7,9 @@
 #include "StatusEffectComponent.generated.h"
 
 class AController;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UMeshComponent;
 class UStatusEffectDefinition;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnStatusEffectChanged, const UStatusEffectDefinition*, Effect);
@@ -69,6 +72,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "StatusEffect")
 	bool IsAttackBlocked() const;
 
+	// Highest MissChance among the active effects, 0 if none.
+	UFUNCTION(BlueprintPure, Category = "StatusEffect")
+	float GetAttackMissChance() const;
+
+	// Colour of the tinting effect applied last (a refresh does not reorder). False if no active effect tints.
+	UFUNCTION(BlueprintPure = false, Category = "StatusEffect")
+	bool GetActiveTintColor(FLinearColor& OutColor) const;
+
 protected:
 	// Empties the effects without broadcasting: nothing ticks (no burn) once the owner is gone.
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -86,6 +97,12 @@ private:
 
 	void UpdateTickEnabled();
 
+	// Puts the active tint on the owner's mesh overlay, or restores the original overlay when no effect tints any more.
+	void UpdateTint();
+
+	// The owner's mesh: ACharacter::GetMesh(), else the first mesh component. Nullptr if none.
+	UMeshComponent* FindOwnerMesh() const;
+
 // -----------PROPERTIES-----------
 public:
 	UPROPERTY(BlueprintAssignable, Category = "StatusEffect")
@@ -94,7 +111,21 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "StatusEffect")
 	FOnStatusEffectChanged OnEffectEnded;
 
+	// Translucent material drawn over the mesh (parameter "TintColor"). Nullptr = no tint.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "StatusEffect|Tint")
+	TObjectPtr<UMaterialInterface> TintMaterial = nullptr;
+
 private:
+	// One instance per component, created on the first tint.
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TintInstance = nullptr;
+
+	// Overlay of the mesh before the first tint, valid while bIsTinted.
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> OriginalOverlay = nullptr;
+
+	bool bIsTinted = false;
+
 	UPROPERTY(VisibleInstanceOnly, Category = "StatusEffect|Runtime")
 	TArray<FActiveStatusEffect> ActiveEffects;
 };

@@ -376,5 +376,14 @@ void AEnemyAIController::HandleAttackTimer()
 	// Skip the hit while pushed out of range: the timer keeps running and hits resume once back in range.
 	if (!IsInAttackRange(*Soldier, *CurrentTarget.Get())) return;
 
+	// Blinded (or any effect with a miss chance): a miss skips the hit, the timer is untouched so the next try comes
+	// at the next AttackInterval, on the same target.
+	if (StatusEffects && RollAttackMiss(StatusEffects->GetAttackMissChance())) return;
+
 	Soldier->Attack(CurrentTarget.Get());
+}
+
+bool AEnemyAIController::RollAttackMiss(float MissChance) const
+{
+	return FMath::FRand() < MissChance;
 }
