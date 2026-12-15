@@ -6,6 +6,11 @@ def ex(cap, tool, action, params=None, with_cap=True):
     ti = {"operation": "execute", "tool": tool, "action": action, "params": params or {}}
     if with_cap: ti["capability"] = cap
     return {"tool_name": T, "tool_input": ti}
+def exc(cap, tool, action, params=None, with_cap=True):
+    """Same as ex() plus a consent grant, as the server mints one per describe."""
+    ev = ex(cap, tool, action, params, with_cap)
+    ev["tool_input"]["consent"] = {"capability": cap or "x", "acknowledge": "explicit", "nonce": "N"}
+    return ev
 G = "/Game/Spooky_Spores/"
 def GE(edit): return {"edit": edit, "blueprintPath": G + "UI/Widgets/WBP_X"}
 def GB(ops): return {"edit": "batch", "blueprintPath": G + "UI/Widgets/WBP_X", "operations": ops}
@@ -96,6 +101,31 @@ CASES = [
  ("read", ex("manage_networking.get_input_info", "manage_networking", "get_input_info"), 0, "get_input_info read ok"),
  ("write", ex("manage_networking.get_input_info", "manage_networking", "get_input_info"), 0, "get_input_info ok under write"),
  ("read", ex("manage_networking.get_input_info", "manage_networking", "configure_input"), 2, "get_input_info cannot alias configure_input"),
+ # material authoring and duplicate: allowed under write, with or without a consent grant
+ ("write", exc("material.create_material", "manage_asset", "create_material"), 0, "create_material with consent ok"),
+ ("write", exc("material.add_material_node", "manage_asset", "add_material_node", {"nodeKind": "batch"}), 0, "add_material_node with consent ok"),
+ ("write", exc("material.compile_material", "manage_asset", "compile_material"), 0, "compile_material with consent ok"),
+ ("write", exc("asset.duplicate", "manage_asset", "duplicate"), 0, "asset duplicate with consent ok"),
+ ("write", ex("material.add_material_node", "manage_asset", "add_material_node"), 0, "add_material_node without consent ok"),
+ ("write", ex(None, "manage_asset", "compile_material", with_cap=False), 0, "compile_material via tool/action only ok"),
+ ("write", exc(None, "manage_asset", "add_material_node", with_cap=False), 0, "add_material_node via tool/action with consent ok"),
+ # ... but never under the read profile, consent or not
+ ("read", ex("material.add_material_node", "manage_asset", "add_material_node"), 2, "add_material_node denied under read"),
+ ("read", ex("material.compile_material", "manage_asset", "compile_material"), 2, "compile_material denied under read"),
+ ("read", exc("material.create_material", "manage_asset", "create_material"), 2, "create_material with consent denied under read"),
+ ("read", exc("asset.duplicate", "manage_asset", "duplicate"), 2, "asset duplicate with consent denied under read"),
+ # the consent exception stays narrow: any other capability with a grant is still denied
+ ("write", exc("inspect.set_property", "inspect", "set_property"), 2, "consent on set_property still denied"),
+ ("write", exc("blueprint.create", "manage_blueprint", "create"), 2, "consent on blueprint create still denied"),
+ ("write", exc("material.create_material_instance", "manage_asset", "create_material_instance"), 2, "consent on create_material_instance still denied"),
+ ("write", exc("material.set_material_parameter", "manage_asset", "set_material_parameter"), 2, "consent on set_material_parameter still denied"),
+ ("write", exc("control_actor.spawn", "control_actor", "spawn"), 2, "consent on spawn still denied"),
+ # an allowed capability id cannot be used as an alias of a different action
+ ("write", ex("material.add_material_node", "manage_asset", "compile_material"), 2, "add_material_node cannot alias compile_material"),
+ ("write", ex("material.compile_material", "manage_asset", "delete_node"), 2, "compile_material cannot alias material delete_node"),
+ # neighbours stay outside the allowlist
+ ("write", ex("material.delete_node", "manage_asset", "delete_node"), 2, "material delete_node still denied"),
+ ("write", ex("material.connect_nodes", "manage_asset", "connect_nodes"), 2, "material connect_nodes still denied"),
 ] + [("write", ex(c, t, a), 2, c + " denied") for c, t, a in [
  ("system_control.execute_python", "system_control", "execute_python"),
  ("control_editor.console_command", "control_editor", "console_command"),

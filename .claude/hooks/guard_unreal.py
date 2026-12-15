@@ -4,7 +4,8 @@
 Usage (from a sub-agent frontmatter hook): guard_unreal.py <profile>
   read  : read-only capabilities (bp-integration-planner, editor-verifier)
   write : read + the editor writes a checklist may need (bp-integrator), including
-          node deletion narrowed by check_delete_node (consent grant allowed for it only)
+          node deletion narrowed by check_delete_node; a consent grant is allowed only for the
+          capabilities listed in CONSENT_ALLOWED
 
 Why this exists: the server exposes ONE tool, so the `tools:` allowlist can no
 longer separate reads from writes. The server's own `effect` label is not
@@ -80,6 +81,10 @@ WRITE = {
     "control_actor.set_transform": ("control_actor", "set_transform"),
     "control_actor.set_material": ("control_actor", "set_material"),
     "material.create_material": ("manage_asset", "create_material"),
+    # Material graph authoring (nodes, wires, material properties) and recompile. Both carry
+    # a consent grant (see CONSENT_ALLOWED).
+    "material.add_material_node": ("manage_asset", "add_material_node"),
+    "material.compile_material": ("manage_asset", "compile_material"),
     "material.create_material_instance": ("manage_asset", "create_material_instance"),
     "material.set_material_parameter": ("manage_asset", "set_material_parameter"),
     "control_editor.save_all": ("control_editor", "save_all"),
@@ -124,8 +129,11 @@ DENIED_MEMBERS = {"executeconsolecommand", "consolecommand", "quitgame"}
 # (also makes it mandatory: compile needs `folder`, edit_graph needs `blueprintPath`).
 PATH_PARAMS = {"blueprint.edit_graph": "blueprintPath", "blueprint.compile": "folder",
                "blueprint.delete_node": "blueprintPath"}
-# The only capability that may carry a consent grant (the server mints one per describe).
-CONSENT_ALLOWED = {"blueprint.delete_node"}
+# The only capabilities that may carry a consent grant (the server mints one per describe).
+# The material and duplicate entries were added at the request of the project owner so that an
+# integration can create a material, build its graph, compile it and duplicate DataAssets.
+CONSENT_ALLOWED = {"blueprint.delete_node", "asset.duplicate", "material.create_material",
+                   "material.add_material_node", "material.compile_material"}
 # Upper bound of nodes in one delete_node call (a cleanup, not a graph wipe).
 DELETE_MAX_NODES = 60
 
