@@ -25,8 +25,14 @@
 #include "Spells/SpellDefinition.h"
 #include "StatusEffects/StatusEffectComponent.h"
 #include "StatusEffects/StatusEffectDefinition.h"
+#include "Enemies/EnemySoldier.h"
 #include "HAL/IConsoleManager.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tests/AutomationCommon.h"
@@ -390,6 +396,42 @@ void FSpellDebugMarkerSpec::Define()
 // Data assets of the two spells (placeholders of the spec, balance at item 18)
 // ----------------------------------------------------------------------------------------------------------------------------------
 
+namespace SpellEffectSpecPrivate
+{
+	// The spell component of a Blueprint class as the editor configured it: the component of the class default object when the C++ class
+	// creates it, else the template of the Blueprint's construction script (Blueprint-added components are not on the default object).
+	inline const USpellCastingComponent* FindSpellComponentTemplate(const UClass* Class)
+	{
+		if (Class == nullptr)
+		{
+			return nullptr;
+		}
+		if (const AActor* DefaultActor = Class->GetDefaultObject<AActor>())
+		{
+			if (const USpellCastingComponent* Native = DefaultActor->FindComponentByClass<USpellCastingComponent>())
+			{
+				return Native;
+			}
+		}
+		for (const UClass* Current = Class; Current != nullptr; Current = Current->GetSuperClass())
+		{
+			const UBlueprintGeneratedClass* Generated = Cast<UBlueprintGeneratedClass>(Current);
+			if (Generated == nullptr || Generated->SimpleConstructionScript == nullptr)
+			{
+				continue;
+			}
+			for (const USCS_Node* Node : Generated->SimpleConstructionScript->GetAllNodes())
+			{
+				if (const USpellCastingComponent* Template = (Node != nullptr) ? Cast<USpellCastingComponent>(Node->ComponentTemplate) : nullptr)
+				{
+					return Template;
+				}
+			}
+		}
+		return nullptr;
+	}
+}
+
 BEGIN_DEFINE_SPEC(FSpellEffectAssetsSpec, "SpookySpores.StatusEffects.Assets",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FSpellEffectAssetsSpec)
@@ -438,6 +480,96 @@ void FSpellEffectAssetsSpec::Define()
 		TestEqual(TEXT("fire spell: 25 mana"), FireSpell->ManaCost, 25.0f, 0.001f);
 		TestEqual(TEXT("fire spell: no direct damage"), FireSpell->Damage, 0.0f, 0.001f);
 		TestTrue(TEXT("fire spell: carries DA_Effect_Burn"), FireSpell->Effect == Burn);
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
+	// Item 12 (docs/specs/item-12-spell-light.md): the assets created at the integration step. RED until the editor integration is done:
+	// a missing asset is a failure, not a skip.
+	// Mutation: a wrong value in an asset (mana, radius, miss chance, duration, colour, flag, link spell -> effect) -> the line turns red.
+	It("Item 12: DA_Effect_Blind and DA_Spell_Light load with the values of the spec", [this]()
+	{
+		const UStatusEffectDefinition* Blind = LoadObject<UStatusEffectDefinition>(nullptr, TEXT("/Game/Spooky_Spores/Core/Spells/DA_Effect_Blind.DA_Effect_Blind"));
+		const USpellDefinition* Light = LoadObject<USpellDefinition>(nullptr, TEXT("/Game/Spooky_Spores/Core/Spells/DA_Spell_Light.DA_Spell_Light"));
+		if (!TestNotNull(TEXT("DA_Effect_Blind loads"), Blind) || !TestNotNull(TEXT("DA_Spell_Light loads"), Light)) { return; }
+
+		TestEqual(TEXT("blind: Duration 5"), Blind->Duration, 5.0f, 0.001f);
+		TestEqual(TEXT("blind: MissChance 0.5"), Blind->MissChance, 0.5f, 0.001f);
+		TestFalse(TEXT("blind: blocks no movement"), Blind->bBlocksMovement);
+		TestFalse(TEXT("blind: blocks no attack"), Blind->bBlocksAttacks);
+		TestEqual(TEXT("blind: does no damage"), Blind->TickDamage, 0.0f, 0.001f);
+		TestEqual(TEXT("blind: cancels nothing"), Blind->CancelsEffects.Num(), 0);
+		TestTrue(TEXT("blind: tints its owner"), Blind->bTintsOwner);
+		TestTrue(TEXT("blind: the tint is the yellow of the spec (1, 0.85, 0.2)"), Blind->TintColor.Equals(FLinearColor(1.0f, 0.85f, 0.2f), 0.01f));
+
+		TestEqual(TEXT("light spell: 20 mana"), Light->ManaCost, 20.0f, 0.001f);
+		TestEqual(TEXT("light spell: no direct damage"), Light->Damage, 0.0f, 0.001f);
+		TestEqual(TEXT("light spell: AreaRadius 600"), Light->AreaRadius, 600.0f, 0.001f);
+		TestTrue(TEXT("light spell: carries DA_Effect_Blind"), Light->Effect == Blind);
+		TestTrue(TEXT("light spell: the debug marker is yellow"), Light->DebugColor.R >= 0.8f && Light->DebugColor.G >= 0.8f && Light->DebugColor.B <= 0.4f);
+	});
+
+	It("Item 12: DA_Effect_Freeze and DA_Effect_Burn tint their owner in blue and red", [this]()
+	{
+		const UStatusEffectDefinition* Freeze = LoadObject<UStatusEffectDefinition>(nullptr, TEXT("/Game/Spooky_Spores/Core/Spells/DA_Effect_Freeze.DA_Effect_Freeze"));
+		const UStatusEffectDefinition* Burn = LoadObject<UStatusEffectDefinition>(nullptr, TEXT("/Game/Spooky_Spores/Core/Spells/DA_Effect_Burn.DA_Effect_Burn"));
+		if (!TestNotNull(TEXT("DA_Effect_Freeze loads"), Freeze) || !TestNotNull(TEXT("DA_Effect_Burn loads"), Burn)) { return; }
+
+		TestTrue(TEXT("freeze: tints its owner"), Freeze->bTintsOwner);
+		TestTrue(TEXT("freeze: blue (0.2, 0.5, 1)"), Freeze->TintColor.Equals(FLinearColor(0.2f, 0.5f, 1.0f), 0.01f));
+		TestEqual(TEXT("freeze: no miss chance"), Freeze->MissChance, 0.0f, 0.001f);
+		TestTrue(TEXT("burn: tints its owner"), Burn->bTintsOwner);
+		TestTrue(TEXT("burn: red (1, 0.15, 0.1)"), Burn->TintColor.Equals(FLinearColor(1.0f, 0.15f, 0.1f), 0.01f));
+		TestEqual(TEXT("burn: no miss chance"), Burn->MissChance, 0.0f, 0.001f);
+	});
+
+	// The fourth slot of the player Blueprint holds the light spell (the wheel reads SpellSlots by index).
+	// Mutation: SpellSlots[3] left empty or holding another spell, or the spell put on another index -> the line turns red.
+	It("Item 12: the fourth spell slot of BP_FirstPersonCharacter is DA_Spell_Light", [this]()
+	{
+		const USpellDefinition* Light = LoadObject<USpellDefinition>(nullptr, TEXT("/Game/Spooky_Spores/Core/Spells/DA_Spell_Light.DA_Spell_Light"));
+		const UClass* CharacterClass = LoadClass<AActor>(nullptr, TEXT("/Game/Spooky_Spores/Core/Character/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"));
+		if (!TestNotNull(TEXT("DA_Spell_Light loads"), Light) || !TestNotNull(TEXT("BP_FirstPersonCharacter loads"), CharacterClass)) { return; }
+		const USpellCastingComponent* Spell = SpellEffectSpecPrivate::FindSpellComponentTemplate(CharacterClass);
+		if (!TestNotNull(TEXT("the Blueprint has a spell component"), Spell)) { return; }
+
+		if (TestTrue(TEXT("SpellSlots has four entries"), Spell->SpellSlots.Num() >= 4))
+		{
+			TestTrue(TEXT("SpellSlots[3] is DA_Spell_Light"), Spell->SpellSlots[3] == Light);
+		}
+	});
+
+	// The tint material of the soldier: set on the Blueprint, translucent, with the parameter the component writes. A missing parameter or an
+	// opaque blend gives no error: the soldier would be white or fully covered.
+	// Mutation: TintMaterial left empty on the soldier Blueprint -> the first line turns red; the material is opaque -> the blend line turns red;
+	//           the vector parameter is named otherwise than TintColor -> the parameter line turns red (the colour would never reach the material).
+	// (The instance placed in the level may carry its own value of TintMaterial: this checks the class, verify the placed soldier in PIE.)
+	It("Item 12: BP_EnemySoldier has a translucent unlit tint material with a TintColor parameter", [this]()
+	{
+		const UClass* SoldierClass = LoadClass<AEnemySoldier>(nullptr, TEXT("/Game/Spooky_Spores/Placeables/Enemies/BP_EnemySoldier.BP_EnemySoldier_C"));
+		if (!TestNotNull(TEXT("BP_EnemySoldier loads"), SoldierClass)) { return; }
+		const AEnemySoldier* Soldier = SoldierClass->GetDefaultObject<AEnemySoldier>();
+		const UStatusEffectComponent* Status = (Soldier != nullptr) ? Soldier->FindComponentByClass<UStatusEffectComponent>() : nullptr;
+		if (!TestNotNull(TEXT("the soldier default object has a status effect component"), Status)) { return; }
+		const UMaterialInterface* Tint = Status->TintMaterial;
+		if (!TestNotNull(TEXT("TintMaterial is set on the soldier"), Tint)) { return; }
+
+		TestEqual(TEXT("the tint material is translucent"), static_cast<int32>(Tint->GetBlendMode()), static_cast<int32>(BLEND_Translucent));
+		TestTrue(TEXT("the tint material is unlit"), Tint->GetShadingModels().IsUnlit());
+		const UMaterial* Base = Tint->GetMaterial();
+		if (TestNotNull(TEXT("the tint material has a base material"), Base))
+		{
+			TestTrue(TEXT("it is usable with skeletal meshes"), Base->bUsedWithSkeletalMesh != 0);
+		}
+
+		TArray<FMaterialParameterInfo> Parameters;
+		TArray<FGuid> Ids;
+		Tint->GetAllVectorParameterInfo(Parameters, Ids);
+		bool bHasTintColor = false;
+		for (const FMaterialParameterInfo& Parameter : Parameters)
+		{
+			bHasTintColor |= (Parameter.Name == FName(TEXT("TintColor")));
+		}
+		TestTrue(TEXT("it exposes the vector parameter TintColor"), bHasTintColor);
 	});
 }
 
