@@ -558,7 +558,7 @@ void FSpellEffectAssetsSpec::Define()
 		const UMaterial* Base = Tint->GetMaterial();
 		if (TestNotNull(TEXT("the tint material has a base material"), Base))
 		{
-			TestTrue(TEXT("it is usable with skeletal meshes"), Base->bUsedWithSkeletalMesh != 0);
+			TestTrue(TEXT("it is usable with skeletal meshes"), Base->GetUsageByFlag(MATUSAGE_SkeletalMesh));
 		}
 
 		TArray<FMaterialParameterInfo> Parameters;

@@ -341,9 +341,11 @@ void FSpellAreaSpec::Define()
 	// ------------------------------------------------------------------------------------------------------------------------------
 	// Edge "Soldat tue par Damage en cours de boucle": a lethal area damage destroys the soldiers one after the other; the loop goes on
 	// over the copy of the list, ignores the destroyed ones and reaches the next one.
-	// Mutation (critical): the loop stops at the first destroyed soldier (return instead of continue) -> the second soldier survives: red;
-	//           a destroyed soldier is dereferenced (no validity test) -> crash or ensure; the effect is applied to an actor that is
-	//           being destroyed and logs an Error -> the test fails on the unexpected Error.
+	// Guarantees: both soldiers in the radius die and are destroyed, the one beyond survives, and nothing crashes or logs an Error.
+	// Limits: a soldier killed by ApplyDamage stays valid until the next tick, so a loop that stops at the first destroyed soldier
+	//           would still reach the second one: this test does NOT detect that mutation.
+	// Mutation: a destroyed soldier is dereferenced unsafely -> crash or ensure; the effect applied to an actor being destroyed logs an
+	//           Error -> the test fails on the unexpected Error; the damage is not applied to every soldier in the radius -> the gone line.
 	It("Edge: a lethal area damage destroys every soldier in the radius and leaves the ones beyond", [this]()
 	{
 		if (!SpawnPlayer()) { return; }
