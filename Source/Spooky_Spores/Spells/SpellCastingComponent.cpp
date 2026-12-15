@@ -5,6 +5,9 @@
 #include "Spells/ManaComponent.h"
 #include "Spells/SpellDefinition.h"
 #include "Interaction/InteractionComponent.h"
+#include "Enemies/EnemyRegistrySubsystem.h"
+#include "Enemies/EnemySoldier.h"
+#include "Engine/World.h"
 #include "Spells/SpellDebug.h"
 #include "StatusEffects/StatusEffectComponent.h"
 #include "StatusEffects/StatusEffectDefinition.h"
@@ -36,10 +39,12 @@ bool USpellCastingComponent::TryCastSpell()
 	float Damage = SpellDamage;
 	UStatusEffectDefinition* Effect = nullptr;
 	FLinearColor DebugColor = FLinearColor::White;
+	float AreaRadius = 0.0f;
 	const USpellDefinition* Spell = bSelectionActive ? GetSelectedSpell() : nullptr;
 	if (Spell && Mana && Mana->TrySpendMana(Spell->ManaCost))
 	{
 		Damage = Spell->Damage;
+		AreaRadius = Spell->AreaRadius;
 		Effect = Spell->Effect;
 		DebugColor = Spell->DebugColor;
 	}
@@ -52,6 +57,7 @@ bool USpellCastingComponent::TryCastSpell()
 
 	// Frozen at launch: a selection change during HitDelay must not change what the swing does
 	LastCastDamage = Damage;
+	LastCastAreaRadius = AreaRadius;
 	LastCastEffect = Effect;
 	LastCastDebugColor = DebugColor;
 	bIsSwinging = true;
@@ -112,8 +118,42 @@ void USpellCastingComponent::ApplyLastCastEffect(AActor* Target)
 	StatusEffects->ApplyEffect(LastCastEffect, GetOwner(), GetOwner()->GetInstigatorController());
 }
 
+void USpellCastingComponent::ResolveAreaHit()
+{
+	const UEnemyRegistrySubsystem* Registry = GetWorld()->GetSubsystem<UEnemyRegistrySubsystem>();
+	if (Registry)
+	{
+		const FVector Origin = GetOwner()->GetActorLocation();
+		const double RadiusSquared = FMath::Square(static_cast<double>(LastCastAreaRadius));
+
+		// GetLivingEnemies returns a copy: a soldier killed by the damage below does not disturb the loop.
+		for (AEnemySoldier* Enemy : Registry->GetLivingEnemies())
+		{
+			if (!IsValid(Enemy)) continue;
+			if (FVector::DistSquared(Origin, Enemy->GetActorLocation()) > RadiusSquared) continue;
+
+			if (LastCastDamage > 0.0f)
+			{
+				UGameplayStatics::ApplyDamage(Enemy, LastCastDamage, GetOwner()->GetInstigatorController(),
+					GetOwner(), UDamageType::StaticClass());
+			}
+			ApplyLastCastEffect(Enemy);
+		}
+	}
+
+	// TEMPORARY debug marker: the area, centred on the caster
+	SpellDebug::DrawMarker(GetWorld(), GetOwner()->GetActorLocation(), LastCastAreaRadius, LastCastDebugColor, SpellDebugMarkerDuration);
+}
+
 void USpellCastingComponent::ResolveHit()
 {
+	// An area spell needs no aim and no interaction component
+	if (LastCastAreaRadius > 0.0f)
+	{
+		ResolveAreaHit();
+		return;
+	}
+
 	UInteractionComponent* Interaction = GetOwner()->FindComponentByClass<UInteractionComponent>();
 	if (!Interaction) return;
 

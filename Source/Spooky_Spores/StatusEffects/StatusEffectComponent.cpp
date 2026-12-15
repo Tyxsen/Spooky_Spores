@@ -2,15 +2,22 @@
 
 #include "StatusEffects/StatusEffectComponent.h"
 #include "StatusEffects/StatusEffectDefinition.h"
+#include "Components/MeshComponent.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/DamageType.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Spooky_Spores.h"
 
 namespace
 {
 	// Float tolerance for "the interval / the duration has elapsed": steps of 0.05 s do not sum exactly to 1.0 or 3.0.
 	constexpr float StatusEffectTimeTolerance = 1e-4f;
+
+	// Vector parameter of the tint material that receives the effect colour.
+	const FName StatusEffectTintParameterName(TEXT("TintColor"));
 
 	// Number of damage ticks one application gives. The epsilon absorbs 5.0 / 1.0 style divisions landing just under the integer.
 	int32 StatusEffectComputeTickCount(const UStatusEffectDefinition& Definition)
@@ -69,6 +76,7 @@ bool UStatusEffectComponent::ApplyEffect(const UStatusEffectDefinition* Effect, 
 	Added.InstigatorController = InstigatorController;
 
 	UpdateTickEnabled();
+	UpdateTint();
 	OnEffectStarted.Broadcast(Effect);
 	return true;
 }
@@ -106,6 +114,31 @@ bool UStatusEffectComponent::IsAttackBlocked() const
 	for (const FActiveStatusEffect& Active : ActiveEffects)
 	{
 		if (Active.Definition && Active.Definition->bBlocksAttacks) return true;
+	}
+	return false;
+}
+
+float UStatusEffectComponent::GetAttackMissChance() const
+{
+	float Highest = 0.0f;
+	for (const FActiveStatusEffect& Active : ActiveEffects)
+	{
+		if (Active.Definition) Highest = FMath::Max(Highest, Active.Definition->MissChance);
+	}
+	return Highest;
+}
+
+bool UStatusEffectComponent::GetActiveTintColor(FLinearColor& OutColor) const
+{
+	// The effect applied last wins: ActiveEffects keeps the order of first application.
+	for (int32 Index = ActiveEffects.Num() - 1; Index >= 0; --Index)
+	{
+		const UStatusEffectDefinition* Definition = ActiveEffects[Index].Definition;
+		if (Definition && Definition->bTintsOwner)
+		{
+			OutColor = Definition->TintColor;
+			return true;
+		}
 	}
 	return false;
 }
@@ -184,10 +217,66 @@ void UStatusEffectComponent::EndEffect(const UStatusEffectDefinition* Effect)
 
 	// Tick state first: a listener of OnEffectEnded may apply a new effect or destroy the owner.
 	UpdateTickEnabled();
+	UpdateTint();
 	OnEffectEnded.Broadcast(Effect);
 }
 
 void UStatusEffectComponent::UpdateTickEnabled()
 {
 	SetComponentTickEnabled(!ActiveEffects.IsEmpty());
+}
+
+UMeshComponent* UStatusEffectComponent::FindOwnerMesh() const
+{
+	AActor* Owner = GetOwner();
+	if (!Owner) return nullptr;
+
+	if (const ACharacter* OwnerCharacter = Cast<ACharacter>(Owner))
+	{
+		return OwnerCharacter->GetMesh();
+	}
+	return Owner->FindComponentByClass<UMeshComponent>();
+}
+
+void UStatusEffectComponent::UpdateTint()
+{
+	UMeshComponent* Mesh = FindOwnerMesh();
+
+	FLinearColor Color;
+	if (GetActiveTintColor(Color))
+	{
+		if (!Mesh || !TintMaterial)
+		{
+			// Warning, never Error: a missing configuration must not fail a spec that spawns the owner.
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("%s: a tinting status effect is active but the owner has no mesh or no TintMaterial."),
+				*GetNameSafe(GetOwner()));
+			return;
+		}
+
+		// Remembered once, before the first tint: the mesh may carry its own overlay (the skeletal mesh asset can provide one).
+		if (!bIsTinted)
+		{
+			OriginalOverlay = Mesh->GetOverlayMaterial();
+			bIsTinted = true;
+		}
+
+		if (!TintInstance)
+		{
+			TintInstance = UMaterialInstanceDynamic::Create(TintMaterial, this);
+		}
+		TintInstance->SetVectorParameterValue(StatusEffectTintParameterName, Color);
+		Mesh->SetOverlayMaterial(TintInstance);
+		return;
+	}
+
+	// No tinting effect left: give the mesh its original overlay back.
+	if (bIsTinted)
+	{
+		if (Mesh)
+		{
+			Mesh->SetOverlayMaterial(OriginalOverlay);
+		}
+		OriginalOverlay = nullptr;
+		bIsTinted = false;
+	}
 }

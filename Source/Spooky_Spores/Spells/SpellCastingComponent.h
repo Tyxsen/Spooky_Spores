@@ -68,6 +68,9 @@ private:
 	UFUNCTION()
 	void ResolveHit();
 
+	// Area spell: applies damage and effect to every living enemy within LastCastAreaRadius of the owner.
+	void ResolveAreaHit();
+
 	UFUNCTION()
 	void EndSwing();
 
@@ -100,6 +103,9 @@ private:
 	int32 SelectedSlot = -1;
 	bool bSelectionActive = false;
 	float LastCastDamage = 0.0f;
+
+	// Area radius of the last swing started (frozen at launch). 0 = single target.
+	float LastCastAreaRadius = 0.0f;
 
 	UPROPERTY(VisibleInstanceOnly, Category = "Spell|Runtime")
 	TObjectPtr<UStatusEffectDefinition> LastCastEffect = nullptr;

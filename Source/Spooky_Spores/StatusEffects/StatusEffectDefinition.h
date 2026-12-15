@@ -35,6 +35,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "StatusEffect|Blocks")
 	bool bBlocksAttacks = false;
 
+	// Chance (0..1) that an attack of the owner misses while the effect is active. The strongest active effect applies.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "StatusEffect|Accuracy", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float MissChance = 0.0f;
+
+	// The owner's mesh is tinted with TintColor while the effect is active.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "StatusEffect|Tint")
+	bool bTintsOwner = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "StatusEffect|Tint")
+	FLinearColor TintColor = FLinearColor::White;
+
 	// Effects removed (with their end broadcast) when this one is applied.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "StatusEffect")
 	TArray<TObjectPtr<UStatusEffectDefinition>> CancelsEffects;

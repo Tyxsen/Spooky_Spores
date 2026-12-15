@@ -37,6 +37,9 @@ protected:
 	// Returns Failed when the target cannot be projected.
 	virtual EPathFollowingRequestResult::Type RequestMoveToTarget(AActor* Target);
 
+	// True if the attack misses this time. Virtual so tests can force the roll. FRand is in [0,1): 0 never misses, 1 always does.
+	virtual bool RollAttackMiss(float MissChance) const;
+
 private:
 	void TickTransit(float DeltaSeconds);
 	void TickEngage(float DeltaSeconds);
