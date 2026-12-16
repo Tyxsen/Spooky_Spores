@@ -33,6 +33,8 @@
 #include "UI/InventoryScreenWidget.h"
 #include "UI/PlayerUIWidget.h"
 #include "UI/UIWidgetEntry.h"
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EngineUtils.h"
 #include "InputAction.h"
@@ -156,6 +158,33 @@ namespace MgmtViewTest
 		return Fired;
 	}
 
+	// An action instance carrying a value, as the engine would hand it to a Triggered binding. FInputActionInstance has no public way to set
+	// its value (protected members: a derived struct can), and GetValue() is zero unless the event is Triggered.
+	struct FValuedInstance : public FInputActionInstance
+	{
+		FValuedInstance(const UInputAction* Action, const FInputActionValue& InValue)
+			: FInputActionInstance(Action)
+		{
+			TriggerEvent = ETriggerEvent::Triggered;
+			Value = InValue;
+		}
+	};
+
+	// Executes every Triggered binding of the action with the given value. Returns how many ran.
+	inline int32 FireTriggered(const UEnhancedInputComponent* Input, const UInputAction* Action, const FInputActionValue& Value)
+	{
+		int32 Fired = 0;
+		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : Input->GetActionEventBindings())
+		{
+			if (Binding->GetAction() == Action && Binding->GetTriggerEvent() == ETriggerEvent::Triggered)
+			{
+				Binding->Execute(FValuedInstance(Action, Value));
+				++Fired;
+			}
+		}
+		return Fired;
+	}
+
 	struct FRigOptions
 	{
 		bool bZone = true;
@@ -163,6 +192,11 @@ namespace MgmtViewTest
 		FVector PawnLocation = PawnOutside;
 		double PawnYaw = 30.0;
 		bool bBindInput = false;
+		// Zero = keep the default box extent of ABaseZone. Unscaled local half extents.
+		FVector ZoneExtent = FVector::ZeroVector;
+		double ZoneYaw = 0.0;
+		// Zero = keep the default of ABaseZone.
+		float MarkerHeightOffset = 0.0f;
 	};
 
 	// Everything a test needs: a base zone, a pawn, the controller with its three exclusive screens (management view, inventory, settings).
@@ -199,11 +233,27 @@ namespace MgmtViewTest
 			}
 			if (Options.bZone)
 			{
-				Zone = World->SpawnActor<ABaseZone>(ABaseZone::StaticClass(), FTransform(ZoneLocation));
-				if (!Test.TestNotNull(TEXT("harness: zone spawned"), Zone))
+				const FTransform ZoneTransform(FRotator(0.0, Options.ZoneYaw, 0.0), ZoneLocation);
+				ABaseZone* DeferredZone = World->SpawnActorDeferred<ABaseZone>(ABaseZone::StaticClass(), ZoneTransform);
+				if (!Test.TestNotNull(TEXT("harness: zone spawned"), DeferredZone))
 				{
 					return false;
 				}
+				if (!Options.ZoneExtent.IsZero())
+				{
+					DeferredZone->GetZoneBox()->SetBoxExtent(Options.ZoneExtent);
+				}
+				if (Options.MarkerHeightOffset != 0.0f)
+				{
+					const FFloatProperty* OffsetProperty = FindFProperty<FFloatProperty>(ABaseZone::StaticClass(), TEXT("MarkerHeightOffset"));
+					if (!Test.TestNotNull(TEXT("harness: MarkerHeightOffset is readable by reflection"), OffsetProperty))
+					{
+						return false;
+					}
+					OffsetProperty->SetPropertyValue_InContainer(DeferredZone, Options.MarkerHeightOffset);
+				}
+				DeferredZone->FinishSpawning(ZoneTransform);
+				Zone = DeferredZone;
 			}
 			if (Options.bPawn)
 			{
@@ -235,6 +285,9 @@ namespace MgmtViewTest
 				MoveAction.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
 				LookAction.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
 				ZoomAction.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
+				MoveAction->ValueType = EInputActionValueType::Axis2D;
+				LookAction->ValueType = EInputActionValueType::Axis2D;
+				ZoomAction->ValueType = EInputActionValueType::Axis1D;
 				Spawned->SetManagementActions(OpenAction.Get(), MoveAction.Get(), LookAction.Get(), ZoomAction.Get());
 				Spawned->SetGameplayContext(GameplayContext);
 			}
@@ -301,15 +354,35 @@ namespace MgmtViewTest
 			return Zone->GetActorLocation().Z;
 		}
 
+		// World AABB (XY) of the ORIENTED zone box: the AABB of its 4 corners, computed here from the box transform and the scaled half
+		// extents (the spec asks for the world AABB of ZoneBox, not for the oriented half extents laid on the world axes).
+		FBox2D ZoneAabb() const
+		{
+			const UBoxComponent* Box = Zone->GetZoneBox();
+			const FVector Center = Box->GetComponentLocation();
+			const FQuat Rotation = Box->GetComponentQuat();
+			const FVector Extent = Zone->GetZoneExtent();
+			FBox2D Result(ForceInit);
+			for (const double SignX : { -1.0, 1.0 })
+			{
+				for (const double SignY : { -1.0, 1.0 })
+				{
+					const FVector Corner = Center + Rotation.RotateVector(FVector(SignX * Extent.X, SignY * Extent.Y, 0.0));
+					Result += FVector2D(Corner.X, Corner.Y);
+				}
+			}
+			return Result;
+		}
+
 		// World XY bounds the camera must stay in: the zone AABB grown by the margin.
 		FVector2D BoundsMin() const
 		{
-			return FVector2D(Zone->GetActorLocation().X - Zone->GetZoneExtent().X - V.BoundsMargin, Zone->GetActorLocation().Y - Zone->GetZoneExtent().Y - V.BoundsMargin);
+			return ZoneAabb().Min - FVector2D(V.BoundsMargin, V.BoundsMargin);
 		}
 
 		FVector2D BoundsMax() const
 		{
-			return FVector2D(Zone->GetActorLocation().X + Zone->GetZoneExtent().X + V.BoundsMargin, Zone->GetActorLocation().Y + Zone->GetZoneExtent().Y + V.BoundsMargin);
+			return ZoneAabb().Max + FVector2D(V.BoundsMargin, V.BoundsMargin);
 		}
 
 		// The pose the camera must reach at the end of the enter glide: eyes XY brought into the bounds, StartHeight above the zone.
@@ -384,6 +457,30 @@ namespace MgmtViewTest
 			return FRotator(0.0, Yaw, 0.0).RotateVector(FVector(Axis.X, Axis.Y, 0.0)) * (V.MoveSpeed * StepSeconds);
 		}
 	};
+
+	// Walks a camera of yaw 0 (forward = +X, right = +Y) into the four sides and checks it stops on the AABB plus margin.
+	inline void ExpectReachesBounds(FAutomationTestBase& Test, const FRig& Rig, AManagementCamera* Camera)
+	{
+		const FVector2D Min = Rig.BoundsMin();
+		const FVector2D Max = Rig.BoundsMax();
+		const double Z = Camera->GetActorLocation().Z;
+		const int32 LongRun = FMath::CeilToInt((Max.X - Min.X + Max.Y - Min.Y) / (Rig.V.MoveSpeed * StepSeconds)) + 10;
+		auto Hold = [&Rig, Camera, LongRun](FVector2D Axis)
+		{
+			Camera->SetMoveAxis(Axis);
+			Rig.TickSteps(LongRun);
+			Camera->SetMoveAxis(FVector2D::ZeroVector);
+		};
+		Hold(FVector2D(1.0, 0.0));
+		ExpectNear(Test, TEXT("forward: X stops at the max bound + margin"), Camera->GetActorLocation().X, Max.X, 0.5);
+		Hold(FVector2D(-1.0, 0.0));
+		ExpectNear(Test, TEXT("backward: X stops at the min bound - margin"), Camera->GetActorLocation().X, Min.X, 0.5);
+		Hold(FVector2D(0.0, 1.0));
+		ExpectNear(Test, TEXT("right: Y stops at the max bound + margin"), Camera->GetActorLocation().Y, Max.Y, 0.5);
+		Hold(FVector2D(0.0, -1.0));
+		ExpectNear(Test, TEXT("left: Y stops at the min bound - margin"), Camera->GetActorLocation().Y, Min.Y, 0.5);
+		ExpectNear(Test, TEXT("Z untouched by the bounds"), Camera->GetActorLocation().Z, Z, 0.01);
+	}
 }
 
 // -------------------------------------------------------------------------------------------------------------------------------------
@@ -534,7 +631,10 @@ void FManagementViewSpec::Define()
 	// Mutation (critical): the yaw of the target is 0 or the pitch is the eyes one -> the final yaw / pitch lines are red; the XY are not brought back
 	//           into the bounds (or the margin is forgotten) -> the final location is red; the camera teleports to the target (no glide) -> the
 	//           initial pose and the mid-glide lines are red; the height is the absolute Z instead of the Z above the zone actor (zone at Z=100)
-	//           -> red; SetMoveAxis / LookInput / ZoomInput are honoured during the glide -> the final yaw, height or XY lines are red.
+	//           -> red. Inputs during the glide: the glide rewrites the pose at every tick, so only a check made BEFORE the next tick can see a
+	//           missing guard: LookInput / ZoomInput honoured while blending -> the "immediately after the call" yaw / pitch / height lines are red;
+	//           SetMoveAxis honoured while blending (axis kept until the glide is over) -> the camera drifts during the free ticks that follow the
+	//           glide, the final location line is red.
 	It("Enter: the camera starts at the eyes and is strictly between at half the blend and ends at the target and ignores inputs meanwhile", [this]()
 	{
 		FRigOptions Options;
@@ -563,10 +663,17 @@ void FManagementViewSpec::Define()
 		TestTrue(TEXT("X is strictly between start and target at half the blend"), Mid.X < Eyes.X - 1.0 && Mid.X > Target.X + 1.0);
 		TestTrue(TEXT("Y is strictly between start and target at half the blend"), Mid.Y < Eyes.Y - 1.0 && Mid.Y > Target.Y + 1.0);
 
-		// Inputs during the glide: ignored (the move axis stays held to the end).
+		// Inputs during the glide: ignored. Look and zoom are checked right after the call, before any tick (the glide would overwrite
+		// them at the next tick and hide a missing guard).
+		const FRotator RotationBeforeInputs = Camera->GetActorRotation();
+		const float HeightBeforeInputs = Camera->GetHeight();
 		Camera->SetMoveAxis(FVector2D(1.0, 0.0));
 		Camera->LookInput(FVector2D(500.0, 500.0));
 		Camera->ZoomInput(3.0f);
+		ExpectYaw(*this, TEXT("LookInput ignored while blending: yaw unchanged right after the call"), Camera->GetActorRotation().Yaw, RotationBeforeInputs.Yaw, 0.01);
+		ExpectNear(*this, TEXT("LookInput ignored while blending: pitch unchanged right after the call"), Camera->GetActorRotation().Pitch, RotationBeforeInputs.Pitch, 0.01);
+		ExpectNear(*this, TEXT("ZoomInput ignored while blending: height unchanged right after the call"), Camera->GetHeight(), HeightBeforeInputs, 0.01);
+		// The move axis stays "held" to the end of the glide: if it was stored, the free ticks after the glide would move the camera.
 		Rig.TickSteps(Rig.BlendSteps() - Rig.HalfBlendSteps());
 		Camera->SetMoveAxis(FVector2D::ZeroVector);
 
@@ -578,7 +685,7 @@ void FManagementViewSpec::Define()
 		TestTrue(TEXT("the zone marker is visible (shown at the start of the entry)"), Rig.Zone->IsZoneMarkerVisible());
 	});
 
-	// Mutation: the XY are always clamped to a bound or to the zone center, or the clamp is applied even to a player inside the base -> the XY line is red.
+	// Mutation: the XY are always clamped to a bound or replaced by the zone center (instead of the eyes XY when they are already inside) -> the XY lines are red.
 	It("Enter with the player inside the base: the target XY are the eyes XY", [this]()
 	{
 		FRigOptions Options;
@@ -600,8 +707,9 @@ void FManagementViewSpec::Define()
 	// Exit glide
 	// =====================================================================================================================================
 
-	// Mutation (critical): the exit target is read once at BeginExit instead of at every tick -> the pawn moved during the glide, the final pose
-	//           differs from the current eyes, red; the view target goes back to the pawn at the start of the exit -> the "still the camera" and
+	// Mutation (critical): the exit target is read once at BeginExit instead of at every tick -> the pawn moved by about 1200 uu during the
+	//           glide, so the last pose is far from the current eyes (the "last pose before the end" line, and the exact end pose line when
+	//           it could be read) is red; the view target goes back to the pawn at the start of the exit -> the "still the camera" and
 	//           the "not given back to the pawn yet" line is red; the camera is not destroyed or OnExitFinished fires twice -> red; the full tick stays on
 	//           after the close -> red; the marker stays visible during the exit -> red.
 	It("Exit: full tick off at once and camera still view target and ends on the current eyes then view back to the pawn and camera destroyed", [this]()
@@ -611,20 +719,25 @@ void FManagementViewSpec::Define()
 		if (Camera == nullptr) { return; }
 		if (!TestTrue(TEXT("precondition: the marker is visible in the view"), Rig.Zone->IsZoneMarkerVisible())) { return; }
 
-		// Pose of the camera at the very moment the exit is announced (the controller destroys it right after, in its own handler).
+		// The order of the OnExitFinished listeners is not guaranteed: the controller handler may already have destroyed the camera when this
+		// lambda runs. The pose is therefore read only through a weak pointer (null once destroyed) and the strict check is made only if it was read.
 		struct FExitRecord
 		{
 			int32 Fired = 0;
+			bool bPoseRead = false;
 			FVector Location = FVector::ZeroVector;
 			FRotator Rotation = FRotator::ZeroRotator;
 		};
 		const TSharedRef<FExitRecord> Record = MakeShared<FExitRecord>();
-		// Raw pointer on purpose: the controller handler (bound first) may already have destroyed the actor, whose memory lives until the next GC.
-		const AManagementCamera* RawCamera = Camera;
-		Camera->OnExitFinished.AddLambda([Record, RawCamera]()
+		const TWeakObjectPtr<AManagementCamera> WeakCamera(Camera);
+		Camera->OnExitFinished.AddLambda([Record, WeakCamera]()
 		{
-			Record->Location = RawCamera->GetActorLocation();
-			Record->Rotation = RawCamera->GetActorRotation();
+			if (const AManagementCamera* Alive = WeakCamera.Get())
+			{
+				Record->bPoseRead = true;
+				Record->Location = Alive->GetActorLocation();
+				Record->Rotation = Alive->GetActorRotation();
+			}
 			++Record->Fired;
 		});
 
@@ -637,24 +750,92 @@ void FManagementViewSpec::Define()
 		TestFalse(TEXT("the marker is hidden from the start of the exit"), Rig.Zone->IsZoneMarkerVisible());
 		if (!TestEqual(TEXT("ApplyModalState(false) after the true"), Rig.Controller->ModalCalls.Num(), 2)) { return; }
 		TestFalse(TEXT("the second modal call is false"), Rig.Controller->ModalCalls[1]);
+		TestFalse(TEXT("the view was already closed when ApplyModalState(false) ran (the cursor mode reads it)"), Rig.Controller->ViewOpenAtModalCall[1]);
 
 		// The pawn moves and turns during the glide: the exit must follow the CURRENT eyes.
 		Rig.TickSteps(Rig.HalfBlendSteps() / 2);
 		TestTrue(TEXT("still gliding and not destroyed a quarter of the way"), IsValid(Camera) && Camera->IsBlending());
+		const FVector PoseAtPawnMove = Camera->GetActorLocation();
+		FVector OldEyes;
+		FRotator OldEyesRotation;
+		Rig.GetEyes(OldEyes, OldEyesRotation);
 		Rig.Pawn->SetActorLocation(FVector(3500.0, -200.0, 300.0));
 		Rig.Pawn->SetActorRotation(FRotator(0.0, -70.0, 0.0));
-		Rig.TickSteps(Rig.BlendSteps());
-
 		FVector Eyes;
 		FRotator EyesRotation;
 		Rig.GetEyes(Eyes, EyesRotation);
+
+		// Tick one step at a time and remember the pose of the last tick at which the camera still existed.
+		FVector LastLocation = PoseAtPawnMove;
+		for (int32 Step = 0; Step < Rig.BlendSteps() + 4; ++Step)
+		{
+			if (IsValid(Camera))
+			{
+				LastLocation = Camera->GetActorLocation();
+			}
+			Rig.TickSteps(1);
+		}
+		// Fallback check, independent of the listener order: one tick before the end the camera is already close to the CURRENT eyes (the
+		// pawn moved by far more than this tolerance, so a target read once at BeginExit is caught).
+		const double Tolerance = 0.15 * (Eyes - PoseAtPawnMove).Size();
+		TestTrue(TEXT("harness: the pawn moved by more than twice the tolerance"), (Eyes - OldEyes).Size() > 2.0 * Tolerance);
+		ExpectNearVec(*this, TEXT("last pose before the end of the exit is close to the current eyes"), LastLocation, Eyes, Tolerance);
+
 		TestEqual(TEXT("OnExitFinished fired exactly once"), Record->Fired, 1);
-		ExpectNearVec(*this, TEXT("pose at the end of the exit = current eyes (location)"), Record->Location, Eyes, 1.0);
-		ExpectYaw(*this, TEXT("pose at the end of the exit = current eyes (yaw)"), Record->Rotation.Yaw, EyesRotation.Yaw, 0.5);
-		ExpectNear(*this, TEXT("pose at the end of the exit = current eyes (pitch)"), Record->Rotation.Pitch, EyesRotation.Pitch, 0.5);
+		if (Record->bPoseRead)
+		{
+			ExpectNearVec(*this, TEXT("pose at the end of the exit = current eyes (location)"), Record->Location, Eyes, 1.0);
+			ExpectYaw(*this, TEXT("pose at the end of the exit = current eyes (yaw)"), Record->Rotation.Yaw, EyesRotation.Yaw, 0.5);
+			ExpectNear(*this, TEXT("pose at the end of the exit = current eyes (pitch)"), Record->Rotation.Pitch, EyesRotation.Pitch, 0.5);
+		}
+		else
+		{
+			AddInfo(TEXT("OnExitFinished: the controller handler ran first and destroyed the camera: the exact end pose could not be read, only the last-tick check ran."));
+		}
 		TestFalse(TEXT("the camera is destroyed"), IsValid(Camera));
 		TestEqual(TEXT("no camera left in the world"), CountCameras(World), 0);
 		TestTrue(TEXT("the view target is the pawn again"), Rig.Controller->GetLastViewTarget() == Rig.Pawn);
+	});
+
+	// Mutation: the close during the entry is ignored (the camera keeps gliding to the top-down target) -> the distance to the eyes grows, red;
+	//           the camera snaps to the eyes, or the exit restarts from the eyes / the target instead of the current pose -> the continuity
+	//           line is red; the view target is given back to the pawn at once, or the camera is not destroyed at the end, or the full tick
+	//           stays on -> the matching line is red.
+	It("Closing during the enter glide: the camera leaves from its current pose toward the eyes then the view goes back to the pawn", [this]()
+	{
+		if (!Setup()) { return; }
+		TestTrue(TEXT("TryOpenManagementView"), Rig.Controller->TryOpenManagementView());
+		AManagementCamera* Camera = FindCamera(World);
+		if (!TestNotNull(TEXT("camera"), Camera)) { return; }
+		Rig.TickSteps(Rig.HalfBlendSteps() / 2);
+		if (!TestTrue(TEXT("harness: still entering"), Camera->IsBlending())) { return; }
+		FVector Eyes;
+		FRotator EyesRotation;
+		Rig.GetEyes(Eyes, EyesRotation);
+		const FVector Pose = Camera->GetActorLocation();
+		const double DistanceToEyes = (Eyes - Pose).Size();
+		if (!TestTrue(TEXT("harness: the camera has left the eyes"), DistanceToEyes > 100.0)) { return; }
+
+		TestTrue(TEXT("CloseUI"), Rig.Controller->CloseUI(ViewId));
+		TestFalse(TEXT("full tick off at once"), Rig.Controller->GetFullTickWhenPaused());
+		TestTrue(TEXT("the camera is still the view target"), Rig.Controller->GetLastViewTarget() == Camera);
+		TestFalse(TEXT("the view target was not given back to the pawn yet"), Rig.GaveViewToPawn());
+		TestTrue(TEXT("the camera keeps gliding"), Camera->IsBlending());
+		TestFalse(TEXT("the marker is hidden from the start of the exit"), Rig.Zone->IsZoneMarkerVisible());
+		ExpectNearVec(*this, TEXT("no teleport at the close: the pose is the current one"), Camera->GetActorLocation(), Pose, 0.01);
+
+		Rig.TickSteps(1);
+		const FVector AfterOneTick = Camera->GetActorLocation();
+		TestTrue(TEXT("one tick later the camera is closer to the eyes than when the close happened (it turned back, it does not go on to the target)"),
+			(Eyes - AfterOneTick).Size() < DistanceToEyes);
+		TestTrue(TEXT("one tick later the camera is still near its pose at the close (continuous, no restart from the eyes)"),
+			(AfterOneTick - Pose).Size() < 0.3 * DistanceToEyes);
+
+		Rig.TickSteps(Rig.BlendSteps());
+		TestFalse(TEXT("the camera is destroyed"), IsValid(Camera));
+		TestEqual(TEXT("no camera left in the world"), CountCameras(World), 0);
+		TestTrue(TEXT("the view target is the pawn again"), Rig.Controller->GetLastViewTarget() == Rig.Pawn);
+		TestFalse(TEXT("bShouldPerformFullTickWhenPaused is still off"), Rig.Controller->GetFullTickWhenPaused());
 	});
 
 	// Mutation: one of the three routes does not reach the exit (Escape opens the settings instead of closing the exclusive screen, ToggleUI
@@ -686,7 +867,7 @@ void FManagementViewSpec::Define()
 	// Mutation (critical): reopening during the exit spawns a second camera -> the count and identity lines are red; the stale exit-finished still
 	//           fires after the reopen (camera destroyed and view given back to the pawn while the view is open) -> the "alive" and "no pawn
 	//           view target" lines are red; the camera restarts from the eyes or from the target instead of its current pose -> the continuity
-	//           line is red; the marker is not shown again -> red.
+	//           line (after one tick, since the location only moves at a tick) is red; the marker is not shown again -> red.
 	It("Reopening during the exit keeps the same camera and restarts from its pose and survives the old exit", [this]()
 	{
 		if (!Setup()) { return; }
@@ -706,6 +887,13 @@ void FManagementViewSpec::Define()
 		TestTrue(TEXT("the marker is visible again"), Rig.Zone->IsZoneMarkerVisible());
 		ExpectNearVec(*this, TEXT("the camera restarts from its current pose, not from the eyes or the target"), Camera->GetActorLocation(), PoseBeforeReopen, 1.0);
 		TestTrue(TEXT("the camera glides again"), Camera->IsBlending());
+		// One tick later the camera must still be near where it was: the location only moves at the tick, so a restart from the eyes or from the
+		// target is invisible until then. An ease moves at most ~2 / 12 of the remaining way in one step of a twelfth of the blend.
+		const double RemainingToTarget = (Rig.ExpectedTargetLocation() - PoseBeforeReopen).Size();
+		Rig.TickSteps(1);
+		TestTrue(TEXT("harness: the camera is far enough from the target for the continuity check"), RemainingToTarget > 100.0);
+		TestTrue(TEXT("one tick after the reopen the camera is still near its pose before the reopen (continuous glide)"),
+			(Camera->GetActorLocation() - PoseBeforeReopen).Size() < 0.3 * RemainingToTarget);
 
 		// Long enough for the OLD exit to have ended if it were still running.
 		Rig.TickSteps(Rig.BlendSteps() * 2);
@@ -811,29 +999,34 @@ void FManagementViewSpec::Define()
 		AManagementCamera* Camera = Rig.OpenAndFinish(*this);
 		if (Camera == nullptr) { return; }
 		if (!TestTrue(TEXT("harness: yaw 0"), YawNear(Camera->GetActorRotation().Yaw, 0.0, 0.5))) { return; }
-		const FVector2D Min = Rig.BoundsMin();
-		const FVector2D Max = Rig.BoundsMax();
-		const double Z = Camera->GetActorLocation().Z;
-		const int32 LongRun = FMath::CeilToInt((Max.X - Min.X) / (Rig.V.MoveSpeed * StepSeconds)) + 10;
+		ExpectReachesBounds(*this, Rig, Camera);
+	});
 
-		// Yaw 0: forward = +X, right = +Y.
-		auto Hold = [this, Camera, LongRun](FVector2D Axis)
-		{
-			Camera->SetMoveAxis(Axis);
-			Rig.TickSteps(LongRun);
-			Camera->SetMoveAxis(FVector2D::ZeroVector);
-		};
-		const double Y0 = Camera->GetActorLocation().Y;
-		Hold(FVector2D(1.0, 0.0));
-		ExpectNear(*this, TEXT("forward: X stops at the max bound + margin"), Camera->GetActorLocation().X, Max.X, 0.5);
-		ExpectNear(*this, TEXT("forward: Y untouched"), Camera->GetActorLocation().Y, Y0, 0.5);
-		Hold(FVector2D(-1.0, 0.0));
-		ExpectNear(*this, TEXT("backward: X stops at the min bound - margin"), Camera->GetActorLocation().X, Min.X, 0.5);
-		Hold(FVector2D(0.0, 1.0));
-		ExpectNear(*this, TEXT("right: Y stops at the max bound + margin"), Camera->GetActorLocation().Y, Max.Y, 0.5);
-		Hold(FVector2D(0.0, -1.0));
-		ExpectNear(*this, TEXT("left: Y stops at the min bound - margin"), Camera->GetActorLocation().Y, Min.Y, 0.5);
-		ExpectNear(*this, TEXT("Z untouched by the bounds"), Camera->GetActorLocation().Z, Z, 0.01);
+	// The spec asks for the world AABB of ZoneBox, not for the oriented half extents laid on the world axes. Zone yawed by 45 degrees with
+	// non-square extents (1000 x 300): the AABB half size is (1000 + 300) * cos 45 = 919 on both axes, expected here from the four corners.
+	// Mutation: the bounds use the local half extents (1000, 300) as if axis aligned (the rotation of ZoneBox ignored) -> the X limits are 81 uu
+	//           off and the Y limits 619 uu off: the limit lines and the enter target are red; the bounds use the extents of the actor
+	//           instead of the box component, or its location instead of the box center -> red.
+	It("Free camera: with a zone rotated by 45 degrees the bounds are the world AABB of the oriented box plus the margin", [this]()
+	{
+		FRigOptions Options;
+		Options.ZoneExtent = FVector(1000.0, 300.0, 100.0);
+		Options.ZoneYaw = 45.0;
+		Options.PawnYaw = 0.0;
+		if (!Setup(Options)) { return; }
+		const FBox2D Aabb = Rig.ZoneAabb();
+		const double HalfSize = (1000.0 + 300.0) * FMath::Cos(UE_DOUBLE_PI / 4.0);
+		ExpectNear(*this, TEXT("harness: the AABB half size on X is (ex + ey) cos 45"), (Aabb.Max.X - Aabb.Min.X) * 0.5, HalfSize, 1.0);
+		ExpectNear(*this, TEXT("harness: the AABB half size on Y is (ex + ey) cos 45"), (Aabb.Max.Y - Aabb.Min.Y) * 0.5, HalfSize, 1.0);
+
+		AManagementCamera* Camera = Rig.OpenAndFinish(*this);
+		if (Camera == nullptr) { return; }
+		// The eyes are outside on both axes: the target is the corner of the AABB plus margin.
+		ExpectNearVec(*this, TEXT("enter target XY = eyes brought into the AABB + margin"), Camera->GetActorLocation(), Rig.ExpectedTargetLocation(), 1.0);
+		ExpectNear(*this, TEXT("enter target X is the AABB max + margin"), Camera->GetActorLocation().X, Aabb.Max.X + Rig.V.BoundsMargin, 1.0);
+		ExpectNear(*this, TEXT("enter target Y is the AABB max + margin"), Camera->GetActorLocation().Y, Aabb.Max.Y + Rig.V.BoundsMargin, 1.0);
+		if (!TestTrue(TEXT("harness: yaw 0"), YawNear(Camera->GetActorRotation().Yaw, 0.0, 0.5))) { return; }
+		ExpectReachesBounds(*this, Rig, Camera);
 	});
 
 	// Mutation: the sign of X or Y is inverted -> the +/- lines are red; a clamp on the yaw (like the pitch) -> the big yaw line is red; the pitch is
@@ -929,12 +1122,39 @@ void FManagementViewSpec::Define()
 		TestFalse(TEXT("still hidden after the exit"), Rig.Zone->IsZoneMarkerVisible());
 	});
 
+	// Spec: "plan, enfant de ZoneBox, sans collision, sans ombre, echelle = emprise de la boite", offset MarkerHeightOffset. The footprint is read
+	// from the world bounds of the component (what is really drawn) and compared with the half extents of the zone, never with a scale formula.
+	// Mutation: the plane is left at scale 1 (100 x 100 uu) or scaled by the half extents instead of the full extents -> the footprint lines
+	//           are red; MarkerHeightOffset ignored -> the origin Z line is red (offset 50 in this test); the marker keeps its collision or
+	//           its shadow, or is not attached to ZoneBox -> the matching line is red.
+	It("Marker: the plane covers the footprint of the box and floats MarkerHeightOffset above the zone and has no collision and no shadow", [this]()
+	{
+		FRigOptions Options;
+		Options.ZoneExtent = FVector(800.0, 300.0, 100.0);
+		Options.MarkerHeightOffset = 50.0f;
+		if (!Setup(Options)) { return; }
+		UStaticMeshComponent* Marker = Rig.Zone->FindComponentByClass<UStaticMeshComponent>();
+		if (!TestNotNull(TEXT("the zone has a static mesh component (the marker)"), Marker)) { return; }
+		if (!TestNotNull(TEXT("harness: the marker has its plane mesh (ConstructorHelpers)"), Marker->GetStaticMesh())) { return; }
+		Marker->UpdateBounds();
+		const FVector Extent = Rig.Zone->GetZoneExtent();
+		const FVector BoxCenter = Rig.Zone->GetZoneBox()->GetComponentLocation();
+		ExpectNear(*this, TEXT("footprint half size X = zone half extent X"), Marker->Bounds.BoxExtent.X, Extent.X, 1.0);
+		ExpectNear(*this, TEXT("footprint half size Y = zone half extent Y"), Marker->Bounds.BoxExtent.Y, Extent.Y, 1.0);
+		ExpectNear(*this, TEXT("centered on the zone X"), Marker->Bounds.Origin.X, BoxCenter.X, 1.0);
+		ExpectNear(*this, TEXT("centered on the zone Y"), Marker->Bounds.Origin.Y, BoxCenter.Y, 1.0);
+		ExpectNear(*this, TEXT("floats MarkerHeightOffset above the zone actor"), Marker->Bounds.Origin.Z, Rig.ZoneZ() + 50.0, 1.0);
+		TestTrue(TEXT("child of ZoneBox"), Marker->GetAttachParent() == Rig.Zone->GetZoneBox());
+		TestEqual(TEXT("no collision"), Marker->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+		TestFalse(TEXT("no shadow"), Marker->CastShadow);
+	});
+
 	// =====================================================================================================================================
 	// Input bindings
 	// =====================================================================================================================================
 
 	// Mutation: the move action is not bound on Completed (or on Canceled) -> the camera keeps drifting after the key is released, red;
-	//           the open action is not bound -> the binding count line is red; it opens twice -> the camera count line is red.
+	//           the open action is not bound -> the binding count line is red.
 	It("Bindings: the open action opens the view and the release of the move action zeroes the held axis", [this]()
 	{
 		FRigOptions Options;
@@ -961,6 +1181,58 @@ void FManagementViewSpec::Define()
 		const int32 CanceledFired = Fire(Rig.Input, Rig.MoveAction.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Canceled; });
 		TestTrue(TEXT("the move action has a binding on Canceled"), CanceledFired >= 1);
 		ExpectNearVec(*this, TEXT("after Canceled a tick moves nothing"), Rig.TickDisplacement(Camera), FVector::ZeroVector, 0.01);
+	});
+
+	// The Triggered bindings are executed with a real value (FValuedInstance). Limit: the value is injected the way the engine hands it to the
+	// delegate; the modifiers / swizzle of the IMC assets are not exercised (human test).
+	// Mutation: Look wired to the zoom handler (or the reverse) -> the yaw / pitch line or the height line is red (a 2D value read as a float
+	//           gives X only); the Look binding missing or on another event -> the binding count is red; Look X and Y swapped -> red;
+	//           the move action not bound on Triggered -> the count is red, or the held axis is not forwarded -> the displacement is red.
+	It("Bindings: Triggered Look turns the camera and Triggered Zoom changes the height and Triggered Move walks along the yaw", [this]()
+	{
+		FRigOptions Options;
+		Options.bBindInput = true;
+		Options.PawnLocation = PawnInside;
+		Options.PawnYaw = 0.0;
+		if (!Setup(Options)) { return; }
+		AManagementCamera* Camera = Rig.OpenAndFinish(*this);
+		if (Camera == nullptr) { return; }
+		const double Speed = Rig.V.RotationSpeed;
+
+		double Yaw = Camera->GetActorRotation().Yaw;
+		double Pitch = Camera->GetActorRotation().Pitch;
+		TestTrue(TEXT("the look action has a Triggered binding"), FireTriggered(Rig.Input, Rig.LookAction.Get(), FInputActionValue(FVector2D(100.0, 0.0))) >= 1);
+		ExpectNear(*this, TEXT("Look (100,0): yaw += 100*RotationSpeed"), FMath::FindDeltaAngleDegrees(Yaw, Camera->GetActorRotation().Yaw), 100.0 * Speed, 0.01);
+		ExpectNear(*this, TEXT("Look (100,0): pitch unchanged"), Camera->GetActorRotation().Pitch, Pitch, 0.01);
+		Yaw = Camera->GetActorRotation().Yaw;
+		FireTriggered(Rig.Input, Rig.LookAction.Get(), FInputActionValue(FVector2D(0.0, 100.0)));
+		ExpectNear(*this, TEXT("Look (0,100): pitch += 100*RotationSpeed"), Camera->GetActorRotation().Pitch, Pitch + 100.0 * Speed, 0.01);
+		ExpectNear(*this, TEXT("Look (0,100): yaw unchanged"), FMath::FindDeltaAngleDegrees(Yaw, Camera->GetActorRotation().Yaw), 0.0, 0.01);
+		TestTrue(TEXT("the look action did not touch the height"), Near(Camera->GetHeight(), Rig.V.StartHeight, 0.5));
+
+		const double Height = Camera->GetHeight();
+		Yaw = Camera->GetActorRotation().Yaw;
+		TestTrue(TEXT("the zoom action has a Triggered binding"), FireTriggered(Rig.Input, Rig.ZoomAction.Get(), FInputActionValue(1.0f)) >= 1);
+		ExpectNear(*this, TEXT("Zoom (1): the height decreases by ZoomSpeed"), Camera->GetHeight(), Height - Rig.V.ZoomSpeed, 0.5);
+		ExpectNear(*this, TEXT("Zoom: the yaw is untouched"), FMath::FindDeltaAngleDegrees(Yaw, Camera->GetActorRotation().Yaw), 0.0, 0.01);
+
+		TestTrue(TEXT("the move action has a Triggered binding"), FireTriggered(Rig.Input, Rig.MoveAction.Get(), FInputActionValue(FVector2D(1.0, 0.0))) >= 1);
+		const double Tolerance = Rig.V.MoveSpeed * StepSeconds * 0.02 + 0.05;
+		ExpectNearVec(*this, TEXT("Move (1,0) forwarded: a tick walks MoveSpeed*dt along the yaw"), Rig.TickDisplacement(Camera),
+			Rig.ExpectedMove(Camera->GetActorRotation().Yaw, FVector2D(1.0, 0.0)), Tolerance);
+	});
+
+	// Not stated by the spec text (added after the code review): the controller must not leave the full tick on when it ends play with the view open.
+	// Mutation: EndPlay does not reset bShouldPerformFullTickWhenPaused (the reset exists only on the close path) -> red.
+	It("Controller EndPlay with the view open: bShouldPerformFullTickWhenPaused is reset", [this]()
+	{
+		if (!Setup()) { return; }
+		TestTrue(TEXT("TryOpenManagementView"), Rig.Controller->TryOpenManagementView());
+		if (!TestTrue(TEXT("harness: the full tick is on while the view is open"), Rig.Controller->GetFullTickWhenPaused())) { return; }
+		// Destroy runs EndPlay. The object memory stays valid until the next garbage collection, so the flag can still be read.
+		ATestUIPlayerController* Controller = Rig.Controller;
+		Controller->Destroy();
+		TestFalse(TEXT("bShouldPerformFullTickWhenPaused is off after EndPlay"), Controller->GetFullTickWhenPaused());
 	});
 }
 
