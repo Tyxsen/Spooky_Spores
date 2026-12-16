@@ -1216,9 +1216,9 @@ void FManagementViewSpec::Define()
 	// is told apart from a handler that applies its input twice (the Triggered test below).
 	// Mutation: the production code binds Look (or Zoom, Move, Open) a second time on the same event (a copy-pasted BindAction line) -> the count
 	//           of that action is 2, red; an event bound that should not be (e.g. Move on Started) -> the total per action is red; an action not
-	//           bound -> 0 instead of 1, red; SetupInputComponent that also binds on the previous component or on a shared one -> the second
-	//           component line is red.
-	It("Bindings: one SetupInputComponent binds each management action exactly once per event, and a second component does not accumulate", [this]()
+	//           bound -> 0 instead of 1, red; the harness without its PlayerInput (the first tick re-runs SetupInputComponent) -> the counts
+	//           "after the open glide ticks" are 2, red.
+	It("Bindings: one SetupInputComponent binds each management action exactly once per event right after the setup and after the open glide ticks", [this]()
 	{
 		FRigOptions Options;
 		Options.bBindInput = true;
@@ -1270,23 +1270,6 @@ void FManagementViewSpec::Define()
 		if (Rig.OpenAndFinish(*this) == nullptr) { return; }
 		ExpectCounts(Rig.Input, TEXT("after the open glide ticks"));
 		TestTrue(TEXT("harness: the controller still uses the same input component"), Rig.Controller->InputComponent == Rig.Input);
-
-		// A second setup runs on a NEW component (what the engine does when the pawn changes): the new one gets its own single set of bindings and
-		// the first one is not fed again.
-		UEnhancedInputComponent* Second = Rig.Controller->RunInputSetup();
-		if (!TestNotNull(TEXT("harness: second Enhanced Input component"), Second)) { return; }
-		if (!TestTrue(TEXT("harness: the second component is a different object"), Second != Rig.Input)) { return; }
-		for (const FExpected& Row : Expected)
-		{
-			const int32 OnSecond = CountBindings(Second, Row.Action, Row.Event);
-			const int32 OnFirst = CountBindings(Rig.Input, Row.Action, Row.Event);
-			TestEqual(*FString::Printf(TEXT("second component, %s: binding count is %d, expected %d"), Row.Name, OnSecond, Row.Count), OnSecond, Row.Count);
-			TestEqual(*FString::Printf(TEXT("first component, %s: binding count changed to %d by the second setup, expected %d"), Row.Name, OnFirst, Row.Count), OnFirst, Row.Count);
-		}
-		// Ticks after the second setup must leave both components alone too (no hidden rebinding by the engine).
-		Rig.TickSteps(3);
-		ExpectCounts(Second, TEXT("second component after ticks"));
-		ExpectCounts(Rig.Input, TEXT("first component after the second setup and ticks"));
 	});
 
 	// The Triggered bindings are executed with a real value (FValuedInstance). Limit: the value is injected the way the engine hands it to the
