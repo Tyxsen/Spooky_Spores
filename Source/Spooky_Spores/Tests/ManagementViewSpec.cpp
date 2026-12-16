@@ -158,6 +158,28 @@ namespace MgmtViewTest
 		return Fired;
 	}
 
+	// Number of bindings of the action on exactly this trigger event.
+	inline int32 CountBindings(const UEnhancedInputComponent* Input, const UInputAction* Action, ETriggerEvent Event)
+	{
+		int32 Count = 0;
+		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : Input->GetActionEventBindings())
+		{
+			Count += (Binding->GetAction() == Action && Binding->GetTriggerEvent() == Event) ? 1 : 0;
+		}
+		return Count;
+	}
+
+	// Number of bindings of the action, whatever the event.
+	inline int32 CountAllBindings(const UEnhancedInputComponent* Input, const UInputAction* Action)
+	{
+		int32 Count = 0;
+		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : Input->GetActionEventBindings())
+		{
+			Count += (Binding->GetAction() == Action) ? 1 : 0;
+		}
+		return Count;
+	}
+
 	// An action instance carrying a value, as the engine would hand it to a Triggered binding. FInputActionInstance has no public way to set
 	// its value (protected members: a derived struct can), and GetValue() is zero unless the event is Triggered.
 	struct FValuedInstance : public FInputActionInstance
@@ -1164,7 +1186,7 @@ void FManagementViewSpec::Define()
 		if (!Setup(Options)) { return; }
 
 		const int32 OpenFired = Fire(Rig.Input, Rig.OpenAction.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Started || Event == ETriggerEvent::Triggered; });
-		TestTrue(TEXT("the open action has a binding on Started or Triggered"), OpenFired >= 1);
+		TestEqual(*FString::Printf(TEXT("open: %d Started/Triggered binding(s) ran, expected exactly 1"), OpenFired), OpenFired, 1);
 		TestTrue(TEXT("the open action opened the view"), Rig.Controller->IsUIOpen(ViewId));
 		TestEqual(TEXT("exactly one camera"), CountCameras(World), 1);
 		Rig.TickSteps(Rig.BlendSteps());
@@ -1174,20 +1196,84 @@ void FManagementViewSpec::Define()
 
 		Camera->SetMoveAxis(FVector2D(1.0, 0.0));
 		const int32 CompletedFired = Fire(Rig.Input, Rig.MoveAction.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Completed; });
-		TestTrue(TEXT("the move action has a binding on Completed"), CompletedFired >= 1);
+		TestEqual(*FString::Printf(TEXT("move: %d Completed binding(s) ran, expected exactly 1"), CompletedFired), CompletedFired, 1);
 		ExpectNearVec(*this, TEXT("after Completed a tick moves nothing"), Rig.TickDisplacement(Camera), FVector::ZeroVector, 0.01);
 
 		Camera->SetMoveAxis(FVector2D(1.0, 0.0));
 		const int32 CanceledFired = Fire(Rig.Input, Rig.MoveAction.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Canceled; });
-		TestTrue(TEXT("the move action has a binding on Canceled"), CanceledFired >= 1);
+		TestEqual(*FString::Printf(TEXT("move: %d Canceled binding(s) ran, expected exactly 1"), CanceledFired), CanceledFired, 1);
 		ExpectNearVec(*this, TEXT("after Canceled a tick moves nothing"), Rig.TickDisplacement(Camera), FVector::ZeroVector, 0.01);
+	});
+
+	// One SetupInputComponent = exactly one binding per (action, event). Counted straight on the component, so a doubled binding (wiring cause)
+	// is told apart from a handler that applies its input twice (the Triggered test below).
+	// Mutation: the production code binds Look (or Zoom, Move, Open) a second time on the same event (a copy-pasted BindAction line) -> the count
+	//           of that action is 2, red; an event bound that should not be (e.g. Move on Started) -> the total per action is red; an action not
+	//           bound -> 0 instead of 1, red; SetupInputComponent that also binds on the previous component or on a shared one -> the second
+	//           component line is red.
+	It("Bindings: one SetupInputComponent binds each management action exactly once per event, and a second component does not accumulate", [this]()
+	{
+		FRigOptions Options;
+		Options.bBindInput = true;
+		Options.PawnLocation = PawnInside;
+		Options.PawnYaw = 0.0;
+		if (!Setup(Options)) { return; }
+
+		struct FExpected
+		{
+			const TCHAR* Name;
+			const UInputAction* Action;
+			ETriggerEvent Event;
+			int32 Count;
+		};
+		const UInputAction* Open = Rig.OpenAction.Get();
+		const UInputAction* Move = Rig.MoveAction.Get();
+		const UInputAction* Look = Rig.LookAction.Get();
+		const UInputAction* Zoom = Rig.ZoomAction.Get();
+		const TArray<FExpected> Expected = {
+			{ TEXT("open Started"), Open, ETriggerEvent::Started, 1 },
+			{ TEXT("move Triggered"), Move, ETriggerEvent::Triggered, 1 },
+			{ TEXT("move Completed"), Move, ETriggerEvent::Completed, 1 },
+			{ TEXT("move Canceled"), Move, ETriggerEvent::Canceled, 1 },
+			{ TEXT("look Triggered"), Look, ETriggerEvent::Triggered, 1 },
+			{ TEXT("zoom Triggered"), Zoom, ETriggerEvent::Triggered, 1 },
+		};
+		for (const FExpected& Row : Expected)
+		{
+			const int32 Observed = CountBindings(Rig.Input, Row.Action, Row.Event);
+			TestEqual(*FString::Printf(TEXT("%s: binding count is %d, expected %d"), Row.Name, Observed, Row.Count), Observed, Row.Count);
+		}
+		// Totals per action: no binding on an event outside the table (Ongoing, None...).
+		const int32 OpenTotal = CountAllBindings(Rig.Input, Open);
+		const int32 MoveTotal = CountAllBindings(Rig.Input, Move);
+		const int32 LookTotal = CountAllBindings(Rig.Input, Look);
+		const int32 ZoomTotal = CountAllBindings(Rig.Input, Zoom);
+		TestEqual(*FString::Printf(TEXT("open: %d binding(s) in total, expected 1"), OpenTotal), OpenTotal, 1);
+		TestEqual(*FString::Printf(TEXT("move: %d binding(s) in total, expected 3"), MoveTotal), MoveTotal, 3);
+		TestEqual(*FString::Printf(TEXT("look: %d binding(s) in total, expected 1"), LookTotal), LookTotal, 1);
+		TestEqual(*FString::Printf(TEXT("zoom: %d binding(s) in total, expected 1"), ZoomTotal), ZoomTotal, 1);
+
+		// A second setup runs on a NEW component (what the engine does when the pawn changes): the new one gets its own single set of bindings and
+		// the first one is not fed again.
+		UEnhancedInputComponent* Second = Rig.Controller->RunInputSetup();
+		if (!TestNotNull(TEXT("harness: second Enhanced Input component"), Second)) { return; }
+		if (!TestTrue(TEXT("harness: the second component is a different object"), Second != Rig.Input)) { return; }
+		for (const FExpected& Row : Expected)
+		{
+			const int32 OnSecond = CountBindings(Second, Row.Action, Row.Event);
+			const int32 OnFirst = CountBindings(Rig.Input, Row.Action, Row.Event);
+			TestEqual(*FString::Printf(TEXT("second component, %s: binding count is %d, expected %d"), Row.Name, OnSecond, Row.Count), OnSecond, Row.Count);
+			TestEqual(*FString::Printf(TEXT("first component, %s: binding count changed to %d by the second setup, expected %d"), Row.Name, OnFirst, Row.Count), OnFirst, Row.Count);
+		}
 	});
 
 	// The Triggered bindings are executed with a real value (FValuedInstance). Limit: the value is injected the way the engine hands it to the
 	// delegate; the modifiers / swizzle of the IMC assets are not exercised (human test).
 	// Mutation: Look wired to the zoom handler (or the reverse) -> the yaw / pitch line or the height line is red (a 2D value read as a float
 	//           gives X only); the Look binding missing or on another event -> the binding count is red; Look X and Y swapped -> red;
-	//           the move action not bound on Triggered -> the count is red, or the held axis is not forwarded -> the displacement is red.
+	//           the move action not bound on Triggered -> the count is red, or the held axis is not forwarded -> the displacement is red;
+	//           a Look / Zoom binding duplicated -> the "binding count" line AND the final value (double) are red; a handler that applies its
+	//           input twice with a single binding -> only the final value line is red (count 1), which is the point of the two messages.
 	It("Bindings: Triggered Look turns the camera and Triggered Zoom changes the height and Triggered Move walks along the yaw", [this]()
 	{
 		FRigOptions Options;
@@ -1201,22 +1287,30 @@ void FManagementViewSpec::Define()
 
 		double Yaw = Camera->GetActorRotation().Yaw;
 		double Pitch = Camera->GetActorRotation().Pitch;
-		TestTrue(TEXT("the look action has a Triggered binding"), FireTriggered(Rig.Input, Rig.LookAction.Get(), FInputActionValue(FVector2D(100.0, 0.0))) >= 1);
-		ExpectNear(*this, TEXT("Look (100,0): yaw += 100*RotationSpeed"), FMath::FindDeltaAngleDegrees(Yaw, Camera->GetActorRotation().Yaw), 100.0 * Speed, 0.01);
+		// Two distinct diagnostics: "N bindings ran" (wiring: a duplicated binding) versus "final value" (handler: applied twice, wrong factor...).
+		const int32 LookFiredYaw = FireTriggered(Rig.Input, Rig.LookAction.Get(), FInputActionValue(FVector2D(100.0, 0.0)));
+		TestEqual(*FString::Printf(TEXT("look: Triggered binding count is %d, expected 1"), LookFiredYaw), LookFiredYaw, 1);
+		ExpectNear(*this, *FString::Printf(TEXT("Look (100,0) after %d fired binding(s): final yaw delta, expected 100*RotationSpeed"), LookFiredYaw),
+			FMath::FindDeltaAngleDegrees(Yaw, Camera->GetActorRotation().Yaw), 100.0 * Speed, 0.01);
 		ExpectNear(*this, TEXT("Look (100,0): pitch unchanged"), Camera->GetActorRotation().Pitch, Pitch, 0.01);
 		Yaw = Camera->GetActorRotation().Yaw;
-		FireTriggered(Rig.Input, Rig.LookAction.Get(), FInputActionValue(FVector2D(0.0, 100.0)));
-		ExpectNear(*this, TEXT("Look (0,100): pitch += 100*RotationSpeed"), Camera->GetActorRotation().Pitch, Pitch + 100.0 * Speed, 0.01);
+		const int32 LookFiredPitch = FireTriggered(Rig.Input, Rig.LookAction.Get(), FInputActionValue(FVector2D(0.0, 100.0)));
+		TestEqual(*FString::Printf(TEXT("look (0,100): Triggered binding count is %d, expected 1"), LookFiredPitch), LookFiredPitch, 1);
+		ExpectNear(*this, *FString::Printf(TEXT("Look (0,100) after %d fired binding(s): final pitch, expected Pitch + 100*RotationSpeed"), LookFiredPitch),
+			Camera->GetActorRotation().Pitch, Pitch + 100.0 * Speed, 0.01);
 		ExpectNear(*this, TEXT("Look (0,100): yaw unchanged"), FMath::FindDeltaAngleDegrees(Yaw, Camera->GetActorRotation().Yaw), 0.0, 0.01);
 		TestTrue(TEXT("the look action did not touch the height"), Near(Camera->GetHeight(), Rig.V.StartHeight, 0.5));
 
 		const double Height = Camera->GetHeight();
 		Yaw = Camera->GetActorRotation().Yaw;
-		TestTrue(TEXT("the zoom action has a Triggered binding"), FireTriggered(Rig.Input, Rig.ZoomAction.Get(), FInputActionValue(1.0f)) >= 1);
-		ExpectNear(*this, TEXT("Zoom (1): the height decreases by ZoomSpeed"), Camera->GetHeight(), Height - Rig.V.ZoomSpeed, 0.5);
+		const int32 ZoomFired = FireTriggered(Rig.Input, Rig.ZoomAction.Get(), FInputActionValue(1.0f));
+		TestEqual(*FString::Printf(TEXT("zoom: Triggered binding count is %d, expected 1"), ZoomFired), ZoomFired, 1);
+		ExpectNear(*this, *FString::Printf(TEXT("Zoom (1) after %d fired binding(s): final height, expected Height - ZoomSpeed"), ZoomFired),
+			Camera->GetHeight(), Height - Rig.V.ZoomSpeed, 0.5);
 		ExpectNear(*this, TEXT("Zoom: the yaw is untouched"), FMath::FindDeltaAngleDegrees(Yaw, Camera->GetActorRotation().Yaw), 0.0, 0.01);
 
-		TestTrue(TEXT("the move action has a Triggered binding"), FireTriggered(Rig.Input, Rig.MoveAction.Get(), FInputActionValue(FVector2D(1.0, 0.0))) >= 1);
+		const int32 MoveFired = FireTriggered(Rig.Input, Rig.MoveAction.Get(), FInputActionValue(FVector2D(1.0, 0.0)));
+		TestEqual(*FString::Printf(TEXT("move: Triggered binding count is %d, expected 1"), MoveFired), MoveFired, 1);
 		const double Tolerance = Rig.V.MoveSpeed * StepSeconds * 0.02 + 0.05;
 		ExpectNearVec(*this, TEXT("Move (1,0) forwarded: a tick walks MoveSpeed*dt along the yaw"), Rig.TickDisplacement(Camera),
 			Rig.ExpectedMove(Camera->GetActorRotation().Yaw, FVector2D(1.0, 0.0)), Tolerance);
