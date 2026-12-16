@@ -1135,7 +1135,7 @@ void FManagementViewSpec::Define()
 		if (!Setup(Options)) { return; }
 		UStaticMeshComponent* Marker = Rig.Zone->FindComponentByClass<UStaticMeshComponent>();
 		if (!TestNotNull(TEXT("the zone has a static mesh component (the marker)"), Marker)) { return; }
-		if (!TestNotNull(TEXT("harness: the marker has its plane mesh (ConstructorHelpers)"), Marker->GetStaticMesh())) { return; }
+		if (!TestNotNull(TEXT("harness: the marker has its plane mesh (ConstructorHelpers)"), Marker->GetStaticMesh().Get())) { return; }
 		Marker->UpdateBounds();
 		const FVector Extent = Rig.Zone->GetZoneExtent();
 		const FVector BoxCenter = Rig.Zone->GetZoneBox()->GetComponentLocation();
