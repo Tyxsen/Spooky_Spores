@@ -159,9 +159,13 @@ L'inventaire est un **inventaire partagé en remote**, à distance : celui du jo
 
 ### Vue de gestion top-down et construction de base
 
-À l'entrée dans cette vue, **le jeu se met en pause** — la gestion de la base (construction, assignation des tâches) ne se fait jamais sous la pression d'une vague en cours.
+À l'entrée dans cette vue, **le jeu se met en pause** — la gestion de la base (construction, assignation des tâches) ne se fait jamais sous la pression d'une vague en cours. L'accès est donc **refusé pendant une vague** : la touche ne fait rien, sans message ni son (décision de Timéo : « Un refus silencieux est très bien, plus tard je pense qu'il y aura la touche visible à l'écran et le joueur verra qu'elle est grisée. »). « Hors combat » suit le même critère que la sauvegarde des paramètres : aucune vague active (entre deux vagues, la vue s'ouvre).
 
-**Choix de conception — construction façon city-builder (Planet Coaster)** : complète le pilier B de la section 3 (grille de cases, chemin verrouillé en non constructible). Depuis cette vue, le joueur place un bâtiment avec un aperçu de validité (vert/rouge selon la case), peut le faire pivoter, et peut déplacer ou retirer un bâtiment déjà posé. La vue top-down et la construction de base (file d'attente) sont donc indissociables : la vue top-down n'a de sens qu'avec ce système de construction, et inversement — à traiter comme un seul bloc.
+**Caméra libre, comme dans un éditeur de niveau** (Timéo : « type planet coaster, c'est à dire comme dans un éditeur de niveau, on peut se déplacer à notre bon vouloir ») : ZQSD déplace la caméra « en fonction de la direction de la caméra », le clic molette fait pivoter la caméra, la molette zoome. Les touches de déplacement suivent le choix du joueur (ZQSD ou WASD) dans les paramètres de contrôles. La caméra reste confinée à la base et à une marge autour, pour ne pas se perdre : la construction n'a lieu que dans la base.
+
+**Marquage de la base et joueur visible** : la zone de la base est marquée au sol, visiblement, pendant la vue (Timéo : « J'aimerais un marquage visible de à quoi ressemble la zone de la base, le joueur pourra construire que dedans »). Le joueur reste visible en pause, figé (Timéo : « c'est juste comme si on enlevait la caméra de la tête du joueur »).
+
+**Choix de conception — construction façon city-builder (Planet Coaster)** : complète le pilier B de la section 3 (grille de cases, chemin verrouillé en non constructible). Depuis cette vue, le joueur place un bâtiment avec un aperçu de validité (vert/rouge selon la case), peut le faire pivoter, et peut déplacer ou retirer un bâtiment déjà posé. La vue top-down n'a de sens que pour ce système de construction, mais les deux sont livrées en deux temps : la vue (entrée gardée, pause, caméra libre, marquage de la zone) est livrée **avant** les bâtiments (Timéo : « L'item 13 je préfère le traiter seul. »), la construction (grille, placement, sélection au clic gauche) venant ensuite dans cette vue.
 
 ### Déblocage de la zone de fin
 

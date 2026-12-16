@@ -55,7 +55,7 @@ Caméra en **première personne**, choisie pour maximiser l'immersion du joueur 
 
 ### Controls
 
-Les touches ci-dessous sont les **touches par défaut** : le joueur les remappe dans l'onglet **Contrôles** du menu des paramètres (voir plus bas). Ne sont pas remappables : Échap, la molette, le regard à la souris, la manette, les clics lus par l'interface de l'inventaire (clic droit sur une pile, Maj + clic).
+Les touches ci-dessous sont les **touches par défaut** : le joueur les remappe dans l'onglet **Contrôles** du menu des paramètres (voir plus bas). Ne sont pas remappables : Échap, la molette (barre de raccourcis, zoom de la vue de gestion), le clic molette (rotation de la vue de gestion), le regard à la souris, la manette, les clics lus par l'interface de l'inventaire (clic droit sur une pile, Maj + clic).
 
 | Action | Touche |
 |---|---|
@@ -76,11 +76,15 @@ Les touches ci-dessous sont les **touches par défaut** : le joueur les remappe 
 | Saisir, relâcher et lancer un objet (télékinésie), utiliser le chaudron : **débranchés** de toute touche jusqu'à leurs features (sort du bâton, menu du chaudron) | — |
 | Barre de raccourcis (9 emplacements, affichée en bas de l'écran) : emplacement précédent / suivant, avec bouclage 1 ↔ 9 | Molette (haut = précédent) ; sans effet quand l'écran inventaire est ouvert |
 | Barre de raccourcis : choisir directement un emplacement. Dans l'inventaire, la même touche échange le slot survolé avec cet emplacement de la barre (fusion si même type ; sans effet pendant qu'une pile est au curseur). La télécommande et le bâton ne sont ni divisibles ni jetables | 1 à 9 (en AZERTY, la touche chiffre ou la touche non shiftée) |
-| Basculer vue joueur ↔ vue de gestion (top-down) | Touche à définir |
+| **Vue de gestion** (top-down) : ouvre la vue de dessus sur la base, le jeu est en pause. Refusée en silence pendant une vague d'ennemis (rien ne se passe) ; entre deux vagues elle s'ouvre. Pendant la vue, E, Tab et le menu des paramètres ne s'ouvrent pas | B |
+| Vue de gestion : déplacer la caméra, relativement à sa direction (avant = là où la caméra regarde, à plat) ; borné à la base et à une petite marge. Suit le choix ZQSD / WASD des paramètres | Z Q S D |
+| Vue de gestion : faire pivoter la caméra sur place (souris à droite = tourne à droite, souris en haut = regarde plus haut ; inclinaison bornée de -85° à -30°) ; le curseur se masque pendant le maintien | Clic molette maintenu + souris |
+| Vue de gestion : zoomer (monter ou descendre, hauteur bornée de 12 à 40 mètres au-dessus de la base) | Molette |
+| Quitter la vue de gestion (la caméra glisse jusqu'aux yeux du personnage, qui a déjà la main) | B ou Échap |
 
 L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son y sera ajouté plus tard.
 
-**Remappage des touches** (onglet **Contrôles**) : une ligne par action, deux sections (Exploration : déplacement, saut, course, action principale, objet actif, ouvrir l'inventaire, ouvrir les serviteurs, barre 1 à 9 ; Inventaire : jeter 1 objet, échanger avec la barre 1 à 9).
+**Remappage des touches** (onglet **Contrôles**) : une ligne par action, deux sections (Exploration : déplacement, saut, course, action principale, objet actif, ouvrir l'inventaire, ouvrir les serviteurs, vue de gestion, barre 1 à 9 ; Inventaire : jeter 1 objet, échanger avec la barre 1 à 9).
 - Cliquer sur la touche d'une ligne, puis appuyer sur la nouvelle touche (clavier ; souris : clic gauche, droit, milieu et touches latérales, seulement pour les actions de la section Exploration). Échap annule la capture sans fermer le menu. Refusées : Échap, `²` (console), manette. « Par défaut » restaure une ligne, « Tout réinitialiser » toutes, « Disposition QWERTY (WASD) » remplace les quatre touches de déplacement.
 - Un chiffre de la barre est une seule ligne (la touche chiffre et la touche non shiftée AZERTY correspondante) ; « Jeter toute la pile » suit la touche de « Jeter 1 objet » (avec Ctrl) ; fermer l'inventaire suit les touches d'ouverture.
 - Les changements ne s'appliquent qu'au clic sur **Sauvegarder** (bouton fixe en haut à droite) et sont abandonnés si le menu est fermé avant. Même touche sur deux actions du même contexte : sauvegarde impossible, la raison est affichée. Même touche sur deux actions d'une même section mais de contextes d'input différents (ex. « Ouvrir l'inventaire », dont la touche ferme aussi l'écran, et « Jeter 1 objet ») : simple avertissement, une seule des deux actions fonctionnera. Une même touche dans deux sections (ex. Exploration et Inventaire) ne gêne pas.
@@ -96,7 +100,7 @@ L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son y sera 
 
 ### Gestion de la base
 
-Une touche dédiée permet de basculer de la vue première personne par défaut vers une vue de dessus (top-down), pensée pour la gestion des serviteurs, de la base, des champs, et de tout ce qui s'y rattache.
+Une touche dédiée (**B**, remappable) permet de basculer de la vue première personne par défaut vers une vue de dessus (top-down), pensée pour la gestion des serviteurs, de la base, des champs, et de tout ce qui s'y rattache. Aujourd'hui la vue est une coquille : le jeu se met en pause (seulement hors vague), la caméra glisse vers le dessus de la base, se déplace librement (ZQSD, rotation au clic molette, zoom à la molette) et la zone de la base apparaît teintée au sol. Le personnage reste visible, figé, comme si la caméra quittait sa tête. La construction viendra ensuite.
 
 ---
 
