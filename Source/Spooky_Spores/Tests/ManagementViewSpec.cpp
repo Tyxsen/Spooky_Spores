@@ -39,6 +39,8 @@
 #include "EngineUtils.h"
 #include "InputAction.h"
 #include "GameFramework/DefaultPawn.h"
+#include "GameFramework/PlayerInput.h"
+#include "GameFramework/InputSettings.h"
 #include "Engine/World.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
@@ -326,6 +328,11 @@ namespace MgmtViewTest
 			}
 			if (Options.bBindInput)
 			{
+				// RunInputSetup binds by hand but never creates PlayerInput. Without it, the first world tick runs
+				// APlayerController::TickActor -> InitInputSystem -> SetupInputComponent again on the SAME component, which doubles every
+				// BindAction (a real game creates PlayerInput in ReceivedPlayer, before any tick). With PlayerInput set, the tick no longer
+				// re-runs the setup; an empty Enhanced input mapping set makes the resulting input processing a no-op.
+				Controller->PlayerInput = NewObject<UPlayerInput>(Controller, UInputSettings::GetDefaultPlayerInputClass());
 				Input = Controller->RunInputSetup();
 				if (!Test.TestNotNull(TEXT("harness: Enhanced Input component after SetupInputComponent"), Input))
 				{
@@ -1238,20 +1245,31 @@ void FManagementViewSpec::Define()
 			{ TEXT("look Triggered"), Look, ETriggerEvent::Triggered, 1 },
 			{ TEXT("zoom Triggered"), Zoom, ETriggerEvent::Triggered, 1 },
 		};
-		for (const FExpected& Row : Expected)
+		auto ExpectCounts = [this, &Expected, Open, Move, Look, Zoom](UEnhancedInputComponent* Component, const TCHAR* When)
 		{
-			const int32 Observed = CountBindings(Rig.Input, Row.Action, Row.Event);
-			TestEqual(*FString::Printf(TEXT("%s: binding count is %d, expected %d"), Row.Name, Observed, Row.Count), Observed, Row.Count);
-		}
-		// Totals per action: no binding on an event outside the table (Ongoing, None...).
-		const int32 OpenTotal = CountAllBindings(Rig.Input, Open);
-		const int32 MoveTotal = CountAllBindings(Rig.Input, Move);
-		const int32 LookTotal = CountAllBindings(Rig.Input, Look);
-		const int32 ZoomTotal = CountAllBindings(Rig.Input, Zoom);
-		TestEqual(*FString::Printf(TEXT("open: %d binding(s) in total, expected 1"), OpenTotal), OpenTotal, 1);
-		TestEqual(*FString::Printf(TEXT("move: %d binding(s) in total, expected 3"), MoveTotal), MoveTotal, 3);
-		TestEqual(*FString::Printf(TEXT("look: %d binding(s) in total, expected 1"), LookTotal), LookTotal, 1);
-		TestEqual(*FString::Printf(TEXT("zoom: %d binding(s) in total, expected 1"), ZoomTotal), ZoomTotal, 1);
+			for (const FExpected& Row : Expected)
+			{
+				const int32 Observed = CountBindings(Component, Row.Action, Row.Event);
+				TestEqual(*FString::Printf(TEXT("%s, %s: binding count is %d, expected %d"), When, Row.Name, Observed, Row.Count), Observed, Row.Count);
+			}
+			// Totals per action: no binding on an event outside the table (Ongoing, None...).
+			const int32 OpenTotal = CountAllBindings(Component, Open);
+			const int32 MoveTotal = CountAllBindings(Component, Move);
+			const int32 LookTotal = CountAllBindings(Component, Look);
+			const int32 ZoomTotal = CountAllBindings(Component, Zoom);
+			TestEqual(*FString::Printf(TEXT("%s, open: %d binding(s) in total, expected 1"), When, OpenTotal), OpenTotal, 1);
+			TestEqual(*FString::Printf(TEXT("%s, move: %d binding(s) in total, expected 3"), When, MoveTotal), MoveTotal, 3);
+			TestEqual(*FString::Printf(TEXT("%s, look: %d binding(s) in total, expected 1"), When, LookTotal), LookTotal, 1);
+			TestEqual(*FString::Printf(TEXT("%s, zoom: %d binding(s) in total, expected 1"), When, ZoomTotal), ZoomTotal, 1);
+		};
+		ExpectCounts(Rig.Input, TEXT("right after the setup"));
+
+		// Harness guard: world ticks (OpenAndFinish) must not make the engine call SetupInputComponent again on the same component.
+		// Mutation: remove the PlayerInput creation of FRig::Build -> the first tick runs InitInputSystem -> every count below is 2, red.
+		if (!TestNotNull(TEXT("harness: the controller has a PlayerInput (otherwise the first tick re-runs SetupInputComponent)"), Rig.Controller->PlayerInput.Get())) { return; }
+		if (Rig.OpenAndFinish(*this) == nullptr) { return; }
+		ExpectCounts(Rig.Input, TEXT("after the open glide ticks"));
+		TestTrue(TEXT("harness: the controller still uses the same input component"), Rig.Controller->InputComponent == Rig.Input);
 
 		// A second setup runs on a NEW component (what the engine does when the pawn changes): the new one gets its own single set of bindings and
 		// the first one is not fed again.
@@ -1265,6 +1283,10 @@ void FManagementViewSpec::Define()
 			TestEqual(*FString::Printf(TEXT("second component, %s: binding count is %d, expected %d"), Row.Name, OnSecond, Row.Count), OnSecond, Row.Count);
 			TestEqual(*FString::Printf(TEXT("first component, %s: binding count changed to %d by the second setup, expected %d"), Row.Name, OnFirst, Row.Count), OnFirst, Row.Count);
 		}
+		// Ticks after the second setup must leave both components alone too (no hidden rebinding by the engine).
+		Rig.TickSteps(3);
+		ExpectCounts(Second, TEXT("second component after ticks"));
+		ExpectCounts(Rig.Input, TEXT("first component after the second setup and ticks"));
 	});
 
 	// The Triggered bindings are executed with a real value (FValuedInstance). Limit: the value is injected the way the engine hands it to the
