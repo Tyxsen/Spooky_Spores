@@ -81,6 +81,25 @@ public:
 	TArray<bool> States;
 };
 
+// Counts OnManagementViewRefused (a dynamic delegate can only call a UFUNCTION of a UObject).
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UManagementViewTestListener : public UObject
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	UFUNCTION()
+	void HandleRefused()
+	{
+		++RefusedCount;
+	}
+
+// -----------PROPERTIES-----------
+public:
+	int32 RefusedCount = 0;
+};
+
 UCLASS(NotBlueprintable, NotPlaceable, Transient)
 class ATestUIPlayerController : public ASpooky_SporesPlayerController
 {
@@ -148,6 +167,8 @@ protected:
 	virtual void ApplyModalState(bool bModal) override
 	{
 		ModalCalls.Add(bModal);
+		// The management view must already be open (or closed) when the engine side of the modal state is applied.
+		ViewOpenAtModalCall.Add(IsUIOpen(ManagementViewId));
 		if (bCallRealModal)
 		{
 			Super::ApplyModalState(bModal);
@@ -164,11 +185,43 @@ protected:
 		MappingCalls.Add(Call);
 	}
 
+	// Recorded instead of applied: a test world has no PlayerCameraManager. Null is recorded too.
+	virtual void ApplyManagementViewTarget(AActor* Target) override
+	{
+		ViewTargetCalls.Add(Target);
+	}
+
 public:
 	// Test access to the protected Escape handler (what the Escape Input Action triggers).
 	void PressEscape()
 	{
 		HandleEscapeInput();
+	}
+
+	// Must be called before RunInputSetup (the actions are bound there).
+	void SetManagementActions(UInputAction* InOpen, UInputAction* InMove, UInputAction* InLook, UInputAction* InZoom)
+	{
+		OpenManagementViewAction = InOpen;
+		ManagementMoveAction = InMove;
+		ManagementLookAction = InLook;
+		ManagementZoomAction = InZoom;
+	}
+
+	FName GetManagementViewId() const
+	{
+		return ManagementViewId;
+	}
+
+	// Test access to the protected APlayerController::bShouldPerformFullTickWhenPaused.
+	bool GetFullTickWhenPaused() const
+	{
+		return bShouldPerformFullTickWhenPaused != 0;
+	}
+
+	// Last view target received by the seam (nullptr if none yet, or if it was destroyed since).
+	AActor* GetLastViewTarget() const
+	{
+		return ViewTargetCalls.IsEmpty() ? nullptr : ViewTargetCalls.Last().Get();
 	}
 
 // -----------PROPERTIES-----------
@@ -178,6 +231,12 @@ public:
 
 	// Every argument received by ApplyModalState, in order.
 	TArray<bool> ModalCalls;
+
+	// For each ModalCalls entry: was the management view open (IsUIOpen) at the moment of the call.
+	TArray<bool> ViewOpenAtModalCall;
+
+	// Every actor received by ApplyManagementViewTarget, in order (weak: the camera is destroyed at the end of the exit glide).
+	TArray<TWeakObjectPtr<AActor>> ViewTargetCalls;
 
 	// One recorded call of ApplyMappingContext. Raw pointer: the record only compares identities.
 	struct FMappingCall
