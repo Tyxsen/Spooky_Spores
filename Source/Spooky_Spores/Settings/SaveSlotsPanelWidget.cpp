@@ -86,8 +86,7 @@ const TArray<FSaveSlotView>& USaveSlotsPanelWidget::GetSlotViews() const
 bool USaveSlotsPanelWidget::IsWriteLocked() const
 {
 	const UWaveSpawnerSubsystem* Waves = WaveSpawnerSubsystem.Get();
-	const AEnemyWaveSpawner* Spawner = Waves ? Waves->GetWaveSpawner() : nullptr;
-	return Spawner && Spawner->IsWaveActive();
+	return Waves && Waves->IsWaveActive();
 }
 
 void USaveSlotsPanelWidget::RequestAction(ESaveSlotAction Action, FName SlotName)

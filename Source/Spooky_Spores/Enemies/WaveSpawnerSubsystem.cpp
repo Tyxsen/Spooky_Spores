@@ -11,6 +11,12 @@ AEnemyWaveSpawner* UWaveSpawnerSubsystem::GetWaveSpawner() const
 	return RegisteredSpawner.Get();
 }
 
+bool UWaveSpawnerSubsystem::IsWaveActive() const
+{
+	const AEnemyWaveSpawner* Spawner = RegisteredSpawner.Get();
+	return Spawner && Spawner->IsWaveActive();
+}
+
 void UWaveSpawnerSubsystem::RegisterSpawner(AEnemyWaveSpawner* Spawner)
 {
 	if (!Spawner) return;

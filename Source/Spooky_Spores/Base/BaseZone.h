@@ -7,6 +7,7 @@
 #include "BaseZone.generated.h"
 
 class UBoxComponent;
+class UStaticMeshComponent;
 
 /**
  * Base territory: an oriented box that answers "is this point in the base?" and
@@ -44,6 +45,13 @@ public:
 
 	UBoxComponent* GetZoneBox() const { return ZoneBox; }
 
+	// Shows or hides the flat marker that draws the zone (hidden by default, shown by the top-down management view).
+	UFUNCTION(BlueprintCallable, Category = "BaseZone")
+	void SetZoneMarkerVisible(bool bVisible);
+
+	UFUNCTION(BlueprintPure, Category = "BaseZone")
+	bool IsZoneMarkerVisible() const;
+
 	// Pure maths, no UObject needed: used by the member functions and callable from Automation Specs.
 	// UnscaledExtent is the UNSCALED local half-extent. BoxTransform is the component's world transform (scale included).
 	static bool IsOrientedBoxValid(const FTransform& BoxTransform, const FVector& UnscaledExtent);
@@ -65,6 +73,14 @@ protected:
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BaseZone", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UBoxComponent> ZoneBox;
+
+	// Flat plane covering the zone footprint (scaled to the box extent at BeginPlay). The material is set in the Blueprint (translucent unlit).
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BaseZone|Marker", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStaticMeshComponent> ZoneMarker;
+
+	// Local Z offset of the marker above the zone actor origin (avoids z-fighting with the ground).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BaseZone|Marker", meta = (AllowPrivateAccess = "true"))
+	float MarkerHeightOffset = 0.0f;
 
 	// Invalid-zone warning is logged once per zone (queried at every servant decision).
 	mutable bool bHasWarnedInvalid = false;
