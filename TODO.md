@@ -13,8 +13,7 @@ Seul le reste à faire figure ici : la file des tâches, dans l'ordre. Le déjà
 ## Prochaine session
 
 - **Dernier item fait** : 12 (sort Lumière : sort de zone `AreaRadius`, aveuglement `MissChance`, teinte des effets d'état par overlay, `SpellSlots` = vide, Gel, Feu, Lumière). Détail : `documentation-technique.md` sections 9, 11 et 20, et `git log`.
-- **Prochaine tâche** : **à confirmer avec Timéo**. La file (ci-dessous) commence par l'item 18 (équilibrage, qui dépend des dégâts du joueur) ; l'item 19 (refonte visuelle des menus) est un objectif secondaire (`CLAUDE.md` section 9).
-- **Si l'item 19** : conserver l'onglet Contrôles (`WBP_ControlsPanel`, `WBP_KeyBindingRow`) et traiter les débordements de texte constatés en PIE dans cet onglet (`docs/DETTE_TECHNIQUE.md`, « Menu des paramètres »).
+- **Prochaine tâche** : La file (ci-dessous) commence par l'item 13 (réalisation de la vue top down pour la future construction de la base)
 - **Rappel** : la dette « Avant toute Release » (`docs/DETTE_TECHNIQUE.md`, section Dette technique), qui inclut le repère de zone du sort de lumière et les touches de test H et G.
 
 ## File d'attente
@@ -23,12 +22,12 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 
 | N° | Item | Dépend de | Notes |
 |---|---|---|---|
-| 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place. Inclut les sorts : gel 30 mana et 3 s, feu 25 mana et 10 par tick pendant 5 s, lumière 20 mana, rayon 600 et aveuglement 5 s à 50 % de ratés, régénération 5/s, réserve 100 (environ 3 gels de suite) |
-| 13 | Vue de gestion top-down (pause à l'entrée) | 14 (indissociable) | Réutiliser `bPausesGame` / `ApplyModalState` du PlayerController (item 6) |
+| 13 | Vue de gestion top-down (pause à l'entrée et activable seulement hors combat) | 14 (indissociable) | Réutiliser `bPausesGame` / `ApplyModalState` du PlayerController (item 6) |
 | 14 | Construction façon city-builder | 13 (indissociable) | Voir le détail ci-dessous |
 | 15 | Construction ↔ ressources | 14 | Voir le détail ci-dessous |
 | 16 | Zone de fin | — | Voir le détail ci-dessous |
 | 17 | Victoire + clôture narrative | 16 | À l'entrée de la zone de fin, choix terminer / continuer ; cinématique à variantes selon le nombre de serviteurs (`GDD.md` section 2) |
+| 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place. Inclut les sorts : gel 30 mana et 3 s, feu 25 mana et 10 par tick pendant 5 s, lumière 20 mana, rayon 600 et aveuglement 5 s à 50 % de ratés, régénération 5/s, réserve 100 (environ 3 gels de suite) |
 | 19 | Refonte visuelle du menu des paramètres et de l'écran de sauvegarde | 5b-2 (fusionné) | Voir le détail ci-dessous |
 | 20 | Un Blueprint ou static mesh par objet jeté | 9a (fait) | Voir le détail ci-dessous |
 
