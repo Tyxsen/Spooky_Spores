@@ -5,13 +5,19 @@
 
 #include "Base/BaseZoneSubsystem.h"
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Spooky_Spores.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
 	// Local-space (unscaled) edge tolerance in cm. Must stay below 0.5 cm.
 	constexpr double BoundsTolerance = 0.1;
+
+	// Side of /Engine/BasicShapes/Plane at scale 1, in uu.
+	constexpr double ZoneMarkerPlaneSize = 100.0;
 }
 
 ABaseZone::ABaseZone()
@@ -25,11 +31,31 @@ ABaseZone::ABaseZone()
 	ZoneBox->SetCollisionProfileName(TEXT("NoCollision"));
 	ZoneBox->SetGenerateOverlapEvents(false);
 	ZoneBox->SetCanEverAffectNavigation(false);
+
+	// Marker: a flat plane hidden until the management view shows it. No material here (set on BP_BaseZone).
+	ZoneMarker = CreateDefaultSubobject<UStaticMeshComponent>(FName("ZoneMarker"));
+	ZoneMarker->SetupAttachment(ZoneBox);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMesh(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (PlaneMesh.Succeeded())
+	{
+		ZoneMarker->SetStaticMesh(PlaneMesh.Object);
+	}
+	ZoneMarker->SetCollisionProfileName(TEXT("NoCollision"));
+	ZoneMarker->SetGenerateOverlapEvents(false);
+	ZoneMarker->SetCanEverAffectNavigation(false);
+	ZoneMarker->SetCastShadow(false);
+	ZoneMarker->SetVisibility(false);
 }
 
 void ABaseZone::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// The extent is editable per instance: scale the plane to the footprint now (child of the box, so the box scale applies on top).
+	const FVector UnscaledExtent = ZoneBox->GetUnscaledBoxExtent();
+	ZoneMarker->SetRelativeScale3D(FVector(UnscaledExtent.X * 2.0 / ZoneMarkerPlaneSize, UnscaledExtent.Y * 2.0 / ZoneMarkerPlaneSize, 1.0));
+	ZoneMarker->SetRelativeLocation(FVector(0.0, 0.0, MarkerHeightOffset));
+	ZoneMarker->SetVisibility(false);
 
 	if (UWorld* World = GetWorld())
 	{
@@ -143,4 +169,14 @@ FVector ABaseZone::GetZoneExtent() const
 
 	// GetScaledBoxExtent() keeps the sign of a negative scale: take the absolute value ourselves.
 	return ZoneBox->GetUnscaledBoxExtent() * ZoneBox->GetComponentTransform().GetScale3D().GetAbs();
+}
+
+void ABaseZone::SetZoneMarkerVisible(bool bVisible)
+{
+	ZoneMarker->SetVisibility(bVisible);
+}
+
+bool ABaseZone::IsZoneMarkerVisible() const
+{
+	return ZoneMarker->IsVisible();
 }

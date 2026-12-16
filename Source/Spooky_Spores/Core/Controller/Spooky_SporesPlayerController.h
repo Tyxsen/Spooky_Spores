@@ -8,6 +8,7 @@
 #include "UI/InventoryScreenWidget.h"
 #include "Spooky_SporesPlayerController.generated.h"
 
+class AManagementCamera;
 class UBaseInventorySubsystem;
 class UHotbarSubsystem;
 class UInputAction;
@@ -22,6 +23,9 @@ struct FInputActionValue;
 class UUserWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnUIOpenChanged, FName, Id, bool, bIsOpen);
+
+// The management view was refused (wave in progress, no pawn or no base zone). Silent by design: the HUD will grey the key later.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnManagementViewRefused);
 
 /**
  *  Simple first person Player Controller
@@ -60,6 +64,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI")
 	bool OpenInventoryOnTab(EInventoryTab Tab);
 
+	// Opens the top-down management view (ManagementViewId). Refused (false + OnManagementViewRefused) during a wave, without pawn or without base zone.
+	// Also false, without event, if the screen refuses to open (already open, another exclusive screen).
+	UFUNCTION(BlueprintCallable, Category = "UI")
+	bool TryOpenManagementView();
+
 	// Nullptr for an unknown Id (warning).
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UUserWidget* GetUIWidget(FName Id) const;
@@ -92,6 +101,9 @@ protected:
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
 
+	/** Gives back the pause tick setting of the management view */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	/** Notifies the widgets of the new pawn */
 	virtual void OnPossess(APawn* InPawn) override;
 
@@ -110,6 +122,9 @@ protected:
 	// Adds or removes one mapping context in the local player's Enhanced Input subsystem (no-op without a local player). Test seam.
 	// The IMC added is the key-remapped copy of the key bindings subsystem (the same copy is removed later).
 	virtual void ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd);
+
+	// Makes Target the view target, without native blend (the management camera does its own). Test seam: no PlayerCameraManager is guaranteed in a test world.
+	virtual void ApplyManagementViewTarget(AActor* Target);
 
 	// Escape: closes EscapeMenuId if open, else the open exclusive screen if there is one, otherwise opens EscapeMenuId. One press = one action.
 	// Ignored while a key capture of the Controls tab runs or has just ended (the same key press ends the capture).
@@ -131,6 +146,28 @@ protected:
 	void HandleDropStackInput();
 
 private:
+
+	// B in the gameplay IMC: TryOpenManagementView.
+	void HandleOpenManagementViewInput();
+
+	// WASD (Triggered while held): value = Axis2D, X forward/backward, Y right/left.
+	void HandleManagementMoveInput(const FInputActionValue& Value);
+
+	// WASD released or cancelled.
+	void HandleManagementMoveReleased();
+
+	// Mouse delta while the middle button is held (chord).
+	void HandleManagementLookInput(const FInputActionValue& Value);
+
+	// Mouse wheel (value = Axis1D).
+	void HandleManagementZoomInput(const FInputActionValue& Value);
+
+	// Drives the management camera and the pause tick setting when the management view opens or closes
+	UFUNCTION()
+	void HandleUIOpenChanged(FName Id, bool bIsOpen);
+
+	// The exit glide is over: view back to the pawn, camera destroyed
+	void HandleManagementCameraExitFinished();
 
 	// The key bindings subsystem of the game instance, nullptr outside a game
 	UKeyBindingsSubsystem* GetKeyBindings() const;
@@ -168,6 +205,10 @@ public:
 	// Fired at every real open/close change
 	UPROPERTY(BlueprintAssignable, Category = "UI")
 	FOnUIOpenChanged OnUIOpenChanged;
+
+	// Fired when TryOpenManagementView refuses (wave in progress, no pawn, no base zone)
+	UPROPERTY(BlueprintAssignable, Category = "UI")
+	FOnManagementViewRefused OnManagementViewRefused;
 
 protected:
 
@@ -235,6 +276,30 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input|Inventory")
 	TObjectPtr<UInputAction> DropStackAction = nullptr;
 
+	// Id of the UIEntries entry of the management view (bPausesGame, its own exclusive context)
+	UPROPERTY(EditAnywhere, Category = "UI|Management")
+	FName ManagementViewId = TEXT("ManagementView");
+
+	// Class of the camera spawned when the view opens (set to AManagementCamera in the constructor)
+	UPROPERTY(EditAnywhere, Category = "UI|Management")
+	TSubclassOf<AManagementCamera> ManagementCameraClass = nullptr;
+
+	// Key B in the gameplay IMC: TryOpenManagementView. Closing is the entry's ToggleAction (Trigger When Paused).
+	UPROPERTY(EditAnywhere, Category = "UI|Management")
+	TObjectPtr<UInputAction> OpenManagementViewAction = nullptr;
+
+	// Axis2D (WASD) in the management IMC, Trigger When Paused.
+	UPROPERTY(EditAnywhere, Category = "UI|Management")
+	TObjectPtr<UInputAction> ManagementMoveAction = nullptr;
+
+	// Mouse2D with a chord on the middle button, in the management IMC, Trigger When Paused.
+	UPROPERTY(EditAnywhere, Category = "UI|Management")
+	TObjectPtr<UInputAction> ManagementLookAction = nullptr;
+
+	// Mouse wheel Axis1D in the management IMC, Trigger When Paused.
+	UPROPERTY(EditAnywhere, Category = "UI|Management")
+	TObjectPtr<UInputAction> ManagementZoomAction = nullptr;
+
 private:
 
 	// Created in the constructor, owned by the controller (survives pawn changes)
@@ -253,4 +318,8 @@ private:
 
 	// Ids of the created widgets whose entry has bPausesGame
 	TSet<FName> PausingUIIds;
+
+	// The camera of the management view, alive from the opening to the end of the exit glide
+	UPROPERTY()
+	TObjectPtr<AManagementCamera> ManagementCamera = nullptr;
 };

@@ -26,6 +26,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Waves")
 	AEnemyWaveSpawner* GetWaveSpawner() const;
 
+	// True while a registered spawner has a wave in progress. The shared "in combat" criterion (save lock, management view).
+	// False without a spawner, with a stopped spawner, or between two waves. Does not cover a lone enemy outside a wave.
+	UFUNCTION(BlueprintPure, Category = "Waves")
+	bool IsWaveActive() const;
+
 	// Called by AEnemyWaveSpawner::BeginPlay / EndPlay only.
 	void RegisterSpawner(AEnemyWaveSpawner* Spawner);
 	void UnregisterSpawner(AEnemyWaveSpawner* Spawner);

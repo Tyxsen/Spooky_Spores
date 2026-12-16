@@ -12,9 +12,8 @@ Seul le reste à faire figure ici : la file des tâches, dans l'ordre. Le déjà
 
 ## Prochaine session
 
-- **Dernier item fait** : 12 (sort Lumière : sort de zone `AreaRadius`, aveuglement `MissChance`, teinte des effets d'état par overlay, `SpellSlots` = vide, Gel, Feu, Lumière). Détail : `documentation-technique.md` sections 9, 11 et 20, et `git log`.
-- **Prochaine tâche** : **à confirmer avec Timéo**. La file (ci-dessous) commence par l'item 18 (équilibrage, qui dépend des dégâts du joueur) ; l'item 19 (refonte visuelle des menus) est un objectif secondaire (`CLAUDE.md` section 9).
-- **Si l'item 19** : conserver l'onglet Contrôles (`WBP_ControlsPanel`, `WBP_KeyBindingRow`) et traiter les débordements de texte constatés en PIE dans cet onglet (`docs/DETTE_TECHNIQUE.md`, « Menu des paramètres »).
+- **Dernier item fait** : 13 (vue de gestion top-down : entrée gardée hors vague, pause, caméra libre à blend propre, marqueur de la zone de base, `UWaveSpawnerSubsystem::IsWaveActive` partagé avec la sauvegarde). Détail : `documentation-technique.md` sections 13, 15 et 19, et `git log`.
+- **Prochaine tâche** : La file (ci-dessous) commence par l'item 14 (construction façon city-builder, dans la vue de gestion livrée par le 13)
 - **Rappel** : la dette « Avant toute Release » (`docs/DETTE_TECHNIQUE.md`, section Dette technique), qui inclut le repère de zone du sort de lumière et les touches de test H et G.
 
 ## File d'attente
@@ -23,18 +22,21 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 
 | N° | Item | Dépend de | Notes |
 |---|---|---|---|
-| 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place. Inclut les sorts : gel 30 mana et 3 s, feu 25 mana et 10 par tick pendant 5 s, lumière 20 mana, rayon 600 et aveuglement 5 s à 50 % de ratés, régénération 5/s, réserve 100 (environ 3 gels de suite) |
-| 13 | Vue de gestion top-down (pause à l'entrée) | 14 (indissociable) | Réutiliser `bPausesGame` / `ApplyModalState` du PlayerController (item 6) |
-| 14 | Construction façon city-builder | 13 (indissociable) | Voir le détail ci-dessous |
+| 14 | Construction façon city-builder | 13 (fait) | Voir le détail ci-dessous |
 | 15 | Construction ↔ ressources | 14 | Voir le détail ci-dessous |
 | 16 | Zone de fin | — | Voir le détail ci-dessous |
 | 17 | Victoire + clôture narrative | 16 | À l'entrée de la zone de fin, choix terminer / continuer ; cinématique à variantes selon le nombre de serviteurs (`GDD.md` section 2) |
+| 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place. Inclut les sorts : gel 30 mana et 3 s, feu 25 mana et 10 par tick pendant 5 s, lumière 20 mana, rayon 600 et aveuglement 5 s à 50 % de ratés, régénération 5/s, réserve 100 (environ 3 gels de suite) |
 | 19 | Refonte visuelle du menu des paramètres et de l'écran de sauvegarde | 5b-2 (fusionné) | Voir le détail ci-dessous |
 | 20 | Un Blueprint ou static mesh par objet jeté | 9a (fait) | Voir le détail ci-dessous |
 
 ### Détail des items
 
-**14. Construction façon city-builder.** Grille, placement, rotation, déplacement, aperçu vert/rouge. Cases du chemin vers le village verrouillées en permanence (`GDD.md` section 3). Indissociable du 13. L'agrandissement de la base doit mettre à jour `BP_BaseZone`. Sauvegarde : le nom d'un acteur spawné n'est pas stable, donc les champs posés par la construction devront être des acteurs **dynamiques** (`RegisterDynamicActor`, modèle `AServant` / `AResourceDrop`) et non des acteurs placés (`SaveKeys::ForPlacedActor`) ; même chose pour les chaudrons construits (item 15).
+**14. Construction façon city-builder.** Grille, placement, rotation, déplacement, aperçu vert/rouge. Cases du chemin vers le village verrouillées en permanence (`GDD.md` section 3). Se fait dans la vue de gestion livrée par le 13 (`documentation-technique.md` section 13). L'agrandissement de la base doit mettre à jour `BP_BaseZone`. Sauvegarde : le nom d'un acteur spawné n'est pas stable, donc les champs posés par la construction devront être des acteurs **dynamiques** (`RegisterDynamicActor`, modèle `AServant` / `AResourceDrop`) et non des acteurs placés (`SaveKeys::ForPlacedActor`) ; même chose pour les chaudrons construits (item 15).
+- Venu du 13, contraintes héritées :
+  - **Sélection au clic gauche** : aucun rôle dans la vue aujourd'hui (le clic gauche n'y fait rien) et c'est cet item qui le définit. Or `ApplyModalState` masque le curseur pendant **tout** appui de bouton dans la vue (`SetHideCursorDuringCapture(true)`, pour la rotation au clic molette) : un clic gauche de sélection ferait disparaître le curseur le temps de l'appui. À revoir dans cet item (piste non décidée : ne masquer le curseur que pendant le clic molette).
+  - **Échelle du marqueur** (`ABaseZone::ZoneMarker`) fixée au `BeginPlay` seulement : l'agrandissement de la base (ci-dessus) doit la remettre à jour (et les bornes de la caméra, calculées sur l'AABB de `ZoneBox`, suivent déjà).
+  - **Limite d'`IsWaveActive`** : il ne couvre que les ennemis d'une vague. Un ennemi isolé hors vague n'empêche pas d'entrer dans la vue ; à reconsidérer si la construction doit être refusée dans ce cas.
 
 **15. Construction ↔ ressources.** Coût, effets des bâtiments ; un champ détruit redonne une graine, qui tombe au sol aux pieds du joueur si l'inventaire est plein (`GDD.md` section 1, règle décidée, pas encore implémentée) ; traiter l'affichage de progression de plusieurs chaudrons (`WBP_CauldronProgress`, voir `docs/DETTE_TECHNIQUE.md`).
 - Venu du 9a : `AResourceDrop::SpawnDropAt` (drop d'une pile entière avec une impulsion, sans le saut aléatoire) existe déjà : la graine rendue aux pieds du joueur doit le réutiliser plutôt que recréer un spawn. Différence : « aux pieds » (point de départ et impulsion nulle ou verticale) au lieu de devant le joueur.

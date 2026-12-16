@@ -7,7 +7,13 @@
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
 #include "Core/Character/Spooky_SporesCameraManager.h"
+#include "Base/BaseZone.h"
+#include "Base/BaseZoneSubsystem.h"
+#include "Base/ManagementCamera.h"
 #include "Blueprint/UserWidget.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Enemies/WaveSpawnerSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/BaseInventorySubsystem.h"
@@ -33,6 +39,8 @@ ASpooky_SporesPlayerController::ASpooky_SporesPlayerController()
 	PlayerCameraManagerClass = ASpooky_SporesCameraManager::StaticClass();
 
 	InputContextStack = CreateDefaultSubobject<UInputContextStack>(TEXT("InputContextStack"));
+
+	ManagementCameraClass = AManagementCamera::StaticClass();
 }
 
 void ASpooky_SporesPlayerController::PostInitializeComponents()
@@ -44,6 +52,17 @@ void ASpooky_SporesPlayerController::PostInitializeComponents()
 	{
 		InputContextStack->OnActiveMappingsChanged.AddUObject(this, &ASpooky_SporesPlayerController::HandleActiveMappingsChanged);
 	}
+
+	// The management camera follows the open state of its view: one path, whoever opens or closes it
+	OnUIOpenChanged.AddUniqueDynamic(this, &ASpooky_SporesPlayerController::HandleUIOpenChanged);
+}
+
+void ASpooky_SporesPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Every way out of the view (level reload included) gives the pause tick setting back
+	bShouldPerformFullTickWhenPaused = false;
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void ASpooky_SporesPlayerController::BeginPlay()
@@ -127,6 +146,27 @@ void ASpooky_SporesPlayerController::SetupInputComponent()
 			{
 				EnhancedInputComponent->BindAction(OpenInventoryAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleOpenInventoryInput);
 			}
+			if (OpenManagementViewAction)
+			{
+				EnhancedInputComponent->BindAction(OpenManagementViewAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleOpenManagementViewInput);
+			}
+
+			// Management camera: always bound, but the mappings are only active while the management context is on the stack.
+			if (ManagementMoveAction)
+			{
+				EnhancedInputComponent->BindAction(ManagementMoveAction, ETriggerEvent::Triggered, this, &ASpooky_SporesPlayerController::HandleManagementMoveInput);
+				EnhancedInputComponent->BindAction(ManagementMoveAction, ETriggerEvent::Completed, this, &ASpooky_SporesPlayerController::HandleManagementMoveReleased);
+				EnhancedInputComponent->BindAction(ManagementMoveAction, ETriggerEvent::Canceled, this, &ASpooky_SporesPlayerController::HandleManagementMoveReleased);
+			}
+			if (ManagementLookAction)
+			{
+				EnhancedInputComponent->BindAction(ManagementLookAction, ETriggerEvent::Triggered, this, &ASpooky_SporesPlayerController::HandleManagementLookInput);
+			}
+			if (ManagementZoomAction)
+			{
+				EnhancedInputComponent->BindAction(ManagementZoomAction, ETriggerEvent::Triggered, this, &ASpooky_SporesPlayerController::HandleManagementZoomInput);
+			}
+
 			if (OpenServantsAction)
 			{
 				EnhancedInputComponent->BindAction(OpenServantsAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleOpenServantsInput);
@@ -214,6 +254,35 @@ bool ASpooky_SporesPlayerController::OpenInventoryOnTab(EInventoryTab Tab)
 	return true;
 }
 
+bool ASpooky_SporesPlayerController::TryOpenManagementView()
+{
+	const UWorld* World = GetWorld();
+	const UWaveSpawnerSubsystem* Waves = World ? World->GetSubsystem<UWaveSpawnerSubsystem>() : nullptr;
+	const UBaseZoneSubsystem* Zones = World ? World->GetSubsystem<UBaseZoneSubsystem>() : nullptr;
+
+	// Silent refusal (Timeo's decision): the delegate only, no text and no sound
+	if (Waves && Waves->IsWaveActive())
+	{
+		OnManagementViewRefused.Broadcast();
+		return false;
+	}
+
+	if (!GetPawn())
+	{
+		OnManagementViewRefused.Broadcast();
+		return false;
+	}
+
+	if (!Zones || !Zones->GetBaseZone())
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s' cannot open the management view: the world has no base zone"), *GetNameSafe(this));
+		OnManagementViewRefused.Broadcast();
+		return false;
+	}
+
+	return OpenUI(ManagementViewId);
+}
+
 UUserWidget* ASpooky_SporesPlayerController::GetUIWidget(FName Id) const
 {
 	const TObjectPtr<UUserWidget>* Widget = UIWidgets.Find(Id);
@@ -268,7 +337,9 @@ void ASpooky_SporesPlayerController::ApplyModalState(bool bModal)
 	{
 		// Not UIOnly: it ignores game input, so the toggle key could not close the UI
 		FInputModeGameAndUI InputMode;
-		InputMode.SetHideCursorDuringCapture(false);
+		// The management view only: a held click hides the cursor and gives an endless mouse delta (rotation by middle button).
+		// The state is already open when this runs (SetUIOpen updates OpenUIIds first).
+		InputMode.SetHideCursorDuringCapture(IsUIOpen(ManagementViewId));
 		SetInputMode(InputMode);
 	}
 	else
@@ -434,6 +505,109 @@ bool ASpooky_SporesPlayerController::HasOpenPausingUI() const
 void ASpooky_SporesPlayerController::HandleToggleInput(FName Id)
 {
 	ToggleUI(Id);
+}
+
+void ASpooky_SporesPlayerController::ApplyManagementViewTarget(AActor* Target)
+{
+	// Default FViewTargetTransitionParams: no blend, the camera glides by itself
+	SetViewTarget(Target);
+}
+
+void ASpooky_SporesPlayerController::HandleUIOpenChanged(FName Id, bool bIsOpen)
+{
+	if (Id != ManagementViewId) return;
+
+	if (!bIsOpen)
+	{
+		// From the start of the exit: the world is unpaused already, the camera ticks by itself
+		bShouldPerformFullTickWhenPaused = false;
+		if (ManagementCamera)
+		{
+			ManagementCamera->BeginExit();
+		}
+		return;
+	}
+
+	// A world that is being torn down (level reload) creates nothing
+	UWorld* World = GetWorld();
+	if (!World || World->bIsTearingDown) return;
+
+	// Lets PlayerTick run while paused (modelled on ADebugCameraController)
+	bShouldPerformFullTickWhenPaused = true;
+
+	APawn* ControlledPawn = GetPawn();
+	if (!ControlledPawn) return;
+
+	FVector EyeLocation;
+	FRotator EyeRotation;
+	ControlledPawn->GetActorEyesViewPoint(EyeLocation, EyeRotation);
+
+	// Reopening during the exit glide: the same camera restarts from where it is
+	if (!ManagementCamera)
+	{
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Owner = this;
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		UClass* CameraClass = ManagementCameraClass ? ManagementCameraClass.Get() : AManagementCamera::StaticClass();
+		ManagementCamera = World->SpawnActor<AManagementCamera>(CameraClass, EyeLocation, EyeRotation, SpawnParameters);
+		if (!ManagementCamera) return;
+
+		// Starts exactly where the player sees from, with the same field of view
+		if (PlayerCameraManager)
+		{
+			ManagementCamera->GetCameraComponent()->SetFieldOfView(PlayerCameraManager->GetFOVAngle());
+		}
+		ManagementCamera->OnExitFinished.AddUObject(this, &ASpooky_SporesPlayerController::HandleManagementCameraExitFinished);
+		ApplyManagementViewTarget(ManagementCamera);
+	}
+
+	ManagementCamera->BeginEnter(ManagementCamera->ComputeEnterTransform(EyeLocation, EyeRotation));
+}
+
+void ASpooky_SporesPlayerController::HandleManagementCameraExitFinished()
+{
+	ApplyManagementViewTarget(GetPawn());
+
+	// Destroyed from inside its own tick: it does nothing after the broadcast
+	ManagementCamera->Destroy();
+	ManagementCamera = nullptr;
+}
+
+void ASpooky_SporesPlayerController::HandleOpenManagementViewInput()
+{
+	TryOpenManagementView();
+}
+
+void ASpooky_SporesPlayerController::HandleManagementMoveInput(const FInputActionValue& Value)
+{
+	if (ManagementCamera)
+	{
+		ManagementCamera->SetMoveAxis(Value.Get<FVector2D>());
+	}
+}
+
+void ASpooky_SporesPlayerController::HandleManagementMoveReleased()
+{
+	if (ManagementCamera)
+	{
+		ManagementCamera->SetMoveAxis(FVector2D::ZeroVector);
+	}
+}
+
+void ASpooky_SporesPlayerController::HandleManagementLookInput(const FInputActionValue& Value)
+{
+	if (ManagementCamera)
+	{
+		ManagementCamera->LookInput(Value.Get<FVector2D>());
+	}
+}
+
+void ASpooky_SporesPlayerController::HandleManagementZoomInput(const FInputActionValue& Value)
+{
+	if (ManagementCamera)
+	{
+		ManagementCamera->ZoomInput(Value.Get<float>());
+	}
 }
 
 void ASpooky_SporesPlayerController::HandleEscapeInput()
