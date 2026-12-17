@@ -1378,14 +1378,14 @@ void FHotbarSpec::Define()
 			Recipe.BrewDuration = 0.5f;
 			ACauldron* Cauldron = SpawnCauldron(TEXT("HotbarCauldron1"), Recipe);
 			ACauldron* OtherCauldron = SpawnCauldron(TEXT("HotbarCauldron2"), Recipe);
-			AActor* Player = FieldPlotTest::SpawnPlainActor(World, TEXT("CauldronPlayer"));
-			if (Cauldron == nullptr || OtherCauldron == nullptr || !TestNotNull(TEXT("harness: player actor"), Player)) { return; }
+			if (Cauldron == nullptr || OtherCauldron == nullptr) { return; }
 
 			// Case 1: 1 in the bar + 1 in the inventory = 2 < 3.
 			if (!PutInBar(EResourceType::Wheat, 1, 0) || !PutInInv(EResourceType::Wheat, 1, 0)) { return; }
 			const FHotbarSpecState Before = CaptureState();
 			ClearHeard();
-			IInteractable::Execute_OnInteract(Cauldron, Player);
+			// The brew is started by the recipe the player chose (TryStartRecipe), no longer by OnInteract.
+			TestFalse(TEXT("case 1: cannot afford: refused"), Cauldron->TryStartRecipe(0));
 			TestTrue(TEXT("case 1: cannot afford: Idle"), IsCauldronIn(Cauldron, ECauldronState::Idle));
 			ExpectState(TEXT("case 1: nothing was spent"), Before);
 			ExpectHeard(TEXT("case 1"), TArray<int32>(), TArray<EResourceType>());
@@ -1393,7 +1393,7 @@ void FHotbarSpec::Define()
 			// Case 2: bar 3 (1 + 2), inventory 1: the recipe is paid by the bar alone.
 			if (!PutInBar(EResourceType::Wheat, 2, 1)) { return; }
 			ClearHeard();
-			IInteractable::Execute_OnInteract(Cauldron, Player);
+			TestTrue(TEXT("case 2: affordable: accepted"), Cauldron->TryStartRecipe(0));
 			TestTrue(TEXT("case 2: affordable: Brewing"), IsCauldronIn(Cauldron, ECauldronState::Brewing));
 			TestEqual(TEXT("case 2: the bar paid the three"), BarSum(EResourceType::Wheat), 0);
 			TestEqual(TEXT("case 2: the inventory kept its Wheat"), Inventory->GetResourceCount(EResourceType::Wheat), 1);
@@ -1401,7 +1401,7 @@ void FHotbarSpec::Define()
 
 			// Case 3: bar 2, inventory 1: the bar is spent first then the inventory completes.
 			if (!PutInBar(EResourceType::Wheat, 2, 0)) { return; }
-			IInteractable::Execute_OnInteract(OtherCauldron, Player);
+			TestTrue(TEXT("case 3: affordable with both containers: accepted"), OtherCauldron->TryStartRecipe(0));
 			TestTrue(TEXT("case 3: affordable with both containers: Brewing"), IsCauldronIn(OtherCauldron, ECauldronState::Brewing));
 			TestEqual(TEXT("case 3: the bar is empty of Wheat"), BarSum(EResourceType::Wheat), 0);
 			TestEqual(TEXT("case 3: the inventory is empty of Wheat"), Inventory->GetResourceCount(EResourceType::Wheat), 0);

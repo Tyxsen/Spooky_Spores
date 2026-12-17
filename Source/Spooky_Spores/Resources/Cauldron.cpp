@@ -2,7 +2,10 @@
 
 
 #include "Resources/Cauldron.h"
+#include "Core/Controller/Spooky_SporesPlayerController.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "Resources/CauldronRecipeMenuWidget.h"
 #include "TimerManager.h"
 #include "GameSave/SaveValidation.h"
 #include "Inventory/BaseInventorySubsystem.h"
@@ -51,17 +54,32 @@ void ACauldron::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ACauldron::OnInteract_Implementation(AActor* InteractingActor)
 {
+	if (CurrentState == ECauldronState::Ready)
+	{
+		CollectOutput();
+	}
+}
+
+bool ACauldron::OnSecondaryInteract_Implementation(AActor* InteractingActor)
+{
 	switch (CurrentState)
 	{
 		case ECauldronState::Idle:
-			TryStartBrewing();
 			break;
 		case ECauldronState::Brewing:
-			break;
+			return false;
 		case ECauldronState::Ready:
-			CollectOutput();
-			break;
+			return CollectOutput();
 	}
+
+	const APawn* InteractingPawn = Cast<APawn>(InteractingActor);
+	ASpooky_SporesPlayerController* Controller = InteractingPawn ? Cast<ASpooky_SporesPlayerController>(InteractingPawn->GetController()) : nullptr;
+	UCauldronRecipeMenuWidget* Menu = Controller ? Cast<UCauldronRecipeMenuWidget>(Controller->GetUIWidget(RecipeMenuId)) : nullptr;
+	if (!Menu) return false;
+
+	// The target is given before the screen opens: the list is rebuilt at every opening
+	Menu->SetCauldron(this);
+	return Controller->OpenUI(RecipeMenuId);
 }
 
 void ACauldron::Tick(float DeltaTime)
@@ -116,27 +134,47 @@ bool ACauldron::CanAfford(const FCauldronRecipe& Recipe, const UHotbarSubsystem&
 	return true;
 }
 
-int32 ACauldron::FindFirstAffordableRecipe(const UHotbarSubsystem& Hotbar) const
+TArray<FCauldronRecipeView> ACauldron::MakeRecipeViews() const
 {
+	TArray<FCauldronRecipeView> Views;
+	const UWorld* World = GetWorld();
+	const UHotbarSubsystem* Hotbar = World ? World->GetSubsystem<UHotbarSubsystem>() : nullptr;
+
 	for (int32 Index = 0; Index < Recipes.Num(); ++Index)
 	{
-		// An empty recipe would be free: treat it as a configuration mistake, not a valid recipe.
-		if (Recipes[Index].Ingredients.Num() == 0) continue;
+		const FCauldronRecipe& Recipe = Recipes[Index];
+		// An empty recipe would be free: a configuration mistake, never listed
+		if (Recipe.Ingredients.Num() == 0) continue;
 
-		if (CanAfford(Recipes[Index], Hotbar)) return Index;
+		FCauldronRecipeView& View = Views.AddDefaulted_GetRef();
+		View.RecipeIndex = Index;
+		View.OutputType = Recipe.OutputType;
+		View.OutputAmount = Recipe.OutputAmount;
+		View.BrewDuration = Recipe.BrewDuration;
+		View.bAffordable = true;
+		for (const TPair<EResourceType, int32>& Ingredient : Recipe.Ingredients)
+		{
+			FCostLine& Line = View.Ingredients.AddDefaulted_GetRef();
+			Line.Type = Ingredient.Key;
+			Line.Required = Ingredient.Value;
+			Line.Owned = Hotbar ? Hotbar->GetPlayerResourceCount(Ingredient.Key) : 0;
+			View.bAffordable &= Line.Owned >= Line.Required;
+		}
 	}
-	return INDEX_NONE;
+	return Views;
 }
 
-void ACauldron::TryStartBrewing()
+bool ACauldron::TryStartRecipe(int32 RecipeIndex)
 {
-	UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>();
-	if (!Hotbar) return;
-
-	const int32 RecipeIndex = FindFirstAffordableRecipe(*Hotbar);
-	if (RecipeIndex == INDEX_NONE) return;
+	if (CurrentState != ECauldronState::Idle || !Recipes.IsValidIndex(RecipeIndex)) return false;
 
 	const FCauldronRecipe& Recipe = Recipes[RecipeIndex];
+	if (Recipe.Ingredients.Num() == 0) return false;
+
+	UHotbarSubsystem* Hotbar = GetWorld()->GetSubsystem<UHotbarSubsystem>();
+	if (!Hotbar || !CanAfford(Recipe, *Hotbar)) return false;
+
+	// Every type was checked above: no partial spending
 	for (const TPair<EResourceType, int32>& Ingredient : Recipe.Ingredients)
 	{
 		Hotbar->TrySpendPlayerResource(Ingredient.Key, Ingredient.Value);
@@ -150,25 +188,27 @@ void ACauldron::TryStartBrewing()
 	if (Recipe.BrewDuration <= 0.0f)
 	{
 		OnBrewComplete();
-		return;
+		return true;
 	}
 	GetWorldTimerManager().SetTimer(BrewTimerHandle, this, &ACauldron::OnBrewComplete, Recipe.BrewDuration, false);
+	return true;
 }
 
-void ACauldron::CollectOutput()
+bool ACauldron::CollectOutput()
 {
 	UBaseInventorySubsystem* Inventory = GetWorld()->GetSubsystem<UBaseInventorySubsystem>();
-	if (!Inventory) return;
+	if (!Inventory) return false;
 
 	if (Recipes.IsValidIndex(ActiveRecipeIndex))
 	{
 		const FCauldronRecipe& Recipe = Recipes[ActiveRecipeIndex];
 		// Does not fit: stay Ready, the player can come back once there is room (nothing is lost)
-		if (!Inventory->TryAddResource(Recipe.OutputType, Recipe.OutputAmount)) return;
+		if (!Inventory->TryAddResource(Recipe.OutputType, Recipe.OutputAmount)) return false;
 	}
 
 	ActiveRecipeIndex = INDEX_NONE;
 	CurrentState = ECauldronState::Idle;
+	return true;
 }
 
 float ACauldron::GetBrewProgress() const

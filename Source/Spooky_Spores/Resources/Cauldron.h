@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Resources/ResourceTypes.h"
 #include "GameFramework/Actor.h"
+#include "Building/BuildingSubsystem.h"
 #include "Interaction/Interactable.h"
 #include "Save/SaveParticipant.h"
 #include "Cauldron.generated.h"
@@ -39,6 +40,34 @@ struct FCauldronRecipe
 	float BrewDuration = 30.0f;
 };
 
+// What the recipe menu shows for one recipe: its output, and each ingredient with what the player owns (hotbar + inventory).
+USTRUCT(BlueprintType)
+struct FCauldronRecipeView
+{
+	GENERATED_BODY()
+
+	// Index into the cauldron's Recipes (stable even when invalid recipes are omitted from the list)
+	UPROPERTY(BlueprintReadOnly, Category = "Cauldron")
+	int32 RecipeIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Cauldron")
+	EResourceType OutputType = EResourceType::Potion;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Cauldron")
+	int32 OutputAmount = 1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Cauldron")
+	float BrewDuration = 0.0f;
+
+	// Type, Required, Owned
+	UPROPERTY(BlueprintReadOnly, Category = "Cauldron")
+	TArray<FCostLine> Ingredients;
+
+	// Every ingredient is owned in the required amount
+	UPROPERTY(BlueprintReadOnly, Category = "Cauldron")
+	bool bAffordable = false;
+};
+
 // Also a save participant (key "Cauldron.<actor name>"): { Class, State, RecipeIndex, BrewRemaining }.
 UCLASS()
 class SPOOKY_SPORES_API ACauldron : public AActor, public IInteractable, public ISaveParticipant
@@ -50,7 +79,21 @@ public:
 	// Sets default values for this actor's properties
 	ACauldron();
 
+	// Collects a finished brew. Starting one goes through the recipe menu (OnSecondaryInteract) and TryStartRecipe.
 	virtual void OnInteract_Implementation(AActor* InteractingActor) override;
+
+	// Right click. Idle: opens the recipe menu (true if the screen opened). Ready: collects the output (true if collected).
+	// Brewing: nothing (false).
+	virtual bool OnSecondaryInteract_Implementation(AActor* InteractingActor) override;
+
+	// One view per valid recipe (no ingredient = omitted), in array order, with the player's current stock.
+	UFUNCTION(BlueprintPure, Category = "Cauldron")
+	TArray<FCauldronRecipeView> MakeRecipeViews() const;
+
+	// Starts this recipe. False, nothing changed, if not Idle, the index is invalid, the recipe has no ingredient or one
+	// ingredient is missing. Otherwise every ingredient is spent (hotbar + inventory) and the brew starts.
+	UFUNCTION(BlueprintCallable, Category = "Cauldron")
+	bool TryStartRecipe(int32 RecipeIndex);
 
 	UFUNCTION(BlueprintPure, Category = "Cauldron")
 	float GetBrewProgress() const;
@@ -75,15 +118,12 @@ protected:
 private:
 	void DrawDebugState() const;
 	void OnBrewComplete();
-	void TryStartBrewing();
 	// Moves the finished brew to the shared inventory. If it does not fit, the cauldron stays Ready and nothing is lost.
-	void CollectOutput();
+	// True if collected.
+	bool CollectOutput();
 
 	// The player's stock is the hotbar plus the inventory.
 	bool CanAfford(const FCauldronRecipe& Recipe, const UHotbarSubsystem& Hotbar) const;
-
-	// Returns the index of the first affordable recipe in array order, INDEX_NONE if none.
-	int32 FindFirstAffordableRecipe(const UHotbarSubsystem& Hotbar) const;
 
 // -----------PROPERTIES-----------
 protected:
@@ -94,7 +134,7 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category = "Cauldron")
 	ECauldronState CurrentState = ECauldronState::Idle;
 
-	// Tried in order: the first affordable recipe wins (temporary rule until a recipe selection UI exists).
+	// Offered by the recipe menu in array order.
 	UPROPERTY(EditAnywhere, Category = "Cauldron")
 	TArray<FCauldronRecipe> Recipes;
 
@@ -105,6 +145,10 @@ private:
 	// Debug sphere above the cauldron (grey = idle, red = brewing, green = ready) with the active recipe and its progress.
 	UPROPERTY(EditAnywhere, Category = "Cauldron|Debug")
 	bool bShowDebug = true;
+
+	// Id of the UIEntries entry of the recipe menu (must match the entry's Id in the controller Blueprint).
+	UPROPERTY(EditAnywhere, Category = "Cauldron|UI")
+	FName RecipeMenuId = TEXT("CauldronRecipes");
 
 	float BrewStartTime = 0.0f;
 	FTimerHandle BrewTimerHandle;
