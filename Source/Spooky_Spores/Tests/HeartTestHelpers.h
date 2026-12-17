@@ -12,6 +12,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Spooky_Spores.h"
+#include <atomic>
 #include "Misc/AutomationTest.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -164,30 +166,34 @@ namespace HeartTest
 		FDefeatCounter& operator=(const FDefeatCounter&) = delete;
 	};
 
-	// Counts the Warning (or worse) lines of any category written while it lives. The spec requires a Warning, never an Error, for every
+	// Counts, thread-safely, the Warning (or worse) lines of the LogSpooky_Spores category written while it lives and whose text contains
+	// Fragment (empty = any). Foreign categories (asset registry, engine) never count. The spec requires a Warning, never an Error, for every
 	// refusal of the Heart / defeat code; an Error would fail the test by itself (unexpected Error).
 	class FWarningCapture : public FOutputDevice
 	{
 	public:
-		FWarningCapture() { GLog->AddOutputDevice(this); }
+		explicit FWarningCapture(const TCHAR* InFragment = TEXT("")) : Fragment(InFragment) { GLog->AddOutputDevice(this); }
 		virtual ~FWarningCapture() override { GLog->RemoveOutputDevice(this); }
 
 		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
 		{
-			if ((Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::Warning)
+			if (Category == LogSpooky_Spores.GetCategoryName()
+				&& (Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::Warning
+				&& (Fragment.IsEmpty() || FCString::Stristr(Message, *Fragment) != nullptr))
 			{
-				++Count;
+				Count.fetch_add(1);
 			}
 		}
 
 		int32 Num() const
 		{
 			GLog->FlushThreadedLogs();
-			return Count;
+			return Count.load();
 		}
 
 	private:
-		int32 Count = 0;
+		FString Fragment;
+		std::atomic<int32> Count{ 0 };
 	};
 }
 

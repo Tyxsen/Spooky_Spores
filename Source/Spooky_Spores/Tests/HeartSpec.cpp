@@ -226,7 +226,7 @@ void FHeartSpec::Define()
 			AHeart* Second = nullptr;
 			int32 Warnings = 0;
 			{
-				HeartTest::FWarningCapture Capture;
+				HeartTest::FWarningCapture Capture(TEXT("Several Hearts"));
 				Second = HeartTest::SpawnHeart(Fx.World, FVector(0.0, 500.0, 0.0));
 				Warnings = Capture.Num();
 			}
@@ -257,7 +257,7 @@ void FHeartSpec::Define()
 			int32 WarningsAtSpawn = 0;
 			AHeart* Heart = nullptr;
 			{
-				HeartTest::FWarningCapture Capture;
+				HeartTest::FWarningCapture Capture(TEXT("outside the base zone"));
 				Heart = HeartTest::SpawnHeart(Fx.World, FVector(2500.0, 0.0, 0.0));
 				WarningsAtSpawn = Capture.Num();
 			}
@@ -291,7 +291,7 @@ void FHeartSpec::Define()
 			AHeart* Heart = nullptr;
 			int32 Warnings = 0;
 			{
-				HeartTest::FWarningCapture Capture;
+				HeartTest::FWarningCapture Capture(TEXT("outside the base zone"));
 				Heart = HeartTest::SpawnHeart(Fx.World, FVector(800.0, 300.0, 0.0));
 				Warnings = Capture.Num();
 			}

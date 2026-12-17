@@ -16,7 +16,7 @@
 // - "Sub-system absent": the real TryDeleteAutoSlot with no USaveSubsystem cannot be produced in a world that has a GameInstance; only the
 //   forced failure (same Warning path) is tested.
 // - The real travel of Replay / ReturnToMainMenu (OpenLevel): only the seam OpenLevelByName is observed.
-// - "Nothing is logged" when Auto is absent is checked as "no Warning or Error line of any category during the broadcast".
+// - "Nothing is logged" when Auto is absent is checked as "no LogSpooky_Spores Warning or Error line during the broadcast"; the other Warning checks also match a fragment of the production text (FWarningCapture), so a foreign warning cannot satisfy them.
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
@@ -192,7 +192,7 @@ void FHeartDefeatUISpec::Define()
 		{
 			// Mutation: no retry (Defeat never opens: the player is stuck in a dead run with no screen), the retry is attempted on any event
 			// (opens while Other is still open: impossible, refused again) or on OPEN events only, or it is lost after the first refusal,
-			// or the refusal logs no Warning.
+			// or the refusal logs no LogSpooky_Spores Warning containing "was refused" (a foreign warning no longer satisfies it).
 			using namespace HeartDefeatUISpecPrivate;
 			if (!Open(true)) { return; }
 			AHeart* Heart = HeartTest::SpawnHeart(Fx.World);
@@ -201,7 +201,7 @@ void FHeartDefeatUISpec::Define()
 
 			int32 Warnings = 0;
 			{
-				HeartTest::FWarningCapture Capture;
+				HeartTest::FWarningCapture Capture(TEXT("was refused"));
 				HeartTest::Damage(Heart, 1000.0f);
 				Warnings = Capture.Num();
 			}
@@ -297,7 +297,7 @@ void FHeartDefeatUISpec::Define()
 
 			int32 Warnings = 0;
 			{
-				HeartTest::FWarningCapture Capture;
+				HeartTest::FWarningCapture Capture(TEXT("could not be deleted"));
 				HeartTest::Damage(Heart, 1000.0f);
 				Warnings = Capture.Num();
 			}
@@ -318,12 +318,12 @@ void FHeartDefeatUISpec::Define()
 
 			int32 Warnings = 0;
 			{
-				HeartTest::FWarningCapture Capture;
+				HeartTest::FWarningCapture Capture(TEXT(""));
 				HeartTest::Damage(Heart, 1000.0f);
 				Warnings = Capture.Num();
 			}
 			TestEqual(TEXT("TryDeleteAutoSlot not called"), Controller->DeleteCalls, 0);
-			TestEqual(TEXT("no Warning or Error logged"), Warnings, 0);
+			TestEqual(TEXT("no LogSpooky_Spores Warning or Error logged"), Warnings, 0);
 			TestTrue(TEXT("the screen opens"), Controller->IsUIOpen(DefeatId));
 			TestTrue(TEXT("Manual1 untouched"), SlotExists(ManualSlot));
 		});
