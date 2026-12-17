@@ -12,8 +12,9 @@ Seul le reste à faire figure ici : la file des tâches, dans l'ordre. Le déjà
 
 ## Prochaine session
 
-- **Dernier item fait** : 13 (vue de gestion top-down : entrée gardée hors vague, pause, caméra libre à blend propre, marqueur de la zone de base, `UWaveSpawnerSubsystem::IsWaveActive` partagé avec la sauvegarde). Détail : `documentation-technique.md` sections 13, 15 et 19, et `git log`.
-- **Prochaine tâche** : La file (ci-dessous) commence par l'item 14 (construction façon city-builder, dans la vue de gestion livrée par le 13)
+- **Dernier item fait** : 14d (finition de la construction après le test PIE : HUD masqué pendant la vue de gestion (`HideWhileOpen`), pose sur le terrain réel (Z au maximum des 4 coins, refus `TooSteep`), bâtiment déplacé grisé, raison du refus et rappel de la touche de démolition dans la barre, bandeau de coût rafraîchi), après le 14 (construction façon city-builder : catalogue, grille, pose, déplacement gratuit, démolition remboursée si non touché, réparation proportionnelle, sauvegarde). Détail : `documentation-technique.md` sections 13, 15, 17, 19 et 21, et `git log`.
+- **Prochaine tâche** : l'item **15** (la file ci-dessous)
+- **Réglage utile (construction)** : l'entrée de la base est verrouillée sur un couloir de 600 uu autour de (240, 1334) (la spline du chemin ennemi qui entre dans la zone ; `PathLockHalfWidth` = 300 dans `DA_BuildingCatalog`), réglable en playtest sans code. `MaxGroundHeightDelta` (40) est une valeur provisoire à valider en jeu.
 - **Rappel** : la dette « Avant toute Release » (`docs/DETTE_TECHNIQUE.md`, section Dette technique), qui inclut le repère de zone du sort de lumière et les touches de test H et G.
 
 ## File d'attente
@@ -22,23 +23,20 @@ Dans l'ordre de lecture. Les numéros sont des identifiants stables (cités aill
 
 | N° | Item | Dépend de | Notes |
 |---|---|---|---|
-| 14 | Construction façon city-builder | 13 (fait) | Voir le détail ci-dessous |
-| 15 | Construction ↔ ressources | 14 | Voir le détail ci-dessous |
+| 15 | Effets des bâtiments, graine rendue, `WBP_CauldronProgress` | 14 (fait) | Décision de Timéo en attente (champs et chaudrons ne sont pas des `ABuilding`), voir le détail ci-dessous |
 | 16 | Zone de fin | — | Voir le détail ci-dessous |
 | 17 | Victoire + clôture narrative | 16 | À l'entrée de la zone de fin, choix terminer / continuer ; cinématique à variantes selon le nombre de serviteurs (`GDD.md` section 2) |
 | 18 | Passe d'équilibrage | Dégâts du joueur | Placeholders du spawner de vagues et du combat (voir `docs/DETTE_TECHNIQUE.md`, « À régler »), une fois les dégâts du joueur en place. Inclut les sorts : gel 30 mana et 3 s, feu 25 mana et 10 par tick pendant 5 s, lumière 20 mana, rayon 600 et aveuglement 5 s à 50 % de ratés, régénération 5/s, réserve 100 (environ 3 gels de suite) |
 | 19 | Refonte visuelle du menu des paramètres et de l'écran de sauvegarde | 5b-2 (fusionné) | Voir le détail ci-dessous |
 | 20 | Un Blueprint ou static mesh par objet jeté | 9a (fait) | Voir le détail ci-dessous |
+| 21 | Agrandissement de la base par le joueur | 14 (fait) | À replanifier : place dans la file à décider par Timéo (2026-12-17). `ABaseZone::RefreshMarker()` est livrée mais jamais appelée hors test ; l'agrandissement doit mettre à jour `BP_BaseZone` (marqueur et bornes de la caméra) ; les bâtiments déjà posés ne sont pas migrés (grille dérivée de la boîte, coin min local) |
 
 ### Détail des items
 
-**14. Construction façon city-builder.** Grille, placement, rotation, déplacement, aperçu vert/rouge. Cases du chemin vers le village verrouillées en permanence (`GDD.md` section 3). Se fait dans la vue de gestion livrée par le 13 (`documentation-technique.md` section 13). L'agrandissement de la base doit mettre à jour `BP_BaseZone`. Sauvegarde : le nom d'un acteur spawné n'est pas stable, donc les champs posés par la construction devront être des acteurs **dynamiques** (`RegisterDynamicActor`, modèle `AServant` / `AResourceDrop`) et non des acteurs placés (`SaveKeys::ForPlacedActor`) ; même chose pour les chaudrons construits (item 15).
-- Venu du 13, contraintes héritées :
-  - **Sélection au clic gauche** : aucun rôle dans la vue aujourd'hui (le clic gauche n'y fait rien) et c'est cet item qui le définit. Or `ApplyModalState` masque le curseur pendant **tout** appui de bouton dans la vue (`SetHideCursorDuringCapture(true)`, pour la rotation au clic molette) : un clic gauche de sélection ferait disparaître le curseur le temps de l'appui. À revoir dans cet item (piste non décidée : ne masquer le curseur que pendant le clic molette).
-  - **Échelle du marqueur** (`ABaseZone::ZoneMarker`) fixée au `BeginPlay` seulement : l'agrandissement de la base (ci-dessus) doit la remettre à jour (et les bornes de la caméra, calculées sur l'AABB de `ZoneBox`, suivent déjà).
-  - **Limite d'`IsWaveActive`** : il ne couvre que les ennemis d'une vague. Un ennemi isolé hors vague n'empêche pas d'entrer dans la vue ; à reconsidérer si la construction doit être refusée dans ce cas.
-
-**15. Construction ↔ ressources.** Coût, effets des bâtiments ; un champ détruit redonne une graine, qui tombe au sol aux pieds du joueur si l'inventaire est plein (`GDD.md` section 1, règle décidée, pas encore implémentée) ; traiter l'affichage de progression de plusieurs chaudrons (`WBP_CauldronProgress`, voir `docs/DETTE_TECHNIQUE.md`).
+**15. Effets des bâtiments, graine rendue, `WBP_CauldronProgress`.** Le coût et la dépense de construction sont **livrés par l'item 14** (`UBuildingSubsystem`, dépense atomique barre + inventaire). Reste : les effets des bâtiments ; un champ détruit redonne une graine, qui tombe au sol aux pieds du joueur si l'inventaire est plein (`GDD.md` section 1, règle décidée, pas encore implémentée) ; traiter l'affichage de progression de plusieurs chaudrons (`WBP_CauldronProgress`, voir `docs/DETTE_TECHNIQUE.md`).
+- **Contrainte (décision de Timéo en attente)** : les champs (`AFieldPlot`) et les chaudrons (`ACauldron`) ne sont **pas** des `ABuilding`, donc le catalogue de l'item 14 (`FBuildingEntry::BuildingClass` est une `TSubclassOf<ABuilding>`) ne peut pas les poser tel quel. Pistes non tranchées : élargir la classe de base (une interface ou un parent commun), ou un autre mécanisme de pose. Un champ posé par la construction doit de plus être un acteur **dynamique** (`RegisterDynamicActor`, modèle `ABuilding` / `AServant`) et non un acteur placé (`SaveKeys::ForPlacedActor`) : le nom d'un acteur spawné n'est pas stable ; même chose pour les chaudrons construits.
+- **Agrandissement de la base par le joueur : à replanifier (Timéo, 2026-12-17), voir l'item 21** (hors périmètre de l'item 14). `ABaseZone::RefreshMarker()` est livrée mais jamais appelée hors test ; la contrainte héritée du 13 reste ouverte : l'agrandissement de la base doit mettre à jour `BP_BaseZone` (marqueur et bornes de la caméra).
+- **Limite d'`IsWaveActive`** (héritée du 13) : il ne couvre que les ennemis d'une vague. Un ennemi isolé hors vague n'empêche pas d'entrer dans la vue ; à reconsidérer si la construction doit être refusée dans ce cas.
 - Venu du 9a : `AResourceDrop::SpawnDropAt` (drop d'une pile entière avec une impulsion, sans le saut aléatoire) existe déjà : la graine rendue aux pieds du joueur doit le réutiliser plutôt que recréer un spawn. Différence : « aux pieds » (point de départ et impulsion nulle ou verticale) au lieu de devant le joueur.
 - Venu de l'item 8 : la sortie du chaudron (`ACauldron::CollectOutput`) et la récolte directe d'un champ (`AFieldPlot::Harvest` : les entrées sans `DropClass` sont refusées si l'inventaire est plein même quand la barre a de la place) restent sur l'inventaire seul ; la dépense du chaudron et le ramassage des drops passent par la barre. Depuis le 9b, la plantation et la Necrospore dépensent dans l'emplacement actif de la barre seul. Timéo : *« Oui ok ça me va de refaire ça à l'item 15 »* et *« faudra juste que tu le notes pour la session qui fera l'item 15 »*.
 

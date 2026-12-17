@@ -42,4 +42,9 @@ struct SPOOKY_SPORES_API FUIWidgetEntry
 	// An exclusive screen context refuses to open while another exclusive screen is open.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI")
 	TObjectPtr<UInputContextDefinition> Context = nullptr;
+
+	// Ids of the entries hidden (Collapsed, but still open) while this entry is open, e.g. the HUD under the management view.
+	// An empty, unknown or own Id is ignored (warning).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI")
+	TArray<FName> HideWhileOpen;
 };
