@@ -427,6 +427,50 @@ void FBaseZoneWorldSpec::Define()
 		});
 	});
 
+	// Item 14a (docs/specs/construction-bar.md, removed at merge): "RefreshMarker apres SetBoxExtent met le marqueur a la nouvelle taille".
+	// The marker is a private component and the spec gives no scale formula: the test reads it by reflection and only compares scales RELATIVELY
+	// (a box twice as wide gives a marker twice as wide), which holds whatever the base mesh size is.
+	Describe("RefreshMarker (14a)", [this]()
+	{
+		It("RefreshMarker rescales the marker to the current box extent and leaves its visibility alone", [this]()
+		{
+			if (!RequireWorld()) { return; }
+			ABaseZone* Zone = SpawnZone(TEXT("BaseZoneMarker"));
+			if (!TestNotNull(TEXT("zone spawned"), Zone)) { return; }
+			const FObjectProperty* MarkerProperty = FindFProperty<FObjectProperty>(ABaseZone::StaticClass(), TEXT("ZoneMarker"));
+			if (!TestNotNull(TEXT("harness: the ZoneMarker property exists"), MarkerProperty)) { return; }
+			const USceneComponent* Marker = Cast<USceneComponent>(MarkerProperty->GetObjectPropertyValue_InContainer(Zone));
+			if (!TestNotNull(TEXT("harness: the zone has a marker component"), Marker)) { return; }
+
+			// BeginPlay scaled the marker to the default extent (500,500,200): the reference.
+			const FVector Reference = Marker->GetComponentScale();
+			if (!TestTrue(TEXT("harness: the marker has a usable scale at BeginPlay"), Reference.X > KINDA_SMALL_NUMBER && Reference.Y > KINDA_SMALL_NUMBER)) { return; }
+
+			Zone->GetZoneBox()->SetBoxExtent(FVector(1000.0, 500.0, 200.0));
+			Zone->RefreshMarker();
+			const FVector Wider = Marker->GetComponentScale();
+			TestTrue(*FString::Printf(TEXT("X doubles with the box (got %f)"), Wider.X / Reference.X), FMath::IsNearlyEqual(Wider.X / Reference.X, 2.0, 0.001));
+			TestTrue(*FString::Printf(TEXT("Y is unchanged (got %f)"), Wider.Y / Reference.Y), FMath::IsNearlyEqual(Wider.Y / Reference.Y, 1.0, 0.001));
+
+			Zone->GetZoneBox()->SetBoxExtent(FVector(250.0, 250.0, 200.0));
+			Zone->RefreshMarker();
+			const FVector Smaller = Marker->GetComponentScale();
+			TestTrue(*FString::Printf(TEXT("X halves (got %f)"), Smaller.X / Reference.X), FMath::IsNearlyEqual(Smaller.X / Reference.X, 0.5, 0.001));
+			TestTrue(*FString::Printf(TEXT("Y halves (got %f)"), Smaller.Y / Reference.Y), FMath::IsNearlyEqual(Smaller.Y / Reference.Y, 0.5, 0.001));
+
+			Zone->RefreshMarker();
+			TestTrue(TEXT("a second refresh on the same extent changes nothing"), Marker->GetComponentScale().Equals(Smaller, 0.0001));
+
+			// Refreshing is a rescale only: the visibility set by the management view is untouched.
+			Zone->SetZoneMarkerVisible(true);
+			Zone->RefreshMarker();
+			TestTrue(TEXT("a visible marker stays visible"), Zone->IsZoneMarkerVisible());
+			Zone->SetZoneMarkerVisible(false);
+			Zone->RefreshMarker();
+			TestFalse(TEXT("a hidden marker stays hidden"), Zone->IsZoneMarkerVisible());
+		});
+	});
+
 	Describe("UBaseZoneSubsystem registry", [this]()
 	{
 		It("S1: a single zone is returned by GetBaseZone() after BeginPlay", [this]()
