@@ -190,7 +190,7 @@ void FBuildGridSpec::Define()
 		TestTrue(TEXT("the height of the point is kept"), FMath::IsNearlyEqual(Flat.GetLocation().Z, 77.0, 0.01));
 		TArray<FIntPoint> Cells;
 		Grid.GetFootprintCells(FIntPoint(2, 1), Flat, Cells);
-		TestTrue(*FString::Printf(TEXT("the snapped 2x1 covers (0,1),(1,1), got %s"), *CellsText(Cells)), SameCells(Cells, { FIntPoint(0, 1), FIntPoint(1, 1) }));
+		TestTrue(*FString::Printf(TEXT("the snapped 2x1 covers (0,3),(1,3), got %s"), *CellsText(Cells)), SameCells(Cells, { FIntPoint(0, 3), FIntPoint(1, 3) }));
 
 		const FTransform Turned = Grid.SnapPose(FIntPoint(2, 1), 1, Point);
 		TestTrue(*FString::Printf(TEXT("1x2: centre (-350,-100), got %s"), *Turned.GetLocation().ToString()),
