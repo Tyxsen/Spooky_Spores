@@ -8,6 +8,14 @@
 // - ATestBuildingDecor: a static BlockAll box (a tree or a rock: the spec says decor does not block a placement).
 // - BuildingTest::FRig: base zone + catalog + inventory + hotbar + building subsystem of a given world, and the stock helpers.
 //
+// Pass 14b (placement mode, bar, inputs; written from the spec and the public headers only, no .cpp of Building/, UI/BuildBarWidget or the
+// player controller was read):
+// - UTestBuildPlacementComponent: UBuildPlacementComponent with the cursor ray under the test's control (GetCursorRay is the spec's test seam)
+//   and public setters of the protected settings (they must be set before BeginPlay, i.e. before RegisterComponent).
+// - UTestBuildModeListener: records OnModeChanged (a dynamic delegate can only call a UFUNCTION).
+// - ATestBuildController: ATestUIPlayerController that records ApplyCursorCaptureHide (the spec's cursor seam) and receives the input actions.
+// - UTestBuildBarWidget: UBuildBarWidget is Abstract; this subclass intercepts the two BlueprintImplementableEvents by name (ProcessEvent).
+//
 // Names of the BuildingTest namespace are prefixed by the domain on purpose: the unity build shares anonymous namespaces and statics.
 
 #pragma once
@@ -20,9 +28,17 @@
 #include "Building/BuildGrid.h"
 #include "Building/BuildingCatalog.h"
 #include "Building/BuildingSubsystem.h"
+#include "Building/BuildPlacementComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "InputAction.h"
+#include "Materials/MaterialInterface.h"
+#include "Tests/PlayerUITestHelpers.h"
+#include "UI/BuildBarWidget.h"
+#include "UObject/UnrealType.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/DamageType.h"
@@ -98,6 +114,133 @@ public:
 public:
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> Box;
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestBuildPlacementComponent : public UBuildPlacementComponent
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	// Call before RegisterComponent (BeginPlay reads the catalog; bStayInPlacementAfterPlace is read at each placement).
+	void SetUp(UBuildingCatalog* InCatalog, bool bInStayInPlacement, UMaterialInterface* InValidMaterial, UMaterialInterface* InInvalidMaterial)
+	{
+		BuildingCatalog = InCatalog;
+		bStayInPlacementAfterPlace = bInStayInPlacement;
+		GhostValidMaterial = InValidMaterial;
+		GhostInvalidMaterial = InInvalidMaterial;
+	}
+
+	// The cursor is over the world point (X, Y): a ray straight down from 1000 uu above it. Whatever height the base plane has, it meets it there.
+	void PointAt(double X, double Y)
+	{
+		bHasCursor = true;
+		RayOrigin = FVector(X, Y, 1000.0);
+	}
+
+	// No cursor (the mouse is outside the viewport).
+	void PointAway() { bHasCursor = false; }
+
+protected:
+	virtual bool GetCursorRay(FVector& OutOrigin, FVector& OutDirection) const override
+	{
+		if (!bHasCursor)
+		{
+			return false;
+		}
+		OutOrigin = RayOrigin;
+		OutDirection = FVector(0.0, 0.0, -1.0);
+		return true;
+	}
+
+// -----------PROPERTIES-----------
+private:
+	// Not UPROPERTY on purpose: plain test state.
+	bool bHasCursor = false;
+	FVector RayOrigin = FVector::ZeroVector;
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestBuildModeListener : public UObject
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	UFUNCTION()
+	void HandleModeChanged(EBuildMode NewMode) { Modes.Add(NewMode); }
+
+// -----------PROPERTIES-----------
+public:
+	TArray<EBuildMode> Modes;
+};
+
+UCLASS(NotBlueprintable, NotPlaceable, Transient, HideDropdown)
+class ATestBuildController : public ATestUIPlayerController
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	// Must be called before RunInputSetup (the actions are bound there).
+	void SetBuildActions(UInputAction* InConfirm, UInputAction* InCancel, UInputAction* InRotate, UInputAction* InDemolish, UInputAction* InLookHold)
+	{
+		BuildConfirmAction = InConfirm;
+		BuildCancelAction = InCancel;
+		BuildRotateAction = InRotate;
+		BuildDemolishAction = InDemolish;
+		ManagementLookHoldAction = InLookHold;
+	}
+
+protected:
+	// Recorded instead of applied: a test world has no game viewport.
+	virtual void ApplyCursorCaptureHide(bool bHide) override { CursorHideCalls.Add(bHide); }
+
+// -----------PROPERTIES-----------
+public:
+	// Every argument received by ApplyCursorCaptureHide, in order.
+	TArray<bool> CursorHideCalls;
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestBuildBarWidget : public UBuildBarWidget
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	// OnBarRefreshed and OnBuildModeChanged are BlueprintImplementableEvents: UHT generates no _Implementation, so they are intercepted here by name.
+	// Each has exactly one parameter, at offset 0 of the parameter block.
+	virtual void ProcessEvent(UFunction* Function, void* Parms) override
+	{
+		if (Function != nullptr && Parms != nullptr)
+		{
+			if (Function->GetFName() == FName(TEXT("OnBarRefreshed")))
+			{
+				++RefreshCount;
+				LastViews = *static_cast<const TArray<FBuildingSlotView>*>(Parms);
+				return;
+			}
+			if (Function->GetFName() == FName(TEXT("OnBuildModeChanged")))
+			{
+				Modes.Add(*static_cast<const EBuildMode*>(Parms));
+				return;
+			}
+		}
+		Super::ProcessEvent(Function, Parms);
+	}
+
+	// What the viewport does when the widget is added to the screen / removed from it (protected in UUserWidget).
+	void CallNativeConstruct() { NativeConstruct(); }
+	void CallNativeDestruct() { NativeDestruct(); }
+
+// -----------PROPERTIES-----------
+public:
+	// Not UPROPERTY on purpose: owned by the test.
+	int32 RefreshCount = 0;
+	TArray<FBuildingSlotView> LastViews;
+	TArray<EBuildMode> Modes;
 };
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -329,6 +472,96 @@ namespace BuildingTest
 			}
 		}
 		return Total;
+	}
+
+	// Pass 14b. Real buildings only (FindBuildings also returns the placement ghost, which is an ABuilding in preview mode).
+	inline TArray<ABuilding*> FindRealBuildings(UWorld* World)
+	{
+		TArray<ABuilding*> Result;
+		for (ABuilding* Building : FindBuildings(World))
+		{
+			if (!Building->IsPreview())
+			{
+				Result.Add(Building);
+			}
+		}
+		return Result;
+	}
+
+	inline int32 CountReal(UWorld* World) { return FindRealBuildings(World).Num(); }
+
+	inline ABuilding* FindGhost(UWorld* World)
+	{
+		for (ABuilding* Building : FindBuildings(World))
+		{
+			if (Building->IsPreview())
+			{
+				return Building;
+			}
+		}
+		return nullptr;
+	}
+
+	inline int32 CountGhosts(UWorld* World) { return FindBuildings(World).Num() - CountReal(World); }
+
+	// The real building whose origin is within 1 uu of (X, Y) on the ground plane, nullptr if none.
+	inline ABuilding* FindRealAt(UWorld* World, double X, double Y)
+	{
+		for (ABuilding* Building : FindRealBuildings(World))
+		{
+			const FVector Location = Building->GetActorLocation();
+			if (FMath::Abs(Location.X - X) < 1.0 && FMath::Abs(Location.Y - Y) < 1.0)
+			{
+				return Building;
+			}
+		}
+		return nullptr;
+	}
+
+	// A bare ABuilding has no mesh (the Blueprint sets it), hence nothing for a Visibility trace to hit: gives it the engine cube (100 uu, the size of
+	// a cell), then checks with a straight-down trace that the body is really found (physics scene ready). False, reported, if not.
+	inline bool GiveBuildingBody(FAutomationTestBase& Test, ABuilding* Building)
+	{
+		UStaticMeshComponent* Mesh = Building != nullptr ? Building->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!Test.TestTrue(TEXT("harness: the building has a static mesh component and the engine cube loads"), Mesh != nullptr && Cube != nullptr))
+		{
+			return false;
+		}
+		Mesh->SetStaticMesh(Cube);
+		FHitResult Hit;
+		const FVector Top = Building->GetActorLocation() + FVector(0.0, 0.0, 1000.0);
+		const bool bHit = Building->GetWorld()->LineTraceSingleByChannel(Hit, Top, Top - FVector(0.0, 0.0, 2000.0), ECC_Visibility);
+		return Test.TestTrue(TEXT("harness: a Visibility trace straight down meets the building body"), bHit && Hit.GetActor() == Building);
+	}
+
+	// BuildingCatalog is a protected UPROPERTY of the component: set by reflection on a component that is not yet in BeginPlay
+	// (the controller's own component exists from its constructor, so this runs before FinishSpawning).
+	inline bool SetPlacementCatalog(FAutomationTestBase& Test, UBuildPlacementComponent* Component, UBuildingCatalog* Catalog)
+	{
+		const FObjectProperty* Property = FindFProperty<FObjectProperty>(UBuildPlacementComponent::StaticClass(), TEXT("BuildingCatalog"));
+		if (!Test.TestTrue(TEXT("harness: the placement component exists and BuildingCatalog is readable by reflection"), Component != nullptr && Property != nullptr))
+		{
+			return false;
+		}
+		Property->SetObjectPropertyValue_InContainer(Component, Catalog);
+		return true;
+	}
+
+	inline const TCHAR* ModeName(EBuildMode Mode)
+	{
+		switch (Mode)
+		{
+		case EBuildMode::Browsing: return TEXT("Browsing");
+		case EBuildMode::Placing: return TEXT("Placing");
+		case EBuildMode::Repairing: return TEXT("Repairing");
+		}
+		return TEXT("?");
+	}
+
+	inline void ExpectMode(FAutomationTestBase& Test, const FString& What, EBuildMode Actual, EBuildMode Expected)
+	{
+		Test.TestTrue(FString::Printf(TEXT("%s: expected mode %s, got %s"), *What, ModeName(Expected), ModeName(Actual)), Actual == Expected);
 	}
 }
 

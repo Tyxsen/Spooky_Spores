@@ -10,7 +10,14 @@
 //
 // Zoom direction (decision of the orchestrator, not of the spec): ZoomInput with a positive axis = wheel up = zoom in = the height DECREASES.
 //
-// Not automated (human test in PIE): mouse delta of the middle-click chord, cursor hidden then restored, the real pause, the first person
+// Pass 14b of docs/specs/construction-bar.md (removed at merge) REPLACES the cursor behaviour of this item (the view used to hide the cursor from
+// its opening): ApplyModalState no longer hides it, only the held middle button does, through the protected seam ApplyCursorCaptureHide
+// (recorded by ATestBuildController, BuildingTestHelpers.h). The "Cursor" and "Build inputs" tests below follow the new decision of Timeo.
+// Observable here: which calls reach the seam, and when. NOT observable in a test world: that FInputModeGameAndUI is built with
+// SetHideCursorDuringCapture(false) (no LocalPlayer, no viewport), nor the engine reading it at the start of the capture (the spec itself
+// flags the first instant of the middle click as unverified): both stay human tests in PIE.
+//
+// Not automated (human test in PIE): mouse delta of the middle-click chord, cursor really hidden then restored, the real pause, the first person
 // view of the player body, FOV and quality of the lerp, look of the marker, the assets (IMC_ManagementView, DA_InputContext_ManagementView,
 // IA_*, UIEntries of BP_FirstPersonPlayerController, key B in IMC_Gameplay, row of DA_KeyBindingCatalog, WBP_ManagementView HitTestInvisible).
 // Every group lists its mutation: the change of behaviour that must turn it red.
@@ -24,6 +31,7 @@
 #include "Tests/InventoryUITestHelpers.h"
 #include "Tests/InputContextTestHelpers.h"
 #include "Tests/SaveUITestHelpers.h"
+#include "Tests/BuildingTestHelpers.h"
 #include "Base/BaseZone.h"
 #include "Base/ManagementCamera.h"
 #include "Core/Controller/Spooky_SporesPlayerController.h"
@@ -221,6 +229,10 @@ namespace MgmtViewTest
 		double ZoneYaw = 0.0;
 		// Zero = keep the default of ABaseZone.
 		float MarkerHeightOffset = 0.0f;
+		// Null = ATestUIPlayerController. Pass 14b: ATestBuildController records the cursor seam.
+		TSubclassOf<ATestUIPlayerController> ControllerClass = nullptr;
+		// Called on the deferred controller, before FinishSpawning and before RunInputSetup (actions to give, catalog to set...).
+		TFunction<void(ATestUIPlayerController&)> PreFinish;
 	};
 
 	// Everything a test needs: a base zone, a pawn, the controller with its three exclusive screens (management view, inventory, settings).
@@ -295,8 +307,9 @@ namespace MgmtViewTest
 			UInputContextDefinition* SettingsContext = Keep.MakeDef(10, true, true, 1);
 			UInputContextDefinition* GameplayContext = Keep.MakeDef(0, true, false, 1);
 
+			UClass* ControllerClass = *Options.ControllerClass != nullptr ? *Options.ControllerClass : ATestUIPlayerController::StaticClass();
 			ATestUIPlayerController* Spawned = World->SpawnActorDeferred<ATestUIPlayerController>(
-				ATestUIPlayerController::StaticClass(), FTransform::Identity, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+				ControllerClass, FTransform::Identity, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 			if (!Test.TestNotNull(TEXT("harness: controller spawned"), Spawned))
 			{
 				return false;
@@ -319,6 +332,10 @@ namespace MgmtViewTest
 			{
 				// Same trick as the other specs: SetPawn is enough for "the controller currently has this pawn".
 				Spawned->SetPawn(Pawn);
+			}
+			if (Options.PreFinish)
+			{
+				Options.PreFinish(*Spawned);
 			}
 			Spawned->FinishSpawning(FTransform::Identity);
 			Controller = Spawned;
@@ -510,6 +527,56 @@ namespace MgmtViewTest
 		ExpectNear(Test, TEXT("left: Y stops at the min bound - margin"), Camera->GetActorLocation().Y, Min.Y, 0.5);
 		ExpectNear(Test, TEXT("Z untouched by the bounds"), Camera->GetActorLocation().Z, Z, 0.01);
 	}
+
+	// Pass 14b: the five actions the construction adds to the controller (confirm = left click, cancel = right click, rotate, demolish, and the
+	// middle-button hold of the look chord), and the rig options that bind them on an ATestBuildController. A catalog may be given to the
+	// controller's own placement component (set by reflection before its BeginPlay).
+	struct FBuildActions
+	{
+		TStrongObjectPtr<UInputAction> Confirm;
+		TStrongObjectPtr<UInputAction> Cancel;
+		TStrongObjectPtr<UInputAction> Rotate;
+		TStrongObjectPtr<UInputAction> Demolish;
+		TStrongObjectPtr<UInputAction> LookHold;
+
+		FBuildActions()
+		{
+			Confirm.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
+			Cancel.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
+			Rotate.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
+			Demolish.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
+			LookHold.Reset(NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient));
+		}
+
+		FRigOptions MakeOptions(FAutomationTestBase& Test, UBuildingCatalog* Catalog) const
+		{
+			FRigOptions Options;
+			Options.bBindInput = true;
+			Options.PawnLocation = PawnInside;
+			Options.PawnYaw = 0.0;
+			Options.ControllerClass = ATestBuildController::StaticClass();
+			UInputAction* ConfirmAction = Confirm.Get();
+			UInputAction* CancelAction = Cancel.Get();
+			UInputAction* RotateAction = Rotate.Get();
+			UInputAction* DemolishAction = Demolish.Get();
+			UInputAction* LookHoldAction = LookHold.Get();
+			FAutomationTestBase* TestPtr = &Test;
+			Options.PreFinish = [=](ATestUIPlayerController& Controller)
+			{
+				ATestBuildController* Build = Cast<ATestBuildController>(&Controller);
+				if (Build == nullptr)
+				{
+					return;
+				}
+				Build->SetBuildActions(ConfirmAction, CancelAction, RotateAction, DemolishAction, LookHoldAction);
+				if (Catalog != nullptr)
+				{
+					BuildingTest::SetPlacementCatalog(*TestPtr, Build->GetBuildPlacement(), Catalog);
+				}
+			};
+			return Options;
+		}
+	};
 }
 
 // -------------------------------------------------------------------------------------------------------------------------------------
@@ -1319,6 +1386,136 @@ void FManagementViewSpec::Define()
 		const double Tolerance = Rig.V.MoveSpeed * StepSeconds * 0.02 + 0.05;
 		ExpectNearVec(*this, TEXT("Move (1,0) forwarded: a tick walks MoveSpeed*dt along the yaw"), Rig.TickDisplacement(Camera),
 			Rig.ExpectedMove(Camera->GetActorRotation().Yaw, FVector2D(1.0, 0.0)), Tolerance);
+	});
+
+	// =====================================================================================================================================
+	// Cursor (pass 14b: replaces the old "hidden while the view is open")
+	// =====================================================================================================================================
+
+	// Spec: "LookHold Started appelle ApplyCursorCaptureHide(true), Completed / Canceled / fermeture false ; un clic gauche jamais ;
+	// ApplyModalState ne masque plus a l'ouverture". The real ApplyModalState runs here (bCallRealModal), so what it asks of the seam is seen.
+	// Mutation (critical): ApplyModalState (or the opening of the view) hides the cursor again through the seam -> the "opening" line is red;
+	//           the hold is not bound on Started / Completed / Canceled (count) or the handlers are swapped -> the binding and the true / false lines
+	//           are red; a left click, a right click, R or Delete hides the cursor (the old "hide during any capture") -> the "never" lines are red;
+	//           the close of the view does not show the cursor again while the middle button is held -> the last line is red.
+	// NOT detected: ApplyModalState building FInputModeGameAndUI with SetHideCursorDuringCapture(true) (the engine default) instead of false:
+	//           it never goes through the seam; human test in PIE (left click must not hide the cursor).
+	It("Cursor: opening the view and the build clicks never hide it, the held middle button hides it, release or cancel or closing the view shows it again", [this]()
+	{
+		FBuildActions Actions;
+		if (!Setup(Actions.MakeOptions(*this, nullptr))) { return; }
+		ATestBuildController* Controller = Cast<ATestBuildController>(Rig.Controller);
+		if (!TestNotNull(TEXT("harness: the controller is an ATestBuildController"), Controller)) { return; }
+		Controller->bCallRealModal = true;
+
+		TestEqual(TEXT("LookHold: one Started binding"), CountBindings(Rig.Input, Actions.LookHold.Get(), ETriggerEvent::Started), 1);
+		TestEqual(TEXT("LookHold: one Completed binding"), CountBindings(Rig.Input, Actions.LookHold.Get(), ETriggerEvent::Completed), 1);
+		TestEqual(TEXT("LookHold: one Canceled binding"), CountBindings(Rig.Input, Actions.LookHold.Get(), ETriggerEvent::Canceled), 1);
+
+		if (Rig.OpenAndFinish(*this) == nullptr) { return; }
+		TestFalse(TEXT("opening the view (real ApplyModalState) never hides the cursor"), Controller->CursorHideCalls.Contains(true));
+
+		const int32 CallsBeforeClicks = Controller->CursorHideCalls.Num();
+		const UInputAction* ClickActions[] = { Actions.Confirm.Get(), Actions.Cancel.Get(), Actions.Rotate.Get(), Actions.Demolish.Get() };
+		for (const UInputAction* Action : ClickActions)
+		{
+			const int32 Fired = Fire(Rig.Input, Action, [](ETriggerEvent Event) { return Event == ETriggerEvent::Started; });
+			TestEqual(TEXT("harness: the build action has one Started binding"), Fired, 1);
+		}
+		TestEqual(TEXT("left click, right click, R and Delete never reach the cursor seam"), Controller->CursorHideCalls.Num(), CallsBeforeClicks);
+
+		int32 Calls = Controller->CursorHideCalls.Num();
+		TestEqual(TEXT("LookHold Started: one binding ran"), Fire(Rig.Input, Actions.LookHold.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Started; }), 1);
+		if (!TestEqual(TEXT("Started: one call of the seam"), Controller->CursorHideCalls.Num(), Calls + 1)) { return; }
+		TestTrue(TEXT("Started hides (true)"), Controller->CursorHideCalls.Last());
+
+		Calls = Controller->CursorHideCalls.Num();
+		TestEqual(TEXT("LookHold Completed: one binding ran"), Fire(Rig.Input, Actions.LookHold.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Completed; }), 1);
+		if (!TestEqual(TEXT("Completed: one call of the seam"), Controller->CursorHideCalls.Num(), Calls + 1)) { return; }
+		TestFalse(TEXT("Completed shows (false)"), Controller->CursorHideCalls.Last());
+
+		Fire(Rig.Input, Actions.LookHold.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Started; });
+		Calls = Controller->CursorHideCalls.Num();
+		TestEqual(TEXT("LookHold Canceled: one binding ran"), Fire(Rig.Input, Actions.LookHold.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Canceled; }), 1);
+		if (!TestEqual(TEXT("Canceled: one call of the seam"), Controller->CursorHideCalls.Num(), Calls + 1)) { return; }
+		TestFalse(TEXT("Canceled shows (false)"), Controller->CursorHideCalls.Last());
+
+		// The view closes while the middle button is held (the release may never come): the cursor must be shown again.
+		Fire(Rig.Input, Actions.LookHold.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Started; });
+		if (!TestTrue(TEXT("harness: hidden again"), Controller->CursorHideCalls.Last())) { return; }
+		TestTrue(TEXT("CloseUI"), Controller->CloseUI(ViewId));
+		TestFalse(TEXT("closing the view shows the cursor again"), Controller->CursorHideCalls.Last());
+	});
+
+	// Spec: "fermeture de la vue -> false", also when the middle button was never held (a robust restore, not only an undo of a hold).
+	// Mutation: the close does not call the seam -> red.
+	It("Cursor: closing the view always restores the cursor, even if the middle button was never pressed", [this]()
+	{
+		FBuildActions Actions;
+		if (!Setup(Actions.MakeOptions(*this, nullptr))) { return; }
+		ATestBuildController* Controller = Cast<ATestBuildController>(Rig.Controller);
+		if (!TestNotNull(TEXT("harness: the controller is an ATestBuildController"), Controller)) { return; }
+		if (Rig.OpenAndFinish(*this) == nullptr) { return; }
+		TestFalse(TEXT("nothing hid the cursor so far"), Controller->CursorHideCalls.Contains(true));
+
+		const int32 Calls = Controller->CursorHideCalls.Num();
+		TestTrue(TEXT("CloseUI"), Controller->CloseUI(ViewId));
+		if (!TestTrue(TEXT("the close called the seam"), Controller->CursorHideCalls.Num() > Calls)) { return; }
+		TestFalse(TEXT("with false"), Controller->CursorHideCalls.Last());
+	});
+
+	// =====================================================================================================================================
+	// Build inputs (pass 14b): the controller owns the placement component and forwards the inputs
+	// =====================================================================================================================================
+
+	// What can be observed at controller level: the four actions are bound once, on Started; the component is active only while the view is
+	// open; right click (Cancel) reaches it; closing the view cancels the placement.
+	// NOT covered: that Confirm, Rotate and Demolish reach the component. They need a cursor ray, and the controller's component is created by its
+	// constructor (no way to give it a test ray without reading or changing production code): see the report, a seam is needed.
+	// Mutation (critical): the component is never activated by the view (or always active) -> the SelectEntry lines are red; the close does
+	//           not call Deactivate -> the Placing mode / ghost survives the close, red; Cancel is bound to another handler or on another
+	//           event, or bound twice -> the binding counts or the Browsing line are red.
+	It("Build inputs: bound once each on Started, the component is active only while the view is open, right click cancels, closing the view cancels", [this]()
+	{
+		TStrongObjectPtr<UTestBuildingCatalog> Catalog(BuildingTest::MakeCatalog());
+		FBuildActions Actions;
+		if (!Setup(Actions.MakeOptions(*this, Catalog.Get()))) { return; }
+		UBaseInventorySubsystem* Inventory = World->GetSubsystem<UBaseInventorySubsystem>();
+		if (!TestNotNull(TEXT("harness: the inventory subsystem"), Inventory)) { return; }
+		Inventory->Configure(12, 64, TMap<EResourceType, int32>());
+		UBuildPlacementComponent* Placement = Rig.Controller->GetBuildPlacement();
+		if (!TestNotNull(TEXT("the controller owns a placement component"), Placement)) { return; }
+
+		const UInputAction* BuildActions[] = { Actions.Confirm.Get(), Actions.Cancel.Get(), Actions.Rotate.Get(), Actions.Demolish.Get() };
+		for (const UInputAction* Action : BuildActions)
+		{
+			TestEqual(TEXT("a build action has exactly one Started binding"), CountBindings(Rig.Input, Action, ETriggerEvent::Started), 1);
+			TestEqual(TEXT("a build action has exactly one binding in total"), CountAllBindings(Rig.Input, Action), 1);
+		}
+
+		TestFalse(TEXT("view closed: the component is not active"), Placement->IsActive());
+		TestFalse(TEXT("view closed: a selection is refused"), Placement->SelectEntry(BuildingTest::Wall()));
+
+		if (!TestTrue(TEXT("TryOpenManagementView"), Rig.Controller->TryOpenManagementView())) { return; }
+		TestTrue(TEXT("view open: the component is active"), Placement->IsActive());
+		if (!TestTrue(TEXT("view open: a selection is accepted"), Placement->SelectEntry(BuildingTest::Wall()))) { return; }
+		BuildingTest::ExpectMode(*this, TEXT("after the selection"), Placement->GetMode(), EBuildMode::Placing);
+
+		TestEqual(TEXT("right click: one binding ran"), Fire(Rig.Input, Actions.Cancel.Get(), [](ETriggerEvent Event) { return Event == ETriggerEvent::Started; }), 1);
+		BuildingTest::ExpectMode(*this, TEXT("right click reaches the component"), Placement->GetMode(), EBuildMode::Browsing);
+
+		TestTrue(TEXT("harness: selection again"), Placement->SelectEntry(BuildingTest::Wall()));
+		TestEqual(TEXT("harness: the ghost exists"), BuildingTest::CountGhosts(World), 1);
+		TestTrue(TEXT("CloseUI"), Rig.Controller->CloseUI(ViewId));
+		BuildingTest::ExpectMode(*this, TEXT("closing the view cancels the placement"), Placement->GetMode(), EBuildMode::Browsing);
+		TestEqual(TEXT("closing the view removes the ghost"), BuildingTest::CountGhosts(World), 0);
+		TestEqual(TEXT("nothing was built"), BuildingTest::CountReal(World), 0);
+		TestFalse(TEXT("view closed: the component is inactive again"), Placement->IsActive());
+		TestFalse(TEXT("view closed: a selection is refused again"), Placement->SelectEntry(BuildingTest::Wall()));
+
+		// Reopened (during the exit glide: allowed): the component is activated again.
+		TestTrue(TEXT("TryOpenManagementView again"), Rig.Controller->TryOpenManagementView());
+		TestTrue(TEXT("reopened: a selection is accepted again"), Placement->SelectEntry(BuildingTest::Wall()));
 	});
 
 	// Not stated by the spec text (added after the code review): the controller must not leave the full tick on when it ends play with the view open.
