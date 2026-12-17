@@ -30,6 +30,14 @@ bool UBuildBarWidget::SelectBuilding(FName Id)
 	return CurrentPlacement && CurrentPlacement->SelectEntry(Id);
 }
 
+void UBuildBarWidget::ToggleRepairMode()
+{
+	if (UBuildPlacementComponent* CurrentPlacement = Placement.Get())
+	{
+		CurrentPlacement->SetRepairMode(CurrentPlacement->GetMode() != EBuildMode::Repairing);
+	}
+}
+
 EBuildMode UBuildBarWidget::GetBuildMode() const
 {
 	const UBuildPlacementComponent* CurrentPlacement = Placement.Get();
@@ -76,11 +84,17 @@ void UBuildBarWidget::HandleModeChanged(EBuildMode NewMode)
 	OnBuildModeChanged(NewMode);
 }
 
+void UBuildBarWidget::HandleRepairHoverChanged(const FRepairView& View, bool bShown)
+{
+	OnRepairHoverChanged(View, bShown);
+}
+
 void UBuildBarWidget::BindToPlayer()
 {
 	if (UBuildPlacementComponent* CurrentPlacement = Placement.Get())
 	{
 		CurrentPlacement->OnModeChanged.AddUniqueDynamic(this, &UBuildBarWidget::HandleModeChanged);
+		CurrentPlacement->OnRepairHoverChanged.AddUniqueDynamic(this, &UBuildBarWidget::HandleRepairHoverChanged);
 	}
 	if (UBaseInventorySubsystem* CurrentInventory = Inventory.Get())
 	{
@@ -98,6 +112,7 @@ void UBuildBarWidget::UnbindFromPlayer()
 	if (UBuildPlacementComponent* CurrentPlacement = Placement.Get())
 	{
 		CurrentPlacement->OnModeChanged.RemoveDynamic(this, &UBuildBarWidget::HandleModeChanged);
+		CurrentPlacement->OnRepairHoverChanged.RemoveDynamic(this, &UBuildBarWidget::HandleRepairHoverChanged);
 	}
 	if (UBaseInventorySubsystem* CurrentInventory = Inventory.Get())
 	{

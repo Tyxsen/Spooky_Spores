@@ -35,6 +35,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Building|UI")
 	bool SelectBuilding(FName Id);
 
+	// The "Repair mode" button (non focusable UMG Button, OnClicked): toggles Browsing <-> Repairing. No Input Action: a UI click.
+	UFUNCTION(BlueprintCallable, Category = "Building|UI")
+	void ToggleRepairMode();
+
 	UFUNCTION(BlueprintPure, Category = "Building|UI")
 	EBuildMode GetBuildMode() const;
 
@@ -52,7 +56,13 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Building|UI")
 	void OnBarRefreshed(const TArray<FBuildingSlotView>& Views);
 
-	// Browsing: show the bar. Placing: hide it and show the banner.
+	// Repair mode: the building under the cursor changed. bShown true: fill the tooltip from View (name, health, cost with owned and
+	// missing amounts, intact or not affordable states) and show it; false: hide it. Called at every hover change (and when leaving
+	// the mode): it must not create widgets.
+	UFUNCTION(BlueprintImplementableEvent, Category = "Building|UI")
+	void OnRepairHoverChanged(const FRepairView& View, bool bShown);
+
+	// Browsing: show the bar. Placing: hide it and show the banner. Repairing: show the repair legend.
 	UFUNCTION(BlueprintImplementableEvent, Category = "Building|UI")
 	void OnBuildModeChanged(EBuildMode NewMode);
 
@@ -65,6 +75,9 @@ private:
 
 	UFUNCTION()
 	void HandleModeChanged(EBuildMode NewMode);
+
+	UFUNCTION()
+	void HandleRepairHoverChanged(const FRepairView& View, bool bShown);
 
 	void BindToPlayer();
 	void UnbindFromPlayer();

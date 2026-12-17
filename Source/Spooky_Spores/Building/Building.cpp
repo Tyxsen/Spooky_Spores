@@ -8,8 +8,15 @@
 #include "Engine/World.h"
 #include "GameSave/SaveValidation.h"
 #include "Health/HealthComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Save/SaveSubsystem.h"
+
+namespace
+{
+	// Scalar parameter of the repair overlay material, 1 = full health.
+	const FName HealthRatioParameter(TEXT("HealthRatio"));
+}
 
 ABuilding::ABuilding()
 {
@@ -51,6 +58,22 @@ void ABuilding::SetPreviewState(bool bValid)
 	MeshComponent->SetOverlayMaterial(bValid ? PreviewValidMaterial : PreviewInvalidMaterial);
 }
 
+void ABuilding::SetHealthTint(UMaterialInterface* OverlayOrNull)
+{
+	if (bIsPreview) return;
+
+	if (!OverlayOrNull)
+	{
+		HealthTintMaterial = nullptr;
+		MeshComponent->SetOverlayMaterial(nullptr);
+		return;
+	}
+
+	HealthTintMaterial = UMaterialInstanceDynamic::Create(OverlayOrNull, this);
+	HealthTintMaterial->SetScalarParameterValue(HealthRatioParameter, HealthComponent->GetHealthPercent());
+	MeshComponent->SetOverlayMaterial(HealthTintMaterial);
+}
+
 UHealthComponent* ABuilding::GetHealthComponent_Implementation() const
 {
 	return bIsPreview ? nullptr : HealthComponent.Get();
@@ -68,7 +91,7 @@ void ABuilding::BeginPlay()
 	if (bRestoredFromSave)
 	{
 		HealthComponent->SetHealthPercent(RestoredHealth);
-		bTouched = RestoredTouched;
+		bTouched = bRestoredTouched;
 	}
 
 	HealthComponent->OnHealthChanged.AddDynamic(this, &ABuilding::HandleHealthChanged);
@@ -111,6 +134,11 @@ void ABuilding::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ABuilding::HandleHealthChanged(float NewHealth, float MaxHealth)
 {
+	if (HealthTintMaterial && MaxHealth > 0.0f)
+	{
+		HealthTintMaterial->SetScalarParameterValue(HealthRatioParameter, NewHealth / MaxHealth);
+	}
+
 	// Below the maximum = damaged at least once. Healing back to the maximum never resets the flag.
 	if (NewHealth < MaxHealth)
 	{

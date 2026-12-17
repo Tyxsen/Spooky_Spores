@@ -9,6 +9,7 @@
 #include "Building.generated.h"
 
 class UHealthComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMeshComponent;
 
@@ -36,6 +37,11 @@ public:
 
 	// Ghost overlay: valid (green) or invalid (red). No effect on a real building.
 	void SetPreviewState(bool bValid);
+
+	// Repair mode: shows OverlayOrNull as an overlay whose scalar parameter "HealthRatio" follows the health (1 = full, 0 = nearly dead),
+	// updated at every health change while shown. Nullptr removes it. No effect on a preview. The material is the caller's choice
+	// (UBuildPlacementComponent::HealthOverlayMaterial): the building owns only its dynamic instance.
+	void SetHealthTint(UMaterialInterface* OverlayOrNull);
 
 	FName GetBuildingId() const { return BuildingId; }
 	bool IsPreview() const { return bIsPreview; }
@@ -86,6 +92,10 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> PreviewInvalidMaterial = nullptr;
+
+	// Dynamic instance of the health overlay while the repair mode tints this building, nullptr otherwise.
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> HealthTintMaterial = nullptr;
 
 	// Set by ReadSave, read by BeginPlay (after Super::BeginPlay, which resets the health)
 	bool bRestoredFromSave = false;

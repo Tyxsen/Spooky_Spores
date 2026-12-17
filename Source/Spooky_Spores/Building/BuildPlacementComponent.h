@@ -13,7 +13,7 @@ class UBuildingCatalog;
 class UMaterialInterface;
 struct FBuildingEntry;
 
-// What the player is doing in the management view. Repairing is declared for the repair mode (pass 14c), nothing enters it yet.
+// What the player is doing in the management view: choosing (the bar is shown), placing a ghost, or repairing (buildings tinted by health).
 UENUM(BlueprintType)
 enum class EBuildMode : uint8
 {
@@ -24,9 +24,12 @@ enum class EBuildMode : uint8
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBuildModeChanged, EBuildMode, NewMode);
 
+// The building under the cursor changed in repair mode: bShown false = none (or the mode was left), the view is then empty.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRepairHoverChanged, const FRepairView&, View, bool, bShown);
+
 /**
  * State machine of the construction in the management view: Browsing (the bar is shown) -> Placing (a ghost follows the cursor
- * on the build grid) -> back to Browsing. Created by the player controller, which activates it while the view is open and
+ * on the build grid) -> back to Browsing; or Repairing (every building tinted green to red by its health, click = repair). Created by the player controller, which activates it while the view is open and
  * forwards the inputs (HandleConfirm / HandleCancel / HandleRotate / HandleDemolish): it reads no input itself.
  * The rules (validity, cost, spawn) belong to UBuildingSubsystem; this component only drives them from the cursor.
  * Ticks even while the game is paused (the view pauses it). Deactivating it cancels any placement.
@@ -52,19 +55,26 @@ public:
 	// the id is not in the catalog or its entry has no building class. Missing resources do not refuse the selection (only the pose).
 	bool SelectEntry(FName Id);
 
+	// The repair button: true = Repairing (a placement in progress is cancelled first), false = back to Browsing. Nothing if the component
+	// is not active. In Repairing every building is tinted by its health, the hovered one is announced by OnRepairHoverChanged, moving
+	// and demolishing are off. SelectEntry also leaves it.
+	void SetRepairMode(bool bRepair);
+
 	// Placing: places the building under the ghost if the place is valid and the cost is paid (stays in Placing while the cost is
 	// still payable and bStayInPlacementAfterPlace is set), or drops the moved building there. Browsing: picks up the building under
 	// the cursor to move it (Placing). Refused placements change nothing.
-	void HandleConfirm();
+	// Repairing: repairs the building under the cursor (UBuildingSubsystem::TryRepair; refused without spending if the stock is too low,
+	// nothing if it is intact), never moves it.
+	virtual void HandleConfirm();
 
-	// Placing -> Browsing. A moved building stays where it was. Nothing in Browsing.
-	void HandleCancel();
+	// Placing -> Browsing. A moved building stays where it was. Repairing -> Browsing. Nothing in Browsing.
+	virtual void HandleCancel();
 
 	// Placing: a quarter turn (relative to the zone) for the next pose. Never the mouse wheel (the camera zoom).
-	void HandleRotate();
+	virtual void HandleRotate();
 
 	// Browsing: demolishes the building under the cursor (refund rules of UBuildingSubsystem::TryDemolish).
-	void HandleDemolish();
+	virtual void HandleDemolish();
 
 	// Active = the management view is open. Deactivating cancels the placement.
 	virtual void Activate(bool bReset = false) override;
@@ -84,7 +94,15 @@ private:
 
 	UBuildingSubsystem* GetBuildingSubsystem() const;
 
+	// Runs the entry / exit of Repairing (tints, hover) then broadcasts.
 	void SetMode(EBuildMode NewMode);
+
+	// Repairing: tints every real building with HealthOverlayMaterial (or removes the tint).
+	void ApplyHealthTints(bool bShown) const;
+
+	// Repairing: announces the building under the cursor when it changes.
+	void UpdateRepairHover();
+	void BroadcastRepairHover();
 
 	// Starts a placement of Id. BuildingToMove: the real building that the ghost stands for (nullptr = a new one). False if Id is unusable.
 	bool BeginPlacement(FName Id, ABuilding* BuildingToMove, int32 StartQuarterTurns);
@@ -106,6 +124,10 @@ private:
 
 // -----------PROPERTIES-----------
 public:
+	// Fired when the building under the cursor changes in repair mode (the Blueprint shows or hides the tooltip; it never creates a widget here).
+	UPROPERTY(BlueprintAssignable, Category = "Building")
+	FOnRepairHoverChanged OnRepairHoverChanged;
+
 	// Fired at every change of mode (the bar hides itself in Placing).
 	UPROPERTY(BlueprintAssignable, Category = "Building")
 	FOnBuildModeChanged OnModeChanged;
@@ -126,6 +148,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Building|Ghost")
 	TObjectPtr<UMaterialInterface> GhostInvalidMaterial = nullptr;
 
+	// Overlay of the buildings in repair mode: a material with a scalar parameter "HealthRatio" (1 = full health, green; 0 = red).
+	UPROPERTY(EditAnywhere, Category = "Building|Repair")
+	TObjectPtr<UMaterialInterface> HealthOverlayMaterial = nullptr;
+
 	// After a successful placement, stay in Placing as long as the player still owns the cost (otherwise back to the bar).
 	UPROPERTY(EditAnywhere, Category = "Building")
 	bool bStayInPlacementAfterPlace = true;
@@ -143,6 +169,9 @@ private:
 	// The placement ghost (Placing only).
 	UPROPERTY()
 	TObjectPtr<ABuilding> Ghost = nullptr;
+
+	// Building under the cursor in repair mode, as last announced.
+	TWeakObjectPtr<ABuilding> HoveredBuilding;
 
 	// The real building being moved (Placing a relocation), nullptr when a new building is placed.
 	UPROPERTY()

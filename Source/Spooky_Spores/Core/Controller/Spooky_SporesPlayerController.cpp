@@ -35,7 +35,8 @@
 #include "Spooky_Spores.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
-ASpooky_SporesPlayerController::ASpooky_SporesPlayerController()
+ASpooky_SporesPlayerController::ASpooky_SporesPlayerController(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	// set the player camera manager class
 	PlayerCameraManagerClass = ASpooky_SporesCameraManager::StaticClass();

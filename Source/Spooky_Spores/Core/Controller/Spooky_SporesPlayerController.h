@@ -42,8 +42,8 @@ class SPOOKY_SPORES_API ASpooky_SporesPlayerController : public APlayerControlle
 // -----------FUNCTIONS-----------
 public:
 
-	/** Constructor */
-	ASpooky_SporesPlayerController();
+	/** Constructor. The FObjectInitializer lets a (test) subclass swap the BuildPlacement component class with SetDefaultSubobjectClass. */
+	ASpooky_SporesPlayerController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	// Opens the UI (Visible). True if the state changed; false if already open or unknown Id (warning).
 	UFUNCTION(BlueprintCallable, Category = "UI")

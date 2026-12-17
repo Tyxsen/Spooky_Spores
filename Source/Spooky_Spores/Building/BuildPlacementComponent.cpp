@@ -11,6 +11,7 @@
 #include "Components/BoxComponent.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Spooky_Spores.h"
 
@@ -74,6 +75,10 @@ void UBuildPlacementComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		UpdateGhost();
 	}
+	else if (Mode == EBuildMode::Repairing)
+	{
+		UpdateRepairHover();
+	}
 }
 
 bool UBuildPlacementComponent::GetCursorRay(FVector& OutOrigin, FVector& OutDirection) const
@@ -100,8 +105,75 @@ void UBuildPlacementComponent::SetMode(EBuildMode NewMode)
 {
 	if (Mode == NewMode) return;
 
+	const EBuildMode PreviousMode = Mode;
 	Mode = NewMode;
+
+	if (NewMode == EBuildMode::Repairing)
+	{
+		ApplyHealthTints(true);
+	}
+	else if (PreviousMode == EBuildMode::Repairing)
+	{
+		ApplyHealthTints(false);
+		// The tooltip goes away with the mode
+		HoveredBuilding = nullptr;
+		OnRepairHoverChanged.Broadcast(FRepairView(), false);
+	}
+
 	OnModeChanged.Broadcast(Mode);
+}
+
+void UBuildPlacementComponent::SetRepairMode(bool bRepair)
+{
+	if (!IsActive()) return;
+
+	if (bRepair)
+	{
+		if (Mode == EBuildMode::Placing)
+		{
+			EndPlacement();
+		}
+		SetMode(EBuildMode::Repairing);
+	}
+	else if (Mode == EBuildMode::Repairing)
+	{
+		SetMode(EBuildMode::Browsing);
+	}
+}
+
+void UBuildPlacementComponent::ApplyHealthTints(bool bShown) const
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	for (TActorIterator<ABuilding> It(World); It; ++It)
+	{
+		// Order does not matter: every building gets the same treatment
+		It->SetHealthTint(bShown ? HealthOverlayMaterial.Get() : nullptr);
+	}
+}
+
+void UBuildPlacementComponent::UpdateRepairHover()
+{
+	ABuilding* Target = FindBuildingUnderCursor();
+	if (Target == HoveredBuilding.Get()) return;
+
+	HoveredBuilding = Target;
+	BroadcastRepairHover();
+}
+
+void UBuildPlacementComponent::BroadcastRepairHover()
+{
+	const UBuildingSubsystem* Subsystem = GetBuildingSubsystem();
+	const ABuilding* Target = HoveredBuilding.Get();
+	if (Target && Subsystem)
+	{
+		OnRepairHoverChanged.Broadcast(Subsystem->GetRepairView(Target), true);
+	}
+	else
+	{
+		OnRepairHoverChanged.Broadcast(FRepairView(), false);
+	}
 }
 
 bool UBuildPlacementComponent::SelectEntry(FName Id)
@@ -231,6 +303,24 @@ void UBuildPlacementComponent::HandleConfirm()
 	UBuildingSubsystem* Subsystem = GetBuildingSubsystem();
 	if (!IsActive() || !Subsystem) return;
 
+	if (Mode == EBuildMode::Repairing)
+	{
+		// Repair only: a click never moves a building in this mode
+		ABuilding* Target = FindBuildingUnderCursor();
+		if (!Target) return;
+
+		if (Subsystem->TryRepair(Target))
+		{
+			// The tooltip now shows an intact building
+			BroadcastRepairHover();
+		}
+		else
+		{
+			UE_LOG(LogSpooky_Spores, Log, TEXT("BuildPlacement: repair of '%s' refused (intact, or not enough resources)."), *Target->GetBuildingId().ToString());
+		}
+		return;
+	}
+
 	if (Mode == EBuildMode::Browsing)
 	{
 		// A click on a building picks it up to move it (free: TryRelocate keeps its health and bTouched)
@@ -277,6 +367,10 @@ void UBuildPlacementComponent::HandleCancel()
 	if (Mode == EBuildMode::Placing)
 	{
 		EndPlacement();
+	}
+	else if (Mode == EBuildMode::Repairing)
+	{
+		SetMode(EBuildMode::Browsing);
 	}
 }
 
