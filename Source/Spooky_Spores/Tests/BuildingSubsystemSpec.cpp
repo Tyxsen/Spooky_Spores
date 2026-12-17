@@ -5,6 +5,8 @@
 // Criteria covered: "CanPlace" (OutOfZone, OnLockedPath at PathLockHalfWidth -1 / +1, Occupied, BlockedByActor, own cells not Occupied),
 // "TryPlace" (3 bar + 2 inventory, atomic), GetBarViews, demolition / relocation / death, ABuilding (IDestructible, bTouched, preview).
 // The grid maths is in BuildGridSpec, the repair in BuildingRepairSpec, the save in SaveBuildingSpec.
+// Pass 14d (G1 to G3, P6, R4, A5 at the end of the file, docs/specs/14d.md): TraceGround, GetGroundUnderFootprint, TooSteep and its priority,
+// the Z of a built or relocated building, SetMovingTint. The "8 attempts" limit of TraceGround is not tested (see the report).
 //
 // World: FTestWorldWrapper Game world with BeginPlay done (physics scene included: the pawn overlap runs). The default zone has a half-extent
 // of 500 x 500 at the origin and the catalog a cell of 100 uu: cells 0..9 on each axis, the centre of cell (5,5) is (50,50).
@@ -719,6 +721,294 @@ void FBuildingSubsystemSpec::Define()
 		}
 		TestTrue(TEXT("a component blocks the Visibility channel with collision enabled"), bBlocksVisibility);
 		TestTrue(TEXT("a component can affect navigation"), bAffectsNavigation);
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
+	// Pass 14d: the ground (docs/specs/14d.md, removed at merge). Written from the spec and the public headers only.
+	// Terrain = ATestBuildingGround (BuildingTestHelpers.h): slab 0 is the flat floor (top Z = 0) every Open() builds; tests add bands / ledges.
+	// A 1x1 pose at (X, Y) has its corners at (X -+ 50, Y -+ 50). The tests of the exact threshold use MaxGroundHeightDelta = 32 and
+	// GroundTraceHalfRange = 512 so that every height and every trace parameter is a dyadic number: no float noise in "== Max" / "Max + 1".
+	// ------------------------------------------------------------------------------------------------------------------------------
+
+	// Mutation (critical): TraceGround does not ignore the buildings (the corner of a wall lands on its neighbour's roof) -> the building line
+	//           is red; it does not ignore pawns (the player standing at the edge lifts the pose) -> the pawn line is red; it ignores every
+	//           blocking thing, decor included (the spec counts decor as ground) -> the decor line is red; it returns true without an impact,
+	//           or hits the building that is on the path of a trace that stops above the floor -> the "out of reach" line is red.
+	It("G1 TraceGround: a building and a pawn on the path are ignored, a decor is ground, and a trace that ends above the ground finds nothing", [this]()
+	{
+		if (!Open()) { return; }
+		FHitResult Hit;
+
+		// A building seen by a Visibility trace: 300 uu cube centred on Z = 0, so its top is at 150, 150 above the floor.
+		ABuilding* Building = SpawnBuilding(World, Wall(), FVector(50.0, 50.0, 0.0));
+		if (!TestNotNull(TEXT("harness: building spawned"), Building) || !GiveBuildingBody(*this, Building)) { return; }
+		Building->SetActorScale3D(FVector(3.0, 3.0, 3.0));
+		TestTrue(TEXT("harness: a plain Visibility trace stops on the roof of the building (Z 150)"),
+			World->LineTraceSingleByChannel(Hit, FVector(50.0, 50.0, 500.0), FVector(50.0, 50.0, -500.0), ECC_Visibility)
+			&& Hit.GetActor() == Building && FMath::Abs(Hit.ImpactPoint.Z - 150.0) < 1.0);
+		if (!TestTrue(TEXT("the trace goes through the building down to the floor"), Rig.Buildings->TraceGround(FVector(50.0, 50.0, 500.0), FVector(50.0, 50.0, -500.0), Hit))) { return; }
+		TestTrue(TEXT("the impact is the floor, not the building"), Hit.GetActor() == Rig.Ground);
+		ExpectGroundHeight(*this, TEXT("floor height under the building"), Hit.ImpactPoint.Z, 0.0);
+		TestFalse(TEXT("a trace that ends at Z 100 (inside the building, above the floor) finds nothing"),
+			Rig.Buildings->TraceGround(FVector(50.0, 50.0, 500.0), FVector(50.0, 50.0, 100.0), Hit));
+
+		// A pawn whose capsule blocks Visibility (what a standing player does for the spec's "pawn debout au bord").
+		ATestBuildingPawn* Pawn = World->SpawnActor<ATestBuildingPawn>(ATestBuildingPawn::StaticClass(), FTransform(FVector(250.0, 50.0, 0.0)));
+		if (!TestNotNull(TEXT("harness: pawn spawned"), Pawn)) { return; }
+		Pawn->Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		TestTrue(TEXT("harness: a plain Visibility trace stops on the pawn (Z 88)"),
+			World->LineTraceSingleByChannel(Hit, FVector(250.0, 50.0, 500.0), FVector(250.0, 50.0, -500.0), ECC_Visibility)
+			&& Hit.GetActor() == Pawn && Hit.ImpactPoint.Z > 80.0);
+		if (!TestTrue(TEXT("the trace goes through the pawn down to the floor"), Rig.Buildings->TraceGround(FVector(250.0, 50.0, 500.0), FVector(250.0, 50.0, -500.0), Hit))) { return; }
+		TestTrue(TEXT("the impact is the floor, not the pawn"), Hit.GetActor() == Rig.Ground);
+		ExpectGroundHeight(*this, TEXT("floor height under the pawn"), Hit.ImpactPoint.Z, 0.0);
+
+		// A decor (tree, rock) is ground: 80 uu box centred on Z = 0, top at 40.
+		ATestBuildingDecor* Decor = World->SpawnActor<ATestBuildingDecor>(ATestBuildingDecor::StaticClass(), FTransform(FVector(450.0, 50.0, 0.0)));
+		if (!TestNotNull(TEXT("harness: decor spawned"), Decor)) { return; }
+		if (!TestTrue(TEXT("the trace stops on the decor"), Rig.Buildings->TraceGround(FVector(450.0, 50.0, 500.0), FVector(450.0, 50.0, -500.0), Hit))) { return; }
+		TestTrue(TEXT("the impact is the decor"), Hit.GetActor() == Decor);
+		ExpectGroundHeight(*this, TEXT("decor top"), Hit.ImpactPoint.Z, 40.0);
+	});
+
+	// Mutation (critical): the Z of the pose is the height under the CENTRE of the footprint (or the minimum, or the mean of the corners) -> the
+	//           step line is red (centre 0, minimum 0, mean 15, expected 30); a corner without ground counts as height 0 -> the "no ground west"
+	//           line is red (spread 30); a corner stops on a building or a pawn -> the obstacle lines are red; the footprint ignores the quarter
+	//           turn -> the turned line is red (the unturned 2x1 would reach the ledge at X 130); nothing touched returns true -> the last line is red.
+	It("G2 GetGroundUnderFootprint: maximum of the four corners (never the centre), corners without ground ignored, obstacles ignored, quarter turn followed", [this]()
+	{
+		if (!Open()) { return; }
+		double Max = -1000.0;
+		double Spread = -1000.0;
+		if (!TestTrue(TEXT("flat floor: ground found"), Rig.Buildings->GetGroundUnderFootprint(Wall(), At(50, 50), Max, Spread))) { return; }
+		ExpectGroundHeight(*this, TEXT("flat floor: maximum"), Max, 0.0);
+		ExpectGroundHeight(*this, TEXT("flat floor: spread"), Spread, 0.0);
+
+		// A ledge of 30 uu east of X 130: a 2x1 at (100, 50) has its corners at X 0 and 200, its centre at X 100 (on the floor).
+		const int32 Ledge = Rig.Ground->AddBand(130.0, 5000.0, 30.0);
+		if (!TestTrue(TEXT("ledge: ground found"), Rig.Buildings->GetGroundUnderFootprint(Wide(), At(100, 50), Max, Spread))) { return; }
+		ExpectGroundHeight(*this, TEXT("ledge: the pose height is the highest corner (30), not the centre (0)"), Max, 30.0);
+		ExpectGroundHeight(*this, TEXT("ledge: spread = highest - lowest corner"), Spread, 30.0);
+		// The same 2x1 turned to 1x2 at (50, 100) stands on X 0..100 only: it never reaches the ledge.
+		if (!TestTrue(TEXT("turned: ground found"), Rig.Buildings->GetGroundUnderFootprint(Wide(), At(50, 100, 90), Max, Spread))) { return; }
+		ExpectGroundHeight(*this, TEXT("turned footprint: maximum"), Max, 0.0);
+		ExpectGroundHeight(*this, TEXT("turned footprint: spread"), Spread, 0.0);
+
+		// No floor west: the two west corners have no impact and do not count (neither as 0 nor as the minimum).
+		Rig.Ground->SetEnabled(0, false);
+		if (!TestTrue(TEXT("no ground west: the east corners are enough"), Rig.Buildings->GetGroundUnderFootprint(Wide(), At(100, 50), Max, Spread))) { return; }
+		ExpectGroundHeight(*this, TEXT("no ground west: maximum"), Max, 30.0);
+		ExpectGroundHeight(*this, TEXT("no ground west: spread of the corners that hit (a corner without impact is ignored)"), Spread, 0.0);
+
+		// Nothing under any corner.
+		Rig.Ground->SetEnabled(Ledge, false);
+		TestFalse(TEXT("no ground at all: false"), Rig.Buildings->GetGroundUnderFootprint(Wide(), At(100, 50), Max, Spread));
+
+		// Obstacles on the corners: a 300 uu building over the whole 1x1 at (50, 50), then a pawn standing on the corner (0, 0).
+		Rig.Ground->SetEnabled(0, true);
+		ABuilding* Building = SpawnBuilding(World, Wall(), FVector(50.0, 50.0, 0.0));
+		if (!TestNotNull(TEXT("harness: building spawned"), Building) || !GiveBuildingBody(*this, Building)) { return; }
+		Building->SetActorScale3D(FVector(3.0, 3.0, 3.0));
+		FHitResult RoofHit;
+		TestTrue(TEXT("harness: the roof of the building (Z 150) is above the corner (0, 0)"),
+			World->LineTraceSingleByChannel(RoofHit, FVector(0.0, 0.0, 500.0), FVector(0.0, 0.0, -500.0), ECC_Visibility)
+			&& RoofHit.GetActor() == Building && FMath::Abs(RoofHit.ImpactPoint.Z - 150.0) < 1.0);
+		if (!TestTrue(TEXT("building on the corners: ground found"), Rig.Buildings->GetGroundUnderFootprint(Wall(), At(50, 50), Max, Spread))) { return; }
+		ExpectGroundHeight(*this, TEXT("building on the corners: maximum is the floor, not its roof"), Max, 0.0);
+		Building->Destroy();
+		ATestBuildingPawn* Pawn = World->SpawnActor<ATestBuildingPawn>(ATestBuildingPawn::StaticClass(), FTransform(FVector(0.0, 0.0, 0.0)));
+		if (!TestNotNull(TEXT("harness: pawn spawned"), Pawn)) { return; }
+		Pawn->Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		FHitResult Control;
+		TestTrue(TEXT("harness: a plain Visibility trace on the corner stops on the pawn"),
+			World->LineTraceSingleByChannel(Control, FVector(0.0, 0.0, 500.0), FVector(0.0, 0.0, -500.0), ECC_Visibility) && Control.GetActor() == Pawn);
+		if (!TestTrue(TEXT("pawn on a corner: ground found"), Rig.Buildings->GetGroundUnderFootprint(Wall(), At(50, 50), Max, Spread))) { return; }
+		ExpectGroundHeight(*this, TEXT("pawn on a corner: maximum is the floor, not its head"), Max, 0.0);
+		ExpectGroundHeight(*this, TEXT("pawn on a corner: spread"), Spread, 0.0);
+	});
+
+	// Mutation (critical): the test is >= instead of > (32 refused) or the threshold is +1 (33 accepted) -> the first two lines are red; the
+	//           pose Z given by the caller is used in the spread (a pose lifted to Z 100 over a flat floor reads as steep) -> the lifted line is
+	//           red; TooSteep is tested before the other refusals -> the four priority lines are red; the corners are not traced when the pose
+	//           is out of the zone, so the control spread is never filled -> red; no ground gives a refusal -> the last two lines are red.
+	It("G3 CanPlace TooSteep: spread equal to MaxGroundHeightDelta accepted, +1 uu refused, every other refusal wins, no ground is None, the pose Z is not trusted", [this]()
+	{
+		if (!Open()) { return; }
+		Rig.Catalog->SetGround(32.0f, 512.0f);
+		const double Max = Rig.Catalog->GetMaxGroundHeightDelta();
+		if (!TestTrue(TEXT("harness: MaxGroundHeightDelta reads 32 and GroundTraceHalfRange 512"), FMath::IsNearlyEqual(static_cast<float>(Max), 32.0f) && FMath::IsNearlyEqual(Rig.Catalog->GetGroundTraceHalfRange(), 512.0f))) { return; }
+
+		// A 1x1 at (50, 50): west corners (X 0) on the floor, east corners (X 100) on the ledge.
+		const int32 Ledge = Rig.Ground->AddBand(60.0, 5000.0, 32.0);
+		ExpectPlace(TEXT("spread = MaxGroundHeightDelta (32)"), Wall(), At(50, 50), EBuildRefusal::None);
+		Rig.Ground->SetTop(Ledge, 33.0);
+		ExpectPlace(TEXT("spread = MaxGroundHeightDelta + 1 uu (33)"), Wall(), At(50, 50), EBuildRefusal::TooSteep);
+		// The pose Z comes from the caller (the ghost, a save): CanPlace measures the ground again from the XY of the pose.
+		Rig.Ground->SetEnabled(Ledge, false);
+		ExpectPlace(TEXT("flat floor, pose lifted to Z 100: the spread is read on the ground, not against the pose"), Wall(), At(50, 50, 0.0, 100.0), EBuildRefusal::None);
+		Rig.Ground->SetEnabled(Ledge, true);
+		Rig.Ground->SetTop(Ledge, 100.0);
+		ExpectPlace(TEXT("steep ledge, pose lifted to Z 100: still TooSteep"), Wall(), At(50, 50, 0.0, 100.0), EBuildRefusal::TooSteep);
+		Rig.Ground->SetEnabled(Ledge, false);
+
+		// Priorities: each pose below stands on a ledge of 100 uu (control: the spread read by GetGroundUnderFootprint is 100), and has another fault.
+		double MaxHeight = 0.0;
+		double Spread = 0.0;
+		const auto ExpectSteepControl = [&](const TCHAR* What, double X, double Y)
+		{
+			TestTrue(*FString::Printf(TEXT("%s: the ground is steep"), What), Rig.Buildings->GetGroundUnderFootprint(Wall(), At(X, Y), MaxHeight, Spread) && Spread > Max);
+		};
+
+		RaiseEastOf(Rig.Ground, 550.0, 100.0);
+		ExpectSteepControl(TEXT("outside the zone"), 550.0, 50.0);
+		ExpectPlace(TEXT("outside the zone and steep"), Wall(), At(550, 50), EBuildRefusal::OutOfZone);
+
+		RaiseEastOf(Rig.Ground, 50.0, 100.0);
+		AEnemyPathSpline* Path = EnemyTest::SpawnSpline(World, FVector(-2000.0, 349.0, 0.0), FVector(1.0, 0.0, 0.0), 4000.0);
+		if (!TestNotNull(TEXT("harness: path spawned"), Path)) { return; }
+		ExpectSteepControl(TEXT("on the locked path"), 50.0, 50.0);
+		ExpectPlace(TEXT("on the locked path and steep"), Wall(), At(50, 50), EBuildRefusal::OnLockedPath);
+		Path->Destroy();
+		ExpectPlace(TEXT("control: the path gone, the same pose is TooSteep"), Wall(), At(50, 50), EBuildRefusal::TooSteep);
+
+		if (!Rig.Give(*this, EResourceType::Wood, 2)) { return; }
+		ABuilding* Built = Place(Wall(), At(250, 250));
+		if (Built == nullptr) { return; }
+		RaiseEastOf(Rig.Ground, 250.0, 100.0);
+		ExpectSteepControl(TEXT("on a built cell"), 250.0, 250.0);
+		ExpectPlace(TEXT("on a built cell and steep"), Wall(), At(250, 250), EBuildRefusal::Occupied);
+		Built->Destroy();
+		ExpectPlace(TEXT("control: the building gone, the same pose is TooSteep"), Wall(), At(250, 250), EBuildRefusal::TooSteep);
+
+		RaiseEastOf(Rig.Ground, -350.0, 100.0);
+		ATestBuildingPawn* Pawn = World->SpawnActor<ATestBuildingPawn>(ATestBuildingPawn::StaticClass(), FTransform(FVector(-350.0, 50.0, 100.0)));
+		if (!TestNotNull(TEXT("harness: pawn spawned"), Pawn)) { return; }
+		ExpectSteepControl(TEXT("under a pawn"), -350.0, 50.0);
+		ExpectPlace(TEXT("under a pawn and steep"), Wall(), At(-350, 50), EBuildRefusal::BlockedByActor);
+		Pawn->Destroy();
+		ExpectPlace(TEXT("control: the pawn gone, the same pose is TooSteep"), Wall(), At(-350, 50), EBuildRefusal::TooSteep);
+	});
+
+	// "Sans sol sous l'empreinte : None" and "aucun coin touche : Z inchange, pas de refus".
+	// Mutation: no ground is TooSteep, or OutOfZone, or the spread is computed from garbage -> the first line is red; TryPlace snaps the Z to 0 or to
+	//           the trace range when nothing is hit -> the Z line is red; no impact refuses the building -> the "built" line is red.
+	It("G3 without any ground under the footprint CanPlace is None and TryPlace keeps the Z of the pose", [this]()
+	{
+		if (!Open()) { return; }
+		Rig.Ground->SetEnabled(0, false);
+		ExpectPlace(TEXT("no ground, 1x1"), Wall(), At(50, 50), EBuildRefusal::None);
+		ExpectPlace(TEXT("no ground, 2x1"), Wide(), At(100, 50), EBuildRefusal::None);
+		if (!Rig.Give(*this, EResourceType::Wood, 2)) { return; }
+		ABuilding* Building = Place(Wall(), At(50, 50, 0.0, 70.0));
+		if (Building == nullptr) { return; }
+		ExpectGroundHeight(*this, TEXT("no impact: the Z of the pose is kept"), Building->GetActorLocation().Z, 70.0);
+	});
+
+	// Mutation (critical): TryPlace spawns at the Z of the caller (the pose given has Z 0) instead of the maximum of the corners -> the Z line is red;
+	//           the Z is the one of the centre or the minimum -> red; the spawned rotation takes a pitch or a roll from the slope -> the rotation
+	//           line is red; the yaw is lost -> the yaw line is red; the wood is spent although the place is refused (steep) -> the wood lines are red.
+	It("P6 TryPlace on a ledge: the building stands at the highest corner, level, and a pose Z given by the caller is not used", [this]()
+	{
+		if (!Open()) { return; }
+		if (!Rig.Give(*this, EResourceType::Wood, 5)) { return; }
+		Rig.Ground->AddBand(130.0, 5000.0, 30.0); // under the east corners of a 2x1 centred on X 100 (centre and west corners: floor)
+		ABuilding* Building = Place(Wide(), At(100, 50));
+		if (Building == nullptr) { return; }
+		const FVector Location = Building->GetActorLocation();
+		ExpectGroundHeight(*this, TEXT("Z = highest corner (30)"), Location.Z, 30.0);
+		ExpectGroundHeight(*this, TEXT("X is the snapped centre"), Location.X, 100.0);
+		ExpectGroundHeight(*this, TEXT("Y is the snapped centre"), Location.Y, 50.0);
+		const FRotator Rotation = Building->GetActorRotation();
+		TestTrue(*FString::Printf(TEXT("no pitch, no roll (got %s)"), *Rotation.ToString()), FMath::IsNearlyZero(Rotation.Pitch, 0.01) && FMath::IsNearlyZero(Rotation.Roll, 0.01));
+		TestEqual(TEXT("one Wide paid 1 wood"), Rig.Owned(EResourceType::Wood), 4);
+
+		// A pose whose Z is wrong (+250) on the flat floor still gives a building on the floor.
+		ABuilding* Lifted = Place(Wall(), At(-250, -250, 90.0, 250.0));
+		if (Lifted == nullptr) { return; }
+		ExpectGroundHeight(*this, TEXT("a pose lifted by the caller: the building is on the floor"), Lifted->GetActorLocation().Z, 0.0);
+		TestTrue(TEXT("the quarter turn is kept"), FMath::IsNearlyEqual(FMath::UnwindDegrees(Lifted->GetActorRotation().Yaw), 90.0, 0.01));
+
+		// Too steep: refused, nothing spent.
+		RaiseEastOf(Rig.Ground, 250.0, 100.0);
+		EBuildRefusal Refusal = EBuildRefusal::None;
+		TestNull(TEXT("steep ground: nothing built"), Rig.Buildings->TryPlace(Wall(), At(250, 50), Refusal));
+		TestTrue(TEXT("steep ground: the refusal is TooSteep"), Refusal == EBuildRefusal::TooSteep);
+		TestEqual(TEXT("steep ground: nothing spent (5 - 1 - 2 = 2 wood left)"), Rig.Owned(EResourceType::Wood), 2);
+	});
+
+	// A pose that is not on the grid: the verdict must be the one of the snapped pose (the one that is built), as TryRelocate does.
+	// Pose X -165 snaps to the cell centre -150 (corners -200 / -100) but its raw corners are -215 / -115; pose X 265 snaps to 250 (200 / 300), raw 215 / 315.
+	// Mutation (critical): TryPlace measures the slope on the raw pose -> case A builds on a 100 uu ledge (raw corners both on the floor), case B is
+	//           refused (a raw corner on the ledge): both verdicts are inverted, red.
+	It("P7 TryPlace judges the slope on the snapped pose, like CanPlace on that pose", [this]()
+	{
+		if (!Open()) { return; }
+		Rig.Catalog->SetGround(32.0f, 512.0f);
+		if (!Rig.Give(*this, EResourceType::Wood, 2)) { return; }
+		Rig.Ground->AddBand(-110.0, -60.0, 100.0); // case A: lifts the snapped corner -100 only
+		Rig.Ground->AddBand(305.0, 360.0, 100.0);  // case B: lifts the raw corner 315 only
+		ExpectPlace(TEXT("case A, snapped pose: steep"), Wall(), At(-150, 50), EBuildRefusal::TooSteep);
+		ExpectPlace(TEXT("case B, snapped pose: fine"), Wall(), At(250, 50), EBuildRefusal::None);
+
+		EBuildRefusal Refusal = EBuildRefusal::None;
+		TestNull(TEXT("case A: the raw pose looks flat but the snapped one is steep: nothing built"), Rig.Buildings->TryPlace(Wall(), At(-165, 50), Refusal));
+		TestTrue(TEXT("case A: TooSteep"), Refusal == EBuildRefusal::TooSteep);
+		TestEqual(TEXT("case A: nothing spent"), Rig.Owned(EResourceType::Wood), 2);
+		ABuilding* Built = Rig.Buildings->TryPlace(Wall(), At(265, 50), Refusal);
+		if (!TestNotNull(TEXT("case B: the raw pose touches the ledge but the snapped one is flat: built"), Built)) { return; }
+		TestTrue(TEXT("case B: no refusal"), Refusal == EBuildRefusal::None);
+		ExpectGroundHeight(*this, TEXT("case B: on the floor"), Built->GetActorLocation().Z, 0.0);
+		ExpectGroundHeight(*this, TEXT("case B: on the snapped cell"), Built->GetActorLocation().X, 250.0);
+	});
+
+	// Mutation (critical): TryRelocate skips the slope test -> the refused line is red; a refused relocation moves anyway or unregisters the building
+	//           -> the position / Occupied lines are red; the relocation keeps the old Z (or the Z of the caller) on a gentle slope -> the Z line is red.
+	It("R4 TryRelocate: refused onto a slope that is too steep (the building does not move), accepted on a gentle one and lifted to its highest corner", [this]()
+	{
+		if (!Open()) { return; }
+		if (!Rig.Give(*this, EResourceType::Wood, 2)) { return; }
+		ABuilding* Building = Place(Wall(), At(50, 50));
+		if (Building == nullptr) { return; }
+		RaiseEastOf(Rig.Ground, 250.0, 100.0);
+		TestFalse(TEXT("onto a ledge of 100 uu (max 40)"), Rig.Buildings->TryRelocate(Building, At(250, 50)));
+		TestTrue(*FString::Printf(TEXT("the building did not move (%s)"), *Building->GetActorLocation().ToString()), Building->GetActorLocation().Equals(FVector(50.0, 50.0, 0.0), 0.01));
+		ExpectPlace(TEXT("its cell is still occupied"), Wall(), At(50, 50), EBuildRefusal::Occupied);
+		ExpectPlace(TEXT("the refused destination is still free (TooSteep, not Occupied)"), Wall(), At(250, 50), EBuildRefusal::TooSteep);
+
+		RaiseEastOf(Rig.Ground, -250.0, 30.0);
+		TestTrue(TEXT("onto a ledge of 30 uu"), Rig.Buildings->TryRelocate(Building, At(-250, 50)));
+		ExpectGroundHeight(*this, TEXT("the moved building stands on the highest corner"), Building->GetActorLocation().Z, 30.0);
+		ExpectGroundHeight(*this, TEXT("on the snapped X"), Building->GetActorLocation().X, -250.0);
+	});
+
+	// Mutation: SetMovingTint ignores its argument or puts it on a dynamic instance of another material -> the first line is red; nullptr does not
+	//           remove it -> the second line is red; a preview takes the overlay (it would hide the green / red state) -> the preview lines are red.
+	It("A5 SetMovingTint puts the given material as overlay, nullptr removes it, and a preview ignores it", [this]()
+	{
+		if (!Open()) { return; }
+		TStrongObjectPtr<UMaterial> Moving(NewObject<UMaterial>(GetTransientPackage()));
+		TStrongObjectPtr<UMaterial> Valid(NewObject<UMaterial>(GetTransientPackage()));
+		TStrongObjectPtr<UMaterial> Invalid(NewObject<UMaterial>(GetTransientPackage()));
+		const auto OverlayOf = [](const ABuilding* Target) -> const UMaterialInterface*
+		{
+			const UMeshComponent* Mesh = Target->FindComponentByClass<UMeshComponent>();
+			return Mesh != nullptr ? Mesh->GetOverlayMaterial() : nullptr;
+		};
+		ABuilding* Real = SpawnBuilding(World, Wall(), FVector(50.0, 50.0, 0.0));
+		if (!TestNotNull(TEXT("harness: building spawned"), Real)) { return; }
+		TestNull(TEXT("no overlay at the start"), OverlayOf(Real));
+		Real->SetMovingTint(Moving.Get());
+		TestTrue(TEXT("the moving material is the overlay"), OverlayOf(Real) == Moving.Get());
+		Real->SetMovingTint(nullptr);
+		TestNull(TEXT("nullptr removes the overlay"), OverlayOf(Real));
+
+		ABuilding* Preview = SpawnPreview(World, Wall(), Valid.Get(), Invalid.Get(), FVector(250.0, 250.0, 0.0));
+		if (!TestNotNull(TEXT("harness: preview spawned"), Preview)) { return; }
+		Preview->SetMovingTint(Moving.Get());
+		TestTrue(TEXT("a preview keeps its valid overlay"), OverlayOf(Preview) == Valid.Get());
+		Preview->SetPreviewState(false);
+		Preview->SetMovingTint(nullptr);
+		TestTrue(TEXT("a preview keeps its invalid overlay (nullptr does not clear it)"), OverlayOf(Preview) == Invalid.Get());
 	});
 }
 

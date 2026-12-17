@@ -4,9 +4,18 @@
 #include "UI/BuildBarWidget.h"
 
 #include "Core/Controller/Spooky_SporesPlayerController.h"
+#include "Engine/GameInstance.h"
+#include "InputCoreTypes.h"
 #include "Engine/World.h"
 #include "Inventory/BaseInventorySubsystem.h"
 #include "Inventory/HotbarSubsystem.h"
+#include "KeyBindings/KeyBindingsSubsystem.h"
+
+namespace
+{
+	// Row of DA_KeyBindingCatalog for the demolish key (its id is written in the key bindings file: never renamed).
+	const FName BuildBarDemolishRowId(TEXT("BuildDemolish"));
+}
 
 void UBuildBarWidget::InitializeForPlayer_Implementation(APlayerController* Controller, APawn*)
 {
@@ -48,6 +57,47 @@ FName UBuildBarWidget::GetSelectedBuildingId() const
 {
 	const UBuildPlacementComponent* CurrentPlacement = Placement.Get();
 	return CurrentPlacement ? CurrentPlacement->GetSelectedId() : NAME_None;
+}
+
+FText UBuildBarWidget::GetRefusalText(EBuildRefusal Refusal) const
+{
+	switch (Refusal)
+	{
+	case EBuildRefusal::OnLockedPath:
+		return NSLOCTEXT("BuildBar", "RefusalLockedPath", "Chemin verrouill\u00e9");
+	case EBuildRefusal::OutOfZone:
+		return NSLOCTEXT("BuildBar", "RefusalOutOfZone", "Hors zone");
+	case EBuildRefusal::Occupied:
+		return NSLOCTEXT("BuildBar", "RefusalOccupied", "Case occup\u00e9e");
+	case EBuildRefusal::BlockedByActor:
+		return NSLOCTEXT("BuildBar", "RefusalBlocked", "Quelque chose bloque");
+	case EBuildRefusal::TooSteep:
+		return NSLOCTEXT("BuildBar", "RefusalTooSteep", "Terrain trop pentu");
+	default:
+		// None, NotEnoughResources (the cost has its own display)
+		return FText::GetEmpty();
+	}
+}
+
+FText UBuildBarWidget::GetDemolishHint() const
+{
+	if (GetBuildMode() != EBuildMode::Browsing) return FText::GetEmpty();
+
+	const UWorld* World = GetWorld();
+	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UKeyBindingsSubsystem* KeyBindings = GameInstance ? GameInstance->GetSubsystem<UKeyBindingsSubsystem>() : nullptr;
+	if (!KeyBindings) return FText::GetEmpty();
+
+	const FKey Key = KeyBindings->GetCommittedKey(BuildBarDemolishRowId);
+	const FText KeyName = Key.IsValid() ? Key.GetDisplayName() : FText::GetEmpty();
+	if (KeyName.IsEmpty()) return FText::GetEmpty();
+
+	return FText::Format(NSLOCTEXT("BuildBar", "DemolishHint", "{0} : d\u00e9molir"), KeyName);
+}
+
+void UBuildBarWidget::HandleGhostRefusalChanged(EBuildRefusal Refusal)
+{
+	OnGhostRefusalChanged(Refusal);
 }
 
 void UBuildBarWidget::NativeConstruct()
@@ -95,6 +145,7 @@ void UBuildBarWidget::BindToPlayer()
 	{
 		CurrentPlacement->OnModeChanged.AddUniqueDynamic(this, &UBuildBarWidget::HandleModeChanged);
 		CurrentPlacement->OnRepairHoverChanged.AddUniqueDynamic(this, &UBuildBarWidget::HandleRepairHoverChanged);
+		CurrentPlacement->OnGhostRefusalChanged.AddUniqueDynamic(this, &UBuildBarWidget::HandleGhostRefusalChanged);
 	}
 	if (UBaseInventorySubsystem* CurrentInventory = Inventory.Get())
 	{
@@ -113,6 +164,7 @@ void UBuildBarWidget::UnbindFromPlayer()
 	{
 		CurrentPlacement->OnModeChanged.RemoveDynamic(this, &UBuildBarWidget::HandleModeChanged);
 		CurrentPlacement->OnRepairHoverChanged.RemoveDynamic(this, &UBuildBarWidget::HandleRepairHoverChanged);
+		CurrentPlacement->OnGhostRefusalChanged.RemoveDynamic(this, &UBuildBarWidget::HandleGhostRefusalChanged);
 	}
 	if (UBaseInventorySubsystem* CurrentInventory = Inventory.Get())
 	{

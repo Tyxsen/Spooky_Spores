@@ -60,6 +60,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI")
 	bool IsUIOpen(FName Id) const;
 
+	// True while an open entry lists Id in its HideWhileOpen: the widget is then Collapsed although IsUIOpen may be true.
+	UFUNCTION(BlueprintPure, Category = "UI")
+	bool IsUIHidden(FName Id) const;
+
 	// Opens the inventory screen (InventoryScreenId) then selects Tab. False, nothing changed, if the screen refuses to open
 	// (already open, or another exclusive screen is open).
 	UFUNCTION(BlueprintCallable, Category = "UI")
@@ -210,6 +214,15 @@ private:
 	// Single path of OpenUI / CloseUI / ToggleUI: visibility, modal state, event
 	bool SetUIOpen(FName Id, bool bOpen);
 
+	// Visible if the entry is open and not hidden, Collapsed otherwise. No effect while the widget does not exist yet (it is created Collapsed).
+	void ApplyUIVisibility(FName Id);
+
+	// The usable ids of Entry.HideWhileOpen (not empty, not Entry itself, a valid entry, no duplicate). Warning for each ignored one if asked.
+	void GetHiddenIds(const FUIWidgetEntry& Entry, TArray<FName>& OutIds, bool bLogIgnored) const;
+
+	// Adds (+1) or removes (-1) one hiding on each usable id of Entry.HideWhileOpen, then refreshes their visibility.
+	void ChangeUIHiding(const FUIWidgetEntry& Entry, int32 Delta);
+
 	bool HasOpenPausingUI() const;
 
 	// Handler bound to ToggleAction (void: payload delegate signature)
@@ -358,6 +371,9 @@ private:
 
 	// Ids of the widgets currently open
 	TSet<FName> OpenUIIds;
+
+	// Per id, how many open entries hide it (HideWhileOpen). Independent of the widget: one created later is born Collapsed.
+	TMap<FName, int32> UIHideCounts;
 
 	// Ids of the created widgets whose entry has bPausesGame
 	TSet<FName> PausingUIIds;

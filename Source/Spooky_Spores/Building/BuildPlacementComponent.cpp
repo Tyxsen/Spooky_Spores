@@ -3,13 +3,11 @@
 
 #include "Building/BuildPlacementComponent.h"
 
-#include "Base/BaseZone.h"
-#include "Base/BaseZoneSubsystem.h"
 #include "Building/BuildGrid.h"
 #include "Building/Building.h"
 #include "Building/BuildingCatalog.h"
-#include "Components/BoxComponent.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -192,27 +190,52 @@ bool UBuildPlacementComponent::BeginPlacement(FName Id, ABuilding* BuildingToMov
 		return false;
 	}
 
-	// A previous ghost (another entry selected while placing) goes first
+	// A previous ghost (another entry selected while placing) goes first, and a building still being moved is released
 	DestroyGhost();
+	ClearMovingTint();
 
 	SelectedId = Id;
 	QuarterTurns = StartQuarterTurns;
 	MovedBuilding = BuildingToMove;
+	if (MovedBuilding)
+	{
+		MovedBuilding->SetMovingTint(MovingMaterial);
+	}
 
 	SpawnGhost(*Entry);
-	UpdateGhost();
+	// Mode first: the first refusal is announced by UpdateGhost, and the banner shows it in Placing only
 	SetMode(EBuildMode::Placing);
+	UpdateGhost();
 	return true;
 }
 
 void UBuildPlacementComponent::EndPlacement()
 {
 	DestroyGhost();
+	ClearMovingTint();
 
 	SelectedId = NAME_None;
 	QuarterTurns = 0;
 	MovedBuilding = nullptr;
+	SetGhostRefusal(EBuildRefusal::None);
 	SetMode(EBuildMode::Browsing);
+}
+
+void UBuildPlacementComponent::ClearMovingTint()
+{
+	// IsValid: the building may have been destroyed while it was being moved
+	if (IsValid(MovedBuilding))
+	{
+		MovedBuilding->SetMovingTint(nullptr);
+	}
+}
+
+void UBuildPlacementComponent::SetGhostRefusal(EBuildRefusal NewRefusal)
+{
+	if (GhostRefusal == NewRefusal) return;
+
+	GhostRefusal = NewRefusal;
+	OnGhostRefusalChanged.Broadcast(GhostRefusal);
 }
 
 void UBuildPlacementComponent::SpawnGhost(const FBuildingEntry& Entry)
@@ -243,26 +266,31 @@ void UBuildPlacementComponent::DestroyGhost()
 
 bool UBuildPlacementComponent::ComputeCursorPose(FTransform& OutPose) const
 {
-	const UWorld* World = GetWorld();
 	const UBuildingSubsystem* Subsystem = GetBuildingSubsystem();
-	const UBaseZoneSubsystem* Zones = World ? World->GetSubsystem<UBaseZoneSubsystem>() : nullptr;
-	const ABaseZone* Zone = Zones ? Zones->GetBaseZone() : nullptr;
 	const FBuildingEntry* Entry = BuildingCatalog ? BuildingCatalog->FindEntry(SelectedId) : nullptr;
 
 	FBuildGrid Grid;
-	if (!Zone || !Entry || !Subsystem || !Subsystem->MakeGrid(Grid)) return false;
+	if (!Entry || !Subsystem || !Subsystem->MakeGrid(Grid)) return false;
 
 	FVector Origin;
 	FVector Direction;
 	if (!GetCursorRay(Origin, Direction)) return false;
 
-	// Horizontal plane at the height of the base zone (same "flat ground" assumption as the management camera)
-	if (FMath::IsNearlyZero(Direction.Z)) return false;
+	// Nothing under the cursor (sky, off the map): no pose, no fallback plane
+	FHitResult Hit;
+	if (!Subsystem->TraceGround(Origin, Origin + Direction * BuildPlacementTraceLength, Hit)) return false;
 
-	const double Distance = (Zone->GetZoneBox()->GetComponentLocation().Z - Origin.Z) / Direction.Z;
-	if (Distance < 0.0) return false;
+	OutPose = Grid.SnapPose(Entry->FootprintCells, QuarterTurns, Hit.ImpactPoint);
 
-	OutPose = Grid.SnapPose(Entry->FootprintCells, QuarterTurns, Origin + Direction * Distance);
+	// Seated on the highest of the 4 corners; no ground under any of them keeps the height of the hit
+	double MaxGroundHeight = 0.0;
+	double GroundHeightSpread = 0.0;
+	if (Subsystem->GetGroundUnderFootprint(SelectedId, OutPose, MaxGroundHeight, GroundHeightSpread))
+	{
+		FVector Location = OutPose.GetLocation();
+		Location.Z = MaxGroundHeight;
+		OutPose.SetLocation(Location);
+	}
 	return true;
 }
 
@@ -275,13 +303,16 @@ void UBuildPlacementComponent::UpdateGhost()
 	if (!Subsystem || !ComputeCursorPose(Pose))
 	{
 		Ghost->SetActorHiddenInGame(true);
+		SetGhostRefusal(EBuildRefusal::None);
 		return;
 	}
 
 	Ghost->SetActorHiddenInGame(false);
 	Ghost->SetActorTransform(Pose);
 	// Green for a valid place; the stock does not colour the ghost (CanPlace does not check it)
-	Ghost->SetPreviewState(Subsystem->CanPlace(SelectedId, Pose, MovedBuilding) == EBuildRefusal::None);
+	const EBuildRefusal Refusal = Subsystem->CanPlace(SelectedId, Pose, MovedBuilding);
+	Ghost->SetPreviewState(Refusal == EBuildRefusal::None);
+	SetGhostRefusal(Refusal);
 }
 
 ABuilding* UBuildPlacementComponent::FindBuildingUnderCursor() const

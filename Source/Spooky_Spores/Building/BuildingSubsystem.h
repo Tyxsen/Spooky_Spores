@@ -12,6 +12,7 @@ class AResourceDrop;
 class UBuildingCatalog;
 class UTexture2D;
 struct FBuildGrid;
+struct FHitResult;
 
 // Why a building cannot be placed. NotEnoughResources is only returned by TryPlace (CanPlace checks the place, not the stock).
 UENUM(BlueprintType)
@@ -22,7 +23,9 @@ enum class EBuildRefusal : uint8
 	OnLockedPath,
 	Occupied,
 	BlockedByActor,
-	NotEnoughResources
+	NotEnoughResources,
+	// Added last: the values above are used by Blueprints. The ground under the footprint is too uneven (MaxGroundHeightDelta).
+	TooSteep
 };
 
 // One resource of a cost: what is needed and what the player owns (hotbar + inventory).
@@ -111,8 +114,9 @@ public:
 
 	// Checks the place only: OutOfZone (a cell centre is outside the base zone, or no zone / unknown id), OnLockedPath (a cell
 	// centre is closer than PathLockHalfWidth, 2D, to an enemy path), Occupied (a registered building covers a cell, Ignored
-	// excepted), BlockedByActor (a pawn overlaps the footprint). None if the place is valid. The cost is not checked here.
-	// Pose: centre of the footprint, its yaw gives the quarter turns (relative to the zone).
+	// excepted), BlockedByActor (a pawn overlaps the footprint), TooSteep (tested last: the ground under the footprint corners
+	// spreads over more than MaxGroundHeightDelta; no ground found = not refused). None if the place is valid. The cost is not checked here.
+	// Pose: centre of the footprint, its yaw gives the quarter turns (relative to the zone). Its Z only centres the ground search.
 	UFUNCTION(BlueprintPure, Category = "Building")
 	EBuildRefusal CanPlace(FName Id, FTransform Pose, ABuilding* Ignored = nullptr) const;
 
@@ -151,7 +155,19 @@ public:
 	// Grid of the base zone (also used by the placement preview to snap to the same cells). False if there is no valid zone or no catalog.
 	bool MakeGrid(FBuildGrid& OutGrid) const;
 
+	// Visibility line trace that ignores every ABuilding and every APawn on its way (retried after each one, 8 times at most).
+	// False if nothing else is hit. The one trace of the ground: the placement preview and the rules both use it.
+	bool TraceGround(const FVector& From, const FVector& To, FHitResult& OutHit) const;
+
+	// Ground under the 4 corners of the footprint of entry Id centred on Pose (vertical traces, +- GroundTraceHalfRange around Pose's Z).
+	// OutMaxHeight = highest ground found, OutHeightSpread = highest - lowest. A corner without ground is ignored; false, outputs untouched,
+	// if no corner found any (or no grid, unknown id).
+	bool GetGroundUnderFootprint(FName Id, const FTransform& Pose, double& OutMaxHeight, double& OutHeightSpread) const;
+
 private:
+	// Pose with its Z set to the highest ground under the footprint (unchanged if there is none).
+	FTransform SeatOnGround(FName Id, const FTransform& Pose) const;
+
 	int32 GetOwned(EResourceType Type) const;
 
 	// Cost lines of Cost (amounts > 0 only) with what the player owns.

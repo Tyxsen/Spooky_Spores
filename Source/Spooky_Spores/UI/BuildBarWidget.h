@@ -46,6 +46,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Building|UI")
 	FName GetSelectedBuildingId() const;
 
+	// Banner text of a refusal: one distinct text per refusal the ghost can show, empty for None and NotEnoughResources.
+	UFUNCTION(BlueprintPure, Category = "Building|UI")
+	FText GetRefusalText(EBuildRefusal Refusal) const;
+
+	// "<key>: demolish" with the committed key of the BuildDemolish row (follows the remapping). Empty outside Browsing, without
+	// key bindings, or when the row has no key with a display name.
+	UFUNCTION(BlueprintPure, Category = "Building|UI")
+	FText GetDemolishHint() const;
+
 protected:
 	// Rebinds after RemoveFromParent + AddToViewport (NativeDestruct unbinds)
 	virtual void NativeConstruct() override;
@@ -66,7 +75,15 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Building|UI")
 	void OnBuildModeChanged(EBuildMode NewMode);
 
+	// Placing: the reason why the ghost is refused changed (None = placeable). The Blueprint shows GetRefusalText(Refusal) in the banner,
+	// in Placing only. Called at every change: it must not create widgets.
+	UFUNCTION(BlueprintImplementableEvent, Category = "Building|UI")
+	void OnGhostRefusalChanged(EBuildRefusal Refusal);
+
 private:
+	UFUNCTION()
+	void HandleGhostRefusalChanged(EBuildRefusal Refusal);
+
 	UFUNCTION()
 	void HandleResourceChanged(EResourceType Type, int32 NewCount);
 

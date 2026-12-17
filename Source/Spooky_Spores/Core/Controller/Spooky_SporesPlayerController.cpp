@@ -271,6 +271,12 @@ bool ASpooky_SporesPlayerController::IsUIOpen(FName Id) const
 	return OpenUIIds.Contains(Id);
 }
 
+bool ASpooky_SporesPlayerController::IsUIHidden(FName Id) const
+{
+	const int32* Count = UIHideCounts.Find(Id);
+	return Count && *Count > 0;
+}
+
 bool ASpooky_SporesPlayerController::OpenInventoryOnTab(EInventoryTab Tab)
 {
 	if (!OpenUI(InventoryScreenId)) return false;
@@ -471,12 +477,21 @@ bool ASpooky_SporesPlayerController::SetUIOpen(FName Id, bool bOpen)
 				UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s': UI '%s' did not push its input context '%s' (already on the stack); it will not pop it"), *GetNameSafe(this), *Id.ToString(), *GetNameSafe(Context));
 			}
 		}
-		Widget->SetVisibility(ESlateVisibility::Visible);
+		// Visible unless another open entry hides it
+		ApplyUIVisibility(Id);
+		if (Entry)
+		{
+			ChangeUIHiding(*Entry, 1);
+		}
 	}
 	else
 	{
 		OpenUIIds.Remove(Id);
-		Widget->SetVisibility(ESlateVisibility::Collapsed);
+		ApplyUIVisibility(Id);
+		if (Entry)
+		{
+			ChangeUIHiding(*Entry, -1);
+		}
 		// Only the entry whose push succeeded owns the context
 		if (Context && PushedContextIds.Remove(Id) > 0)
 		{
@@ -525,6 +540,41 @@ bool ASpooky_SporesPlayerController::SetUIOpen(FName Id, bool bOpen)
 
 	OnUIOpenChanged.Broadcast(Id, bOpen);
 	return true;
+}
+
+void ASpooky_SporesPlayerController::ApplyUIVisibility(FName Id)
+{
+	const TObjectPtr<UUserWidget>* Widget = UIWidgets.Find(Id);
+	if (!Widget || !*Widget) return;
+
+	(*Widget)->SetVisibility(OpenUIIds.Contains(Id) && !IsUIHidden(Id) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+}
+
+void ASpooky_SporesPlayerController::GetHiddenIds(const FUIWidgetEntry& Entry, TArray<FName>& OutIds, bool bLogIgnored) const
+{
+	for (const FName& HiddenId : Entry.HideWhileOpen)
+	{
+		if (HiddenId.IsNone() || HiddenId == Entry.Id || !FindUIEntry(HiddenId))
+		{
+			UE_CLOG(bLogIgnored, LogSpooky_Spores, Warning, TEXT("'%s': UI '%s' ignores '%s' in HideWhileOpen (empty, itself, or not a valid entry)"), *GetNameSafe(this), *Entry.Id.ToString(), *HiddenId.ToString());
+			continue;
+		}
+		OutIds.AddUnique(HiddenId);
+	}
+}
+
+void ASpooky_SporesPlayerController::ChangeUIHiding(const FUIWidgetEntry& Entry, int32 Delta)
+{
+	// Logged on opening only: closing runs the same filter on the same entry
+	TArray<FName> HiddenIds;
+	GetHiddenIds(Entry, HiddenIds, Delta > 0);
+
+	for (const FName& HiddenId : HiddenIds)
+	{
+		int32& Count = UIHideCounts.FindOrAdd(HiddenId);
+		Count = FMath::Max(0, Count + Delta);
+		ApplyUIVisibility(HiddenId);
+	}
 }
 
 bool ASpooky_SporesPlayerController::HasOpenPausingUI() const

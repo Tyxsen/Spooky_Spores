@@ -27,6 +27,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBuildModeChanged, EBuildMode, New
 // The building under the cursor changed in repair mode: bShown false = none (or the mode was left), the view is then empty.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRepairHoverChanged, const FRepairView&, View, bool, bShown);
 
+// The reason why the ghost cannot be placed changed (None = it can, or there is no ghost under the cursor).
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostRefusalChanged, EBuildRefusal, Refusal);
+
 /**
  * State machine of the construction in the management view: Browsing (the bar is shown) -> Placing (a ghost follows the cursor
  * on the build grid) -> back to Browsing; or Repairing (every building tinted green to red by its health, click = repair). Created by the player controller, which activates it while the view is open and
@@ -47,6 +50,10 @@ public:
 
 	// Id of the entry being placed (or of the building being moved), NAME_None in Browsing.
 	FName GetSelectedId() const { return SelectedId; }
+
+	// Why the ghost is refused at its current pose (CanPlace; never NotEnoughResources, the stock does not colour the ghost).
+	// None while not placing, without a pose under the cursor, or on a valid place.
+	EBuildRefusal GetGhostRefusal() const { return GhostRefusal; }
 
 	// One view per catalog entry (the subsystem's GetBarViews). Empty without catalog.
 	TArray<FBuildingSlotView> GetBarViews() const;
@@ -113,11 +120,18 @@ private:
 	void SpawnGhost(const FBuildingEntry& Entry);
 	void DestroyGhost();
 
-	// Snapped pose under the cursor: the ray meets the horizontal plane of the base zone, then the cell grid. False without cursor, zone or grid.
+	// Pose under the cursor: the ray hits the ground (UBuildingSubsystem::TraceGround), the point is snapped to the cell grid, and the
+	// height is the highest ground under the footprint corners (yaw only, no tilt). False without cursor, grid or ground under the cursor.
 	bool ComputeCursorPose(FTransform& OutPose) const;
 
-	// Moves the ghost to the cursor pose and colours it (green = CanPlace None). Hidden when the cursor is off the plane.
+	// Moves the ghost to the cursor pose and colours it (green = CanPlace None). Hidden when the ray hits no ground.
 	void UpdateGhost();
+
+	// Stores the refusal of the ghost and announces it when it changes.
+	void SetGhostRefusal(EBuildRefusal NewRefusal);
+
+	// Removes the moving overlay from the building being moved, if it still exists.
+	void ClearMovingTint();
 
 	// Real building under the cursor (Visibility trace), nullptr if none. A ghost has no collision, so it is never found.
 	ABuilding* FindBuildingUnderCursor() const;
@@ -131,6 +145,10 @@ public:
 	// Fired at every change of mode (the bar hides itself in Placing).
 	UPROPERTY(BlueprintAssignable, Category = "Building")
 	FOnBuildModeChanged OnModeChanged;
+
+	// Fired once per change of the ghost's refusal (the Blueprint shows the reason; it never creates a widget here).
+	UPROPERTY(BlueprintAssignable, Category = "Building")
+	FOnGhostRefusalChanged OnGhostRefusalChanged;
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Building")
@@ -147,6 +165,10 @@ protected:
 	// Overlay of the ghost on an invalid place.
 	UPROPERTY(EditAnywhere, Category = "Building|Ghost")
 	TObjectPtr<UMaterialInterface> GhostInvalidMaterial = nullptr;
+
+	// Overlay of the building being moved (MI_BuildingMoving, grey). Not a real transparency: the building's own material stays opaque.
+	UPROPERTY(EditAnywhere, Category = "Building|Ghost")
+	TObjectPtr<UMaterialInterface> MovingMaterial = nullptr;
 
 	// Overlay of the buildings in repair mode: a material with a scalar parameter "HealthRatio" (1 = full health, green; 0 = red).
 	UPROPERTY(EditAnywhere, Category = "Building|Repair")
@@ -165,6 +187,9 @@ private:
 
 	// Quarter turns of the next pose, relative to the zone (0..3).
 	int32 QuarterTurns = 0;
+
+	// Refusal of the ghost as last announced.
+	EBuildRefusal GhostRefusal = EBuildRefusal::None;
 
 	// The placement ghost (Placing only).
 	UPROPERTY()

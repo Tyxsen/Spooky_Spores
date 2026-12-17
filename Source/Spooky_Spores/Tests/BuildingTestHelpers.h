@@ -22,6 +22,14 @@
 // - UTestCountingPlacement + ATestRoutingController: the controller's BuildPlacement component is swapped (FObjectInitializer constructor) for one
 //   that counts the four forwarded inputs.
 //
+// Pass 14d (ground; written from docs/specs/14d.md and the public headers only, no .cpp was read):
+// - ATestBuildingGround: the terrain of a test, a set of thick box slabs whose top heights can be set. The placement no longer falls back on the
+//   plane of the zone box (the cursor ray must meet something), so every FRig has a flat floor (slab 0, top 0, half-size 5000) by default.
+//   BuildingRepairSpec, BuildRepairModeSpec and SaveBuildingSpec build their rig through FRig::Init: they get that floor too (a flat floor at
+//   Z = 0 leaves their poses unchanged).
+// - UTestBuildingCatalog::SetGround, UTestBuildPlacementComponent::SetMovingMaterial / PointAlong (oblique ray),
+//   UTestGhostRefusalListener, UTestBuildBarWidget intercepts OnGhostRefusalChanged.
+//
 // Names of the BuildingTest namespace are prefixed by the domain on purpose: the unity build shares anonymous namespaces and statics.
 
 #pragma once
@@ -78,6 +86,105 @@ public:
 		PathLockHalfWidth = InPathLockHalfWidth;
 		OverlapHalfHeight = InOverlapHalfHeight;
 	}
+
+	// Pass 14d: the two settings of the ground rules (spec: MaxGroundHeightDelta, GroundTraceHalfRange).
+	void SetGround(float InMaxGroundHeightDelta, float InGroundTraceHalfRange)
+	{
+		MaxGroundHeightDelta = InMaxGroundHeightDelta;
+		GroundTraceHalfRange = InGroundTraceHalfRange;
+	}
+};
+
+// Pass 14d: the terrain of a test. Thick static box slabs (BlockAll: they block the Visibility channel), each with a settable top height.
+// Slab 0 is the flat floor the rig creates. Where slabs overlap, a vertical trace from above meets the highest top first.
+UCLASS(NotBlueprintable, NotPlaceable, Transient, HideDropdown)
+class ATestBuildingGround : public AActor
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	ATestBuildingGround()
+	{
+		SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("BuildingTestGroundRoot")));
+	}
+
+	// A slab centred on (CenterX, CenterY), half-sizes HalfX / HalfY, whose top face is at Z = Top. Returns its index.
+	int32 AddSlab(double CenterX, double CenterY, double HalfX, double HalfY, double Top)
+	{
+		UBoxComponent* Box = NewObject<UBoxComponent>(this, NAME_None, RF_Transient);
+		Box->SetBoxExtent(FVector(HalfX, HalfY, HalfThickness()));
+		Box->SetCollisionProfileName(TEXT("BlockAll"));
+		Box->SetCanEverAffectNavigation(false);
+		Box->SetupAttachment(GetRootComponent());
+		Box->SetRelativeLocation(FVector(CenterX, CenterY, Top - HalfThickness()));
+		Box->RegisterComponent();
+		return Slabs.Add(Box);
+	}
+
+	// A band of terrain: every X in [MinX, MaxX], whatever Y.
+	int32 AddBand(double MinX, double MaxX, double Top)
+	{
+		return AddSlab((MinX + MaxX) * 0.5, 0.0, (MaxX - MinX) * 0.5, 5000.0, Top);
+	}
+
+	void SetTop(int32 Index, double Top)
+	{
+		const FVector Location = Slabs[Index]->GetComponentLocation();
+		Slabs[Index]->SetWorldLocation(FVector(Location.X, Location.Y, Top - HalfThickness()));
+	}
+
+	// A disabled slab is not there for any trace.
+	void SetEnabled(int32 Index, bool bEnabled)
+	{
+		Slabs[Index]->SetCollisionEnabled(bEnabled ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	}
+
+private:
+	static double HalfThickness() { return 400.0; }
+
+// -----------PROPERTIES-----------
+private:
+	UPROPERTY()
+	TArray<TObjectPtr<UBoxComponent>> Slabs;
+};
+
+// Pass 14d (review): records, at the moment OnGhostRefusalChanged arrives, the mode the component reports (what a widget reading GetMode would see).
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestRefusalModeListener : public UObject
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	UFUNCTION()
+	void HandleGhostRefusal(EBuildRefusal Refusal)
+	{
+		Refusals.Add(Refusal);
+		ModesAtCall.Add(Placement.IsValid() ? Placement->GetMode() : EBuildMode::Browsing);
+	}
+
+// -----------PROPERTIES-----------
+public:
+	TWeakObjectPtr<UBuildPlacementComponent> Placement;
+	TArray<EBuildRefusal> Refusals;
+	TArray<EBuildMode> ModesAtCall;
+};
+
+// Pass 14d: records OnGhostRefusalChanged (a dynamic delegate can only call a UFUNCTION).
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestGhostRefusalListener : public UObject
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	UFUNCTION()
+	void HandleGhostRefusal(EBuildRefusal Refusal) { Refusals.Add(Refusal); }
+
+// -----------PROPERTIES-----------
+public:
+	TArray<EBuildRefusal> Refusals;
 };
 
 UCLASS(NotBlueprintable, NotPlaceable, Transient, HideDropdown)
@@ -141,11 +248,24 @@ public:
 	// Pass 14c. Call before RegisterComponent too (the overlay material of the repair mode, a protected setting).
 	void SetHealthOverlay(UMaterialInterface* InHealthOverlay) { HealthOverlayMaterial = InHealthOverlay; }
 
-	// The cursor is over the world point (X, Y): a ray straight down from 1000 uu above it. Whatever height the base plane has, it meets it there.
+	// Pass 14d. The overlay of the building being moved (a protected setting). Call before RegisterComponent too.
+	void SetMovingMaterial(UMaterialInterface* InMoving) { MovingMaterial = InMoving; }
+
+	// The cursor is over the world point (X, Y): a ray straight down from 1000 uu above it. It meets the ground (the first non building,
+	// non pawn thing) under that point.
 	void PointAt(double X, double Y)
 	{
 		bHasCursor = true;
 		RayOrigin = FVector(X, Y, 1000.0);
+		RayDirection = FVector(0.0, 0.0, -1.0);
+	}
+
+	// Pass 14d: an oblique (or any) ray.
+	void PointAlong(const FVector& Origin, const FVector& Direction)
+	{
+		bHasCursor = true;
+		RayOrigin = Origin;
+		RayDirection = Direction.GetSafeNormal();
 	}
 
 	// No cursor (the mouse is outside the viewport).
@@ -159,7 +279,7 @@ protected:
 			return false;
 		}
 		OutOrigin = RayOrigin;
-		OutDirection = FVector(0.0, 0.0, -1.0);
+		OutDirection = RayDirection;
 		return true;
 	}
 
@@ -168,6 +288,7 @@ private:
 	// Not UPROPERTY on purpose: plain test state.
 	bool bHasCursor = false;
 	FVector RayOrigin = FVector::ZeroVector;
+	FVector RayDirection = FVector(0.0, 0.0, -1.0);
 };
 
 UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
@@ -301,6 +422,12 @@ public:
 				Modes.Add(*static_cast<const EBuildMode*>(Parms));
 				return;
 			}
+			if (Function->GetFName() == FName(TEXT("OnGhostRefusalChanged")))
+			{
+				// Pass 14d: one parameter (EBuildRefusal Refusal), at offset 0.
+				GhostRefusals.Add(*static_cast<const EBuildRefusal*>(Parms));
+				return;
+			}
 			if (Function->GetFName() == FName(TEXT("OnRepairHoverChanged")))
 			{
 				// Pass 14c. Same layout as the UHT parameter block: (const FRepairView& View, bool bShown).
@@ -331,6 +458,8 @@ public:
 	// Pass 14c: the events OnRepairHoverChanged received (parallel arrays).
 	TArray<FRepairView> HoverViews;
 	TArray<bool> HoverShown;
+	// Pass 14d: the refusals the OnGhostRefusalChanged event received, in order.
+	TArray<EBuildRefusal> GhostRefusals;
 };
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -350,6 +479,9 @@ namespace BuildingTest
 	constexpr float CellSizeUU = 100.0f;
 	constexpr float PathLockUU = 300.0f;
 	constexpr float OverlapHalfHeightUU = 100.0f;
+	// Pass 14d: the values of the spec (MaxGroundHeightDelta 40, GroundTraceHalfRange 500). Tests of the exact threshold set their own (SetGround).
+	constexpr float MaxGroundDeltaUU = 40.0f;
+	constexpr float GroundTraceHalfRangeUU = 500.0f;
 
 	inline FTransform At(double X, double Y, double YawDegrees = 0.0, double Z = 0.0)
 	{
@@ -413,6 +545,7 @@ namespace BuildingTest
 	{
 		UTestBuildingCatalog* Catalog = NewObject<UTestBuildingCatalog>(GetTransientPackage());
 		Catalog->SetGrid(CellSizeUU, PathLockUU, OverlapHalfHeightUU);
+		Catalog->SetGround(MaxGroundDeltaUU, GroundTraceHalfRangeUU);
 		const TSubclassOf<ABuilding> Class = ABuilding::StaticClass();
 		Catalog->AddEntry(MakeEntry(Wall(), Class, Cost({ { EResourceType::Wood, 2 } })));
 		Catalog->AddEntry(MakeEntry(Wide(), Class, Cost({ { EResourceType::Wood, 1 } }), FIntPoint(2, 1)));
@@ -434,9 +567,11 @@ namespace BuildingTest
 		UHotbarSubsystem* Hotbar = nullptr;
 		UBaseInventorySubsystem* Inventory = nullptr;
 		TStrongObjectPtr<UTestBuildingCatalog> Catalog;
+		// Pass 14d: the terrain (slab 0 = flat floor at Z = 0). Null when Init was told not to build one.
+		ATestBuildingGround* Ground = nullptr;
 
 		bool Init(FAutomationTestBase& Test, UWorld* InWorld, const FTransform& ZoneTransform = FTransform::Identity,
-			bool bWithZone = true, TSubclassOf<AResourceDrop> RefundClass = nullptr)
+			bool bWithZone = true, TSubclassOf<AResourceDrop> RefundClass = nullptr, bool bWithGround = true)
 		{
 			World = InWorld;
 			Buildings = World != nullptr ? World->GetSubsystem<UBuildingSubsystem>() : nullptr;
@@ -463,12 +598,35 @@ namespace BuildingTest
 				// Applied after the spawn so that rotation is certainly part of the component transform (same as BaseZoneWorldSpec).
 				Zone->SetActorTransform(ZoneTransform);
 			}
+			Ground = nullptr;
+			if (bWithGround)
+			{
+				FActorSpawnParameters GroundParams;
+				GroundParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				Ground = World->SpawnActor<ATestBuildingGround>(ATestBuildingGround::StaticClass(), FTransform::Identity, GroundParams);
+				if (!Test.TestNotNull(TEXT("harness: the test ground spawned"), Ground))
+				{
+					return false;
+				}
+				Ground->AddSlab(0.0, 0.0, 5000.0, 5000.0, 0.0);
+				// The floor must be seen by a Visibility trace right away (physics scene ready), otherwise nothing below proves anything.
+				FHitResult Hit;
+				const bool bHit = World->LineTraceSingleByChannel(Hit, FVector(0.0, 0.0, 500.0), FVector(0.0, 0.0, -500.0), ECC_Visibility);
+				// If this fails with another actor (e.g. the zone box blocks Visibility), the production ground trace would be lifted by it too.
+				if (!Test.TestTrue(*FString::Printf(TEXT("harness: a Visibility trace straight down meets the flat floor at Z = 0 (hit %s at Z %.1f)"),
+					Hit.GetActor() != nullptr ? *Hit.GetActor()->GetName() : TEXT("nothing"), Hit.ImpactPoint.Z),
+					bHit && Hit.GetActor() == Ground && FMath::Abs(Hit.ImpactPoint.Z) < 0.01))
+				{
+					return false;
+				}
+			}
 			return true;
 		}
 
 		void Reset()
 		{
 			Catalog.Reset();
+			Ground = nullptr;
 			Zone = nullptr;
 			Buildings = nullptr;
 			Hotbar = nullptr;
@@ -652,6 +810,18 @@ namespace BuildingTest
 	inline void ExpectMode(FAutomationTestBase& Test, const FString& What, EBuildMode Actual, EBuildMode Expected)
 	{
 		Test.TestTrue(FString::Printf(TEXT("%s: expected mode %s, got %s"), *What, ModeName(Expected), ModeName(Actual)), Actual == Expected);
+	}
+
+	// Pass 14d. A 1x1 footprint centred on PoseX has its corners at PoseX -50 and PoseX +50: a 60 uu wide band at [PoseX + 10, PoseX + 70] lifts
+	// the east corners to Top and leaves the west ones on the floor (a ledge under the footprint). Poses of one test must be at least 200 apart.
+	inline int32 RaiseEastOf(ATestBuildingGround* Ground, double PoseX, double Top)
+	{
+		return Ground->AddBand(PoseX + 10.0, PoseX + 70.0, Top);
+	}
+
+	inline void ExpectGroundHeight(FAutomationTestBase& Test, const FString& What, double Actual, double Expected, double Tolerance = 0.05)
+	{
+		Test.TestTrue(FString::Printf(TEXT("%s: expected %.3f, got %.3f"), *What, Expected, Actual), FMath::Abs(Actual - Expected) <= Tolerance);
 	}
 }
 

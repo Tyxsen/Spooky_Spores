@@ -56,6 +56,8 @@ public:
 	float GetCellSize() const { return CellSize; }
 	float GetPathLockHalfWidth() const { return PathLockHalfWidth; }
 	float GetOverlapHalfHeight() const { return OverlapHalfHeight; }
+	float GetMaxGroundHeightDelta() const { return MaxGroundHeightDelta; }
+	float GetGroundTraceHalfRange() const { return GroundTraceHalfRange; }
 
 // -----------PROPERTIES-----------
 protected:
@@ -73,4 +75,13 @@ protected:
 	// Half-height of the box that looks for pawns on a footprint, in uu.
 	UPROPERTY(EditAnywhere, Category = "Building|Grid", meta = (ClampMin = "1.0", Units = "cm"))
 	float OverlapHalfHeight = 100.0f;
+
+	// Largest gap allowed between the highest and the lowest ground under the 4 corners of a footprint, in uu. Above it the place is
+	// refused (TooSteep). Provisional value.
+	UPROPERTY(EditAnywhere, Category = "Building|Grid", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxGroundHeightDelta = 40.0f;
+
+	// The ground under a corner is searched this far above and below the height of the pose, in uu.
+	UPROPERTY(EditAnywhere, Category = "Building|Grid", meta = (ClampMin = "1.0", Units = "cm"))
+	float GroundTraceHalfRange = 500.0f;
 };

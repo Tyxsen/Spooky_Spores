@@ -23,7 +23,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/BuildingTestHelpers.h"
+#include "Tests/KeyBindingsTestHelpers.h"
+#include "Tests/SettingsTestHelpers.h"
 #include "Tests/AutomationCommon.h"
+#include "InputCoreTypes.h"
 #include "UI/PlayerUIWidget.h"
 #include "UI/UIWidgetEntry.h"
 
@@ -50,12 +53,55 @@ BEGIN_DEFINE_SPEC(FBuildBarWidgetSpec, "SpookySpores.Building.BarWidget",
 	BuildingTest::FRig Base;
 	// Everything created by a test is kept alive until AfterEach.
 	TArray<TStrongObjectPtr<UObject>> Keep;
+	// Pass 14d (demolish hint): a game instance with the real key bindings subsystem, initialised with a test catalog on a unique slot.
+	FSettingsTestGameInstance GameInstance;
+	KeyBindingsTestPrivate::FFixture KeyFx;
+	KeyBindingsTestPrivate::FRealFileGuard KeyFileGuard;
+	SettingsTestPrivate::FRealSettingsFileGuard SettingsFileGuard;
+	FString SettingsSlot;
+	bool bKeysUp = false;
+	UKeyBindingsSubsystem* Keys = nullptr;
 
 	bool Open();
+	// Open() + a game instance whose key bindings subsystem knows a catalog (with a "BuildDemolish" row on the Delete key, or without it).
+	bool OpenWithKeys(bool bWithDemolishRow);
 	ATestUIPlayerController* SpawnController();
 	UTestBuildBarWidget* MakeWidget(ATestUIPlayerController* Owner);
 
 END_DEFINE_SPEC(FBuildBarWidgetSpec)
+
+bool FBuildBarWidgetSpec::OpenWithKeys(bool bWithDemolishRow)
+{
+	KeyFileGuard.Capture();
+	SettingsFileGuard.Capture();
+	bKeysUp = true;
+	KeyFx.Build();
+	SettingsSlot = SettingsTestPrivate::MakeUniqueSlotName(TEXT("BuildBarHint"));
+	if (!Open() || !TestTrue(TEXT("harness: a game instance was plugged into the world"), GameInstance.Setup(World)))
+	{
+		return false;
+	}
+	// The real settings subsystem of the instance must not write the player's file at teardown: unique slot.
+	FSettingDefinition FovDef;
+	if (USettingsSubsystem* Settings = GameInstance.GetSettings(); Settings != nullptr && SettingsTestPrivate::FindFovDefinition(FovDef))
+	{
+		Settings->InitializeFromDefinitions({ FovDef }, SettingsSlot);
+	}
+	Keys = GameInstance.Instance->GetSubsystem<UKeyBindingsSubsystem>();
+	if (!TestNotNull(TEXT("harness: the game instance has a key bindings subsystem"), Keys))
+	{
+		return false;
+	}
+	if (bWithDemolishRow)
+	{
+		UInputAction* Demolish = KeyFx.NewAction();
+		KeyFx.ImcGameplay->MapKey(Demolish, EKeys::Delete);
+		KeyFx.AddRow(FName(TEXT("BuildDemolish")), true, FText::FromString(TEXT("Construction")),
+			{ KeyBindingsTestPrivate::FFixture::MakeTarget(KeyFx.ImcGameplay, Demolish, EKeys::Delete, KeyBindingsTestPrivate::GroupExploration) });
+	}
+	Keys->InitializeFromCatalog(KeyFx.Catalog, KeyFx.SlotName);
+	return true;
+}
 
 bool FBuildBarWidgetSpec::Open()
 {
@@ -110,14 +156,26 @@ void FBuildBarWidgetSpec::Define()
 		Base.Reset();
 		Wrapper.Reset();
 		World = nullptr;
+		bKeysUp = false;
+		Keys = nullptr;
 	});
 
 	AfterEach([this]()
 	{
 		Keep.Reset();
+		Keys = nullptr;
+		GameInstance.Teardown(); // Deinitialize of the subsystems may write: only to the unique test slots, deleted below
 		Base.Reset();
 		Wrapper.Reset();
 		World = nullptr;
+		if (bKeysUp)
+		{
+			KeyFx.Cleanup();
+			SettingsTestPrivate::DeleteSlot(SettingsSlot);
+			KeyFileGuard.Verify(*this);
+			SettingsFileGuard.Verify(*this);
+			bKeysUp = false;
+		}
 	});
 
 	// Mutation (critical): the widget does not subscribe to OnResourceChanged -> the inventory lines are red; not to OnHotbarChanged -> the
@@ -280,6 +338,133 @@ void FBuildBarWidgetSpec::Define()
 		const int32 HeardAgain = Widget->Modes.Num();
 		TestTrue(TEXT("harness: SelectEntry on the controller again"), Controller->GetBuildPlacement()->SelectEntry(Wall()));
 		TestEqual(TEXT("after NativeConstruct again: the mode event is back"), Widget->Modes.Num(), HeardAgain + 1);
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
+	// Pass 14d (docs/specs/14d.md, removed at merge; spec and public headers only)
+	// ------------------------------------------------------------------------------------------------------------------------------
+
+	// The wording is not asserted (the spec marks it "a valider"): only that each refusal has its own readable text.
+	// Mutation: two refusals share a text (a copy-paste in the switch) -> the distinct line is red; TooSteep has no text (the new enum value falls
+	//           in the default branch) -> its non empty line is red; None or NotEnoughResources shows a text (the banner would show a refusal
+	//           when there is none) -> the last two lines are red.
+	It("GetRefusalText: five distinct non empty texts, nothing for None and NotEnoughResources", [this]()
+	{
+		if (!Open()) { return; }
+		ATestUIPlayerController* Controller = SpawnController();
+		if (Controller == nullptr) { return; }
+		const UTestBuildBarWidget* Widget = MakeWidget(Controller);
+		const TArray<EBuildRefusal> Refusals = { EBuildRefusal::OnLockedPath, EBuildRefusal::OutOfZone, EBuildRefusal::Occupied,
+			EBuildRefusal::BlockedByActor, EBuildRefusal::TooSteep };
+		TSet<FString> Seen;
+		for (const EBuildRefusal Refusal : Refusals)
+		{
+			const FString Name = StaticEnum<EBuildRefusal>()->GetNameStringByValue(static_cast<int64>(Refusal));
+			const FString Text = Widget->GetRefusalText(Refusal).ToString();
+			TestFalse(*FString::Printf(TEXT("%s has a text"), *Name), Text.IsEmpty());
+			TestFalse(*FString::Printf(TEXT("the text of %s ('%s') is not the one of another refusal"), *Name, *Text), Seen.Contains(Text));
+			Seen.Add(Text);
+		}
+		TestTrue(TEXT("None: no text"), Widget->GetRefusalText(EBuildRefusal::None).IsEmpty());
+		TestTrue(TEXT("NotEnoughResources: no text (the cost has its own display)"), Widget->GetRefusalText(EBuildRefusal::NotEnoughResources).IsEmpty());
+	});
+
+	// The relay of the event of the component to the Blueprint (the banner text). The component is driven by hand (its ghost needs a viewport here:
+	// the real refusals are in BuildPlacementSpec).
+	// Mutation: the widget never subscribes -> the first line is red; the relayed value is not the one received (None, or the previous one) -> the
+	//           value lines are red; InitializeForPlayer does not unbind first -> three inits double the events, red; NativeDestruct does not
+	//           unbind -> the "+0" line is red; NativeConstruct does not rebind -> the last line is red.
+	It("OnGhostRefusalChanged: the widget relays each refusal of the placement component to the Blueprint, once, until it is destroyed", [this]()
+	{
+		if (!Open()) { return; }
+		ATestUIPlayerController* Controller = SpawnController();
+		if (Controller == nullptr) { return; }
+		UTestBuildBarWidget* Widget = MakeWidget(Controller);
+		IPlayerUIWidget::Execute_InitializeForPlayer(Widget, Controller, nullptr);
+		IPlayerUIWidget::Execute_InitializeForPlayer(Widget, Controller, nullptr);
+		IPlayerUIWidget::Execute_InitializeForPlayer(Widget, Controller, nullptr);
+		UBuildPlacementComponent* Placement = Controller->GetBuildPlacement();
+
+		const int32 Baseline = Widget->GhostRefusals.Num(); // whether the init announces the current refusal is not judged
+		Placement->OnGhostRefusalChanged.Broadcast(EBuildRefusal::Occupied);
+		if (!TestEqual(TEXT("three inits: one event for one refusal"), Widget->GhostRefusals.Num(), Baseline + 1)) { return; }
+		TestTrue(TEXT("the event carries Occupied"), Widget->GhostRefusals.Last() == EBuildRefusal::Occupied);
+		Placement->OnGhostRefusalChanged.Broadcast(EBuildRefusal::TooSteep);
+		if (!TestEqual(TEXT("a second refusal: a second event"), Widget->GhostRefusals.Num(), Baseline + 2)) { return; }
+		TestTrue(TEXT("the event carries TooSteep"), Widget->GhostRefusals.Last() == EBuildRefusal::TooSteep);
+
+		Widget->CallNativeDestruct();
+		Placement->OnGhostRefusalChanged.Broadcast(EBuildRefusal::OnLockedPath);
+		TestEqual(TEXT("after NativeDestruct: no event"), Widget->GhostRefusals.Num(), Baseline + 2);
+		Widget->CallNativeConstruct();
+		Placement->OnGhostRefusalChanged.Broadcast(EBuildRefusal::OutOfZone);
+		if (!TestEqual(TEXT("after NativeConstruct: the event is back, once"), Widget->GhostRefusals.Num(), Baseline + 3)) { return; }
+		TestTrue(TEXT("and it carries OutOfZone"), Widget->GhostRefusals.Last() == EBuildRefusal::OutOfZone);
+	});
+
+	// The hint is "<key> : demolir" where the key is the committed key of the row "BuildDemolish": the display name of the key is what is checked.
+	// Case sensitive on purpose (FString::Contains ignores the case by default): the remapped key is K, which "demolir" cannot contain.
+	// Mutation (critical): the key is hard-coded (Delete) or read from the default / pending key instead of the committed one -> the remapped
+	//           line is red; the hint is not gated by the mode (shown while placing or repairing, where Delete does nothing) -> the empty lines
+	//           are red; the hint is computed once (at init) -> the remapped line is red; it is empty in Browsing -> the first line is red.
+	It("GetDemolishHint: the key of BuildDemolish in Browsing (the new one after a remap), nothing while Placing or Repairing", [this]()
+	{
+		if (!OpenWithKeys(true)) { return; }
+		ATestUIPlayerController* Controller = SpawnController();
+		if (Controller == nullptr) { return; }
+		UTestBuildBarWidget* Widget = MakeWidget(Controller);
+		IPlayerUIWidget::Execute_InitializeForPlayer(Widget, Controller, nullptr);
+		UBuildPlacementComponent* Placement = Controller->GetBuildPlacement();
+		const FString DeleteName = EKeys::Delete.GetDisplayName().ToString();
+		const FString RemappedName = EKeys::K.GetDisplayName().ToString();
+		if (!TestTrue(TEXT("harness: the two key names are not the same"), DeleteName != RemappedName)) { return; }
+		const auto Hint = [Widget]() { return Widget->GetDemolishHint().ToString(); };
+
+		TestTrue(*FString::Printf(TEXT("Browsing: the hint names the key (%s), got '%s'"), *DeleteName, *Hint()), Hint().Contains(DeleteName, ESearchCase::CaseSensitive));
+
+		TestTrue(TEXT("harness: SelectEntry(Wall)"), Placement->SelectEntry(Wall()));
+		TestTrue(*FString::Printf(TEXT("Placing: no hint, got '%s'"), *Hint()), Hint().IsEmpty());
+		Placement->HandleCancel();
+		TestTrue(TEXT("back to Browsing: the hint is back"), Hint().Contains(DeleteName, ESearchCase::CaseSensitive));
+
+		Placement->SetRepairMode(true);
+		if (!TestTrue(TEXT("harness: Repairing"), Placement->GetMode() == EBuildMode::Repairing)) { return; }
+		TestTrue(*FString::Printf(TEXT("Repairing: no hint, got '%s'"), *Hint()), Hint().IsEmpty());
+		Placement->SetRepairMode(false);
+
+		FText Refusal;
+		if (!TestTrue(TEXT("harness: the row is remapped to K"), Keys->TrySetPendingKey(FName(TEXT("BuildDemolish")), EKeys::K, Refusal) && Keys->SaveAndApply(Refusal))) { return; }
+		const FString Remapped = Hint();
+		TestTrue(*FString::Printf(TEXT("after the remap the hint names the new key (%s), got '%s'"), *RemappedName, *Remapped), Remapped.Contains(RemappedName, ESearchCase::CaseSensitive));
+		TestFalse(TEXT("and no longer the old one"), Remapped.Contains(DeleteName, ESearchCase::CaseSensitive));
+	});
+
+	// Mutation: no subsystem is dereferenced (crash) or the hint shows a placeholder ("??", "None", only " : demolir") -> red.
+	It("GetDemolishHint: empty without a key bindings subsystem", [this]()
+	{
+		AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		if (!Open()) { return; }
+		TestNull(TEXT("harness: this world has no game instance, hence no key bindings subsystem"), World->GetGameInstance());
+		ATestUIPlayerController* Controller = SpawnController();
+		if (Controller == nullptr) { return; }
+		UTestBuildBarWidget* Widget = MakeWidget(Controller);
+		IPlayerUIWidget::Execute_InitializeForPlayer(Widget, Controller, nullptr);
+		ExpectMode(*this, TEXT("harness"), Widget->GetBuildMode(), EBuildMode::Browsing);
+		TestTrue(*FString::Printf(TEXT("Browsing without subsystem: empty, got '%s'"), *Widget->GetDemolishHint().ToString()), Widget->GetDemolishHint().IsEmpty());
+	});
+
+	// Mutation: a row without key shows a placeholder or only the text without a key (" : demolir") -> red.
+	It("GetDemolishHint: empty when the catalog has no BuildDemolish row", [this]()
+	{
+		// GetCommittedKey of an unknown row logs a Warning (never an Error).
+		AddExpectedMessage(TEXT(".*"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		if (!OpenWithKeys(false)) { return; }
+		ATestUIPlayerController* Controller = SpawnController();
+		if (Controller == nullptr) { return; }
+		UTestBuildBarWidget* Widget = MakeWidget(Controller);
+		IPlayerUIWidget::Execute_InitializeForPlayer(Widget, Controller, nullptr);
+		ExpectMode(*this, TEXT("harness"), Widget->GetBuildMode(), EBuildMode::Browsing);
+		TestTrue(*FString::Printf(TEXT("Browsing, row without key: empty, got '%s'"), *Widget->GetDemolishHint().ToString()), Widget->GetDemolishHint().IsEmpty());
 	});
 }
 

@@ -17,6 +17,13 @@
 // drop at the player's feet and the transmission of RefundDropClass (needs a player pawn; the drop itself is covered by BuildingSubsystemSpec),
 // the controller forwarding Confirm / Rotate / Demolish (see ManagementViewSpec: no seam to observe them there), the Repairing mode (pass 14c).
 // Every test lists its mutation: the change of behaviour that must turn it red.
+//
+// Pass 14d (docs/specs/14d.md, removed at merge; spec and public headers only): the pose is no longer read on the plane of the zone box. The cursor
+// ray must meet the terrain (the rig builds a flat floor at Z = 0, ATestBuildingGround, so every test above has its ground; the old "hidden ghost
+// when the cursor is off the plane" is now "when the ray meets nothing"). New tests: Ground (oblique ray, buildings and pawns ignored, ledge:
+// highest corner, no pitch / roll, turned footprint), Moving (overlay of the picked building), GhostRefusal (the last refusal and its event).
+// Not covered: the hidden ghost when the ray meets nothing (no accessor on the ghost in the spec), the destroyed moved building (the pointer
+// stays readable until the GC: no behaviour to observe).
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
@@ -26,6 +33,7 @@
 #include "Tests/BuildingTestHelpers.h"
 #include "Tests/AutomationCommon.h"
 #include "Components/MeshComponent.h"
+#include "Enemies/EnemyPathSpline.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 
@@ -44,6 +52,8 @@ namespace BuildPlacementTest
 		TStrongObjectPtr<UTestBuildModeListener> Listener;
 		TStrongObjectPtr<UMaterial> Valid;
 		TStrongObjectPtr<UMaterial> Invalid;
+		// Pass 14d: the overlay of the building being moved.
+		TStrongObjectPtr<UMaterial> Moving;
 
 		bool Open(FAutomationTestBase& Test, bool bStay = true, bool bActivate = true)
 		{
@@ -60,6 +70,7 @@ namespace BuildPlacementTest
 			}
 			Valid.Reset(NewObject<UMaterial>(GetTransientPackage()));
 			Invalid.Reset(NewObject<UMaterial>(GetTransientPackage()));
+			Moving.Reset(NewObject<UMaterial>(GetTransientPackage()));
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			Owner = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
@@ -89,6 +100,7 @@ namespace BuildPlacementTest
 		{
 			UTestBuildPlacementComponent* Component = NewObject<UTestBuildPlacementComponent>(Owner);
 			Component->SetUp(Base.Catalog.Get(), bStay, Valid.Get(), Invalid.Get());
+			Component->SetMovingMaterial(Moving.Get());
 			Component->RegisterComponent();
 			return Component;
 		}
@@ -98,6 +110,7 @@ namespace BuildPlacementTest
 			Listener.Reset();
 			Valid.Reset();
 			Invalid.Reset();
+			Moving.Reset();
 			Placement = nullptr;
 			Owner = nullptr;
 			Base.Reset();
@@ -554,6 +567,289 @@ void FBuildPlacementSpec::Define()
 		TestTrue(TEXT("the bystander is still there"), IsValid(Bystander));
 		TestEqual(TEXT("touched: nothing refunded"), R.Base.Owned(EResourceType::Wood), 2);
 		TestEqual(TEXT("one building left"), CountReal(R.World), 1);
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
+	// Pass 14d: pose on the terrain
+	// ------------------------------------------------------------------------------------------------------------------------------
+
+	// The floor is raised to Z 300 (above the top of the zone box, whatever its height): the plane of the zone box would be crossed by this ray at
+	// X 450 (plane Z 0) or 350 (plane Z 200) or 550, never at 250.
+	// Mutation (critical): the pose is read where the ray crosses the plane of the zone box (the old behaviour, or a fallback that wins over the
+	//           terrain) -> the cell is not (250, 50), red; the Z of the pose is the one of the plane or 0 -> the Z lines are red; the ray is
+	//           ignored when it is oblique (only a vertical one works) -> no ghost, red.
+	It("Ground: an oblique ray picks the cell under its impact on the terrain, not the one where it crosses the zone plane", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		if (!R.Base.Give(*this, EResourceType::Wood, 2)) { return; }
+		R.Base.Ground->SetTop(0, 300.0);
+		TestTrue(TEXT("harness: SelectEntry(Wall)"), R.Placement->SelectEntry(Wall()));
+		// 45 degrees, from (-450, 50, 1000): it reaches Z 300 at X = -450 + 700 = 250.
+		R.Placement->PointAlong(FVector(-450.0, 50.0, 1000.0), FVector(1.0, 0.0, -1.0));
+		R.Tick();
+		ABuilding* Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the ghost exists"), Ghost)) { return; }
+		ExpectXY(*this, TEXT("the ghost is on the cell under the impact"), Ghost, 250.0, 50.0);
+		ExpectGroundHeight(*this, TEXT("the ghost stands on the terrain (Z 300)"), Ghost->GetActorLocation().Z, 300.0, 0.5);
+
+		R.Placement->HandleConfirm();
+		ABuilding* Built = FindRealAt(R.World, 250.0, 50.0);
+		if (!TestNotNull(TEXT("the building is on the cell under the impact"), Built)) { return; }
+		ExpectGroundHeight(*this, TEXT("the building stands on the terrain (Z 300)"), Built->GetActorLocation().Z, 300.0, 0.5);
+		TestNull(TEXT("and not on the cell of the zone plane"), FindRealAt(R.World, 350.0, 50.0));
+	});
+
+	// Mutation (critical): the cursor trace stops on the buildings -> the ghost over the building is at its roof (Z 150), red; it stops on the
+	//           pawns -> the ghost over the pawn is at its head (Z 88), red.
+	It("Ground: a building or a pawn under the cursor does not lift the ghost, the ray goes through to the terrain", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		ABuilding* Building = SpawnBuilding(R.World, Wall(), FVector(50.0, 50.0, 0.0));
+		if (!TestNotNull(TEXT("harness: building spawned"), Building) || !GiveBuildingBody(*this, Building)) { return; }
+		Building->SetActorScale3D(FVector(3.0, 3.0, 3.0)); // roof at Z 150
+		ATestBuildingPawn* Pawn = R.World->SpawnActor<ATestBuildingPawn>(ATestBuildingPawn::StaticClass(), FTransform(FVector(250.0, -50.0, 0.0)));
+		if (!TestNotNull(TEXT("harness: pawn spawned"), Pawn)) { return; }
+		Pawn->Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block); // head at Z 88, seen by a Visibility trace
+		TestTrue(TEXT("harness: SelectEntry(Wall)"), R.Placement->SelectEntry(Wall()));
+
+		R.Placement->PointAt(50.0, 50.0);
+		R.Tick();
+		ABuilding* Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the ghost exists over the building"), Ghost)) { return; }
+		ExpectXY(*this, TEXT("over the building: the cell"), Ghost, 50.0, 50.0);
+		ExpectGroundHeight(*this, TEXT("over the building: the ghost is at the terrain, not on the roof"), Ghost->GetActorLocation().Z, 0.0);
+
+		R.Placement->PointAt(250.0, -50.0);
+		R.Tick();
+		Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the ghost exists over the pawn"), Ghost)) { return; }
+		ExpectXY(*this, TEXT("over the pawn: the cell"), Ghost, 250.0, -50.0);
+		ExpectGroundHeight(*this, TEXT("over the pawn: the ghost is at the terrain, not on the head"), Ghost->GetActorLocation().Z, 0.0);
+	});
+
+	// A 2x1 at (100, 50): its corners are at X 0 and 200, its centre at X 100. The ledge (30 uu, under the 40 uu limit) starts at X 130.
+	// Mutation (critical): the Z is the one of the cursor impact or of the centre (0) -> the first Z line is red (and the building Z); it is the
+	//           mean or the minimum of the corners -> red; the ghost is tilted to the slope (pitch or roll) -> the rotation line is red; the corners
+	//           are taken on the unturned footprint after a quarter turn -> the turned ghost is at 30 instead of 0, red; the ghost is red on a ledge
+	//           of 30 (a spread under the limit) -> the overlay line is red.
+	It("Ground: on a ledge the ghost and the building stand on the highest corner, level, and a turned footprint measures its own corners", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		if (!R.Base.Give(*this, EResourceType::Wood, 2)) { return; }
+		R.Base.Ground->AddBand(130.0, 5000.0, 30.0);
+		TestTrue(TEXT("harness: SelectEntry(Wide)"), R.Placement->SelectEntry(Wide()));
+
+		R.Placement->PointAt(90.0, 40.0); // on the floor (X < 130), snapped to the pose (100, 50)
+		R.Tick();
+		ABuilding* Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the ghost exists"), Ghost)) { return; }
+		ExpectXY(*this, TEXT("the ghost is on the snapped pose"), Ghost, 100.0, 50.0);
+		ExpectGroundHeight(*this, TEXT("the ghost is at the highest corner (30), not under the cursor (0)"), Ghost->GetActorLocation().Z, 30.0);
+		const FRotator GhostRotation = Ghost->GetActorRotation();
+		TestTrue(*FString::Printf(TEXT("the ghost has no pitch and no roll (got %s)"), *GhostRotation.ToString()),
+			FMath::IsNearlyZero(GhostRotation.Pitch, 0.01) && FMath::IsNearlyZero(GhostRotation.Roll, 0.01));
+		TestTrue(TEXT("a spread of 30 is under the limit: the ghost is green"), OverlayOf(Ghost) == R.Valid.Get());
+
+		R.Placement->HandleConfirm();
+		ABuilding* Built = FindRealAt(R.World, 100.0, 50.0);
+		if (!TestNotNull(TEXT("the building is placed"), Built)) { return; }
+		ExpectGroundHeight(*this, TEXT("the building is at the highest corner"), Built->GetActorLocation().Z, 30.0);
+		const FRotator BuiltRotation = Built->GetActorRotation();
+		TestTrue(*FString::Printf(TEXT("the building has no pitch and no roll (got %s)"), *BuiltRotation.ToString()),
+			FMath::IsNearlyZero(BuiltRotation.Pitch, 0.01) && FMath::IsNearlyZero(BuiltRotation.Roll, 0.01));
+
+		// A quarter turn: the 1x2 at (50, 0) stands on X 0..100, away from the ledge.
+		R.Placement->HandleRotate();
+		R.Tick();
+		Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the turned ghost exists"), Ghost)) { return; }
+		ExpectYaw(*this, TEXT("the ghost is turned"), Ghost, 90.0);
+		ExpectGroundHeight(*this, TEXT("the turned footprint (1x2) does not reach the ledge: the ghost is on the floor"), Ghost->GetActorLocation().Z, 0.0);
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
+	// Pass 14d: the moved building is tinted
+	// ------------------------------------------------------------------------------------------------------------------------------
+
+	// Mutation (critical): the overlay is never put (or put on the ghost instead of the picked building) -> the first lines are red; it is put on
+	//           every building -> the bystander line is red; it is not removed by the drop, by the right click or by Deactivate -> the matching "no
+	//           overlay" line is red; the ghost wears it too -> the ghost line is red.
+	It("Moving: the picked building wears MovingMaterial (the ghost and the others do not) until it is dropped, cancelled or the view closes", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		ABuilding* Picked = SpawnBuilding(R.World, Wall(), FVector(50.0, 50.0, 0.0));
+		ABuilding* Bystander = SpawnBuilding(R.World, Wall(), FVector(250.0, 50.0, 0.0));
+		if (!TestTrue(TEXT("harness: two buildings"), Picked != nullptr && Bystander != nullptr)) { return; }
+		if (!GiveBuildingBody(*this, Picked) || !GiveBuildingBody(*this, Bystander)) { return; }
+		TestNull(TEXT("no overlay before the pick"), OverlayOf(Picked));
+
+		const auto Pick = [this](double X, double Y)
+		{
+			R.Placement->PointAt(X, Y);
+			R.Placement->HandleConfirm();
+		};
+
+		Pick(50.0, 50.0);
+		if (!TestTrue(TEXT("harness: the building is picked (Placing)"), R.Placement->GetMode() == EBuildMode::Placing)) { return; }
+		R.Placement->PointAt(450.0, 350.0);
+		R.Tick();
+		TestTrue(TEXT("the picked building wears the moving material"), OverlayOf(Picked) == R.Moving.Get());
+		TestNull(TEXT("the other building does not"), OverlayOf(Bystander));
+		ABuilding* Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the ghost exists"), Ghost)) { return; }
+		TestTrue(TEXT("the ghost keeps its valid / invalid overlay, not the moving one"), OverlayOf(Ghost) != R.Moving.Get() && OverlayOf(Ghost) != nullptr);
+
+		R.Placement->HandleConfirm(); // dropped on (450, 350)
+		ExpectXY(*this, TEXT("harness: the building was moved"), Picked, 450.0, 350.0);
+		TestNull(TEXT("after the drop: no overlay"), OverlayOf(Picked));
+		TestNull(TEXT("after the drop: the other building is still plain"), OverlayOf(Bystander));
+
+		R.Placement->HandleCancel(); // in case the drop left the component in Placing (stay mode)
+		Pick(450.0, 350.0);
+		if (!TestTrue(TEXT("harness: picked again"), R.Placement->GetMode() == EBuildMode::Placing)) { return; }
+		TestTrue(TEXT("picked again: the overlay is back"), OverlayOf(Picked) == R.Moving.Get());
+		R.Placement->HandleCancel();
+		TestNull(TEXT("after the right click: no overlay"), OverlayOf(Picked));
+		ExpectXY(*this, TEXT("after the right click the building has not moved"), Picked, 450.0, 350.0);
+
+		Pick(450.0, 350.0);
+		if (!TestTrue(TEXT("harness: picked a third time"), R.Placement->GetMode() == EBuildMode::Placing)) { return; }
+		TestTrue(TEXT("picked a third time: the overlay is back"), OverlayOf(Picked) == R.Moving.Get());
+		R.Placement->Deactivate();
+		TestNull(TEXT("after Deactivate (the view closes): no overlay"), OverlayOf(Picked));
+		TestNull(TEXT("the other building was never tinted"), OverlayOf(Bystander));
+	});
+
+	// ------------------------------------------------------------------------------------------------------------------------------
+	// Pass 14d: the refusal of the ghost
+	// ------------------------------------------------------------------------------------------------------------------------------
+
+	// One walk over the five refusals. Terrain: floor + a path along X at Y 349 (locks the cells with Y >= 50), a wall on (250,-250), a pawn on
+	// (-350,-50), a ledge of 100 uu under the east corners of the pose (-150,-250). The cursor passes cells of the same refusal (no event) and of
+	// another (one event).
+	// Mutation (critical): the refusal is not memorised (None everywhere) or is the one of the click instead of the ghost -> the getter lines are
+	//           red; the event is sent at every tick -> the sequence has repeats, red; it is sent at every cell change -> the (250, 50) step
+	//           adds an event, red; it is not sent when the new refusal differs only by the first change (None -> OnLockedPath) -> red;
+	//           TooSteep is reported as another refusal, or the ghost stays green on it -> the last lines are red.
+	It("GhostRefusal: the last refusal of the ghost follows each case and OnGhostRefusalChanged fires once per change, never when it stays the same", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		TStrongObjectPtr<UTestGhostRefusalListener> Heard(NewObject<UTestGhostRefusalListener>(GetTransientPackage()));
+		R.Placement->OnGhostRefusalChanged.AddDynamic(Heard.Get(), &UTestGhostRefusalListener::HandleGhostRefusal);
+		AEnemyPathSpline* Path = EnemyTest::SpawnSpline(R.World, FVector(-2000.0, 349.0, 0.0), FVector(1.0, 0.0, 0.0), 4000.0);
+		ABuilding* Wall250 = SpawnBuilding(R.World, Wall(), FVector(250.0, -250.0, 0.0));
+		ATestBuildingPawn* Pawn = R.World->SpawnActor<ATestBuildingPawn>(ATestBuildingPawn::StaticClass(), FTransform(FVector(-350.0, -50.0, 0.0)));
+		if (!TestTrue(TEXT("harness: path, building and pawn spawned"), Path != nullptr && Wall250 != nullptr && Pawn != nullptr)) { return; }
+		RaiseEastOf(R.Base.Ground, -150.0, 100.0);
+		TestTrue(TEXT("harness: SelectEntry(Wall)"), R.Placement->SelectEntry(Wall()));
+		ExpectRefusal(*this, TEXT("before any cursor"), EBuildRefusal::None, R.Placement->GetGhostRefusal());
+
+		struct FStep
+		{
+			const TCHAR* Label;
+			double X;
+			double Y;
+			EBuildRefusal Expected;
+			int32 EventsAfter;
+		};
+		const FStep Steps[] = {
+			{ TEXT("free cell"), 50.0, -50.0, EBuildRefusal::None, 0 },
+			{ TEXT("locked path"), 50.0, 50.0, EBuildRefusal::OnLockedPath, 1 },
+			{ TEXT("same cell, one more tick"), 50.0, 50.0, EBuildRefusal::OnLockedPath, 1 },
+			{ TEXT("another locked cell"), 250.0, 50.0, EBuildRefusal::OnLockedPath, 1 },
+			{ TEXT("occupied"), 250.0, -250.0, EBuildRefusal::Occupied, 2 },
+			{ TEXT("out of the zone"), 900.0, -50.0, EBuildRefusal::OutOfZone, 3 },
+			{ TEXT("pawn"), -350.0, -50.0, EBuildRefusal::BlockedByActor, 4 },
+			{ TEXT("too steep"), -150.0, -250.0, EBuildRefusal::TooSteep, 5 },
+			{ TEXT("free cell again"), 50.0, -50.0, EBuildRefusal::None, 6 },
+		};
+		for (const FStep& Step : Steps)
+		{
+			R.Placement->PointAt(Step.X, Step.Y);
+			R.Tick(2);
+			ExpectRefusal(*this, Step.Label, Step.Expected, R.Placement->GetGhostRefusal());
+			TestEqual(*FString::Printf(TEXT("%s: events heard so far"), Step.Label), Heard->Refusals.Num(), Step.EventsAfter);
+		}
+
+		const TArray<EBuildRefusal> Expected = { EBuildRefusal::OnLockedPath, EBuildRefusal::Occupied, EBuildRefusal::OutOfZone,
+			EBuildRefusal::BlockedByActor, EBuildRefusal::TooSteep, EBuildRefusal::None };
+		TestTrue(TEXT("the events carry the new refusal, in order"), Heard->Refusals == Expected);
+		ABuilding* Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the ghost exists"), Ghost)) { return; }
+		TestTrue(TEXT("back on a free cell: the ghost is green"), OverlayOf(Ghost) == R.Valid.Get());
+		R.Placement->PointAt(-150.0, -250.0);
+		R.Tick();
+		TestTrue(TEXT("on the steep cell: the ghost is red"), OverlayOf(FindGhost(R.World)) == R.Invalid.Get());
+	});
+
+	// "GetGhostRefusal cache NotEnoughResources (jamais renvoye par CanPlace)": a free cell with no stock is not a refusal of the ghost.
+	// Mutation: the component reports NotEnoughResources when the cost is not owned (the ghost is geometric only) -> the getter line and the event
+	//           line are red.
+	It("GhostRefusal: missing resources on a free cell are not a ghost refusal (None, no event)", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		TStrongObjectPtr<UTestGhostRefusalListener> Heard(NewObject<UTestGhostRefusalListener>(GetTransientPackage()));
+		R.Placement->OnGhostRefusalChanged.AddDynamic(Heard.Get(), &UTestGhostRefusalListener::HandleGhostRefusal);
+		if (!TestEqual(TEXT("harness: the player owns no wood"), R.Base.Owned(EResourceType::Wood), 0)) { return; }
+		TestTrue(TEXT("harness: SelectEntry(Lumber)"), R.Placement->SelectEntry(Lumber()));
+		R.Placement->PointAt(50.0, 50.0);
+		R.Tick(2);
+		ExpectRefusal(*this, TEXT("free cell, no stock"), EBuildRefusal::None, R.Placement->GetGhostRefusal());
+		R.Placement->HandleConfirm(); // refused for the stock
+		R.Tick();
+		ExpectRefusal(*this, TEXT("after the refused click"), EBuildRefusal::None, R.Placement->GetGhostRefusal());
+		TestEqual(TEXT("no event heard"), Heard->Refusals.Num(), 0);
+	});
+
+	// A ray that meets nothing: no ground under the cursor. No fallback on the plane of the zone box (decision of the owner at stop 1).
+	// Control first: with a floor the same cursor shows the ghost (so IsHidden can tell the two apart), here on an OutOfZone cell.
+	// Mutation (critical): a fallback on the plane of ZoneBox places the ghost when the ray meets nothing -> the ghost is visible, red;
+	//           the refusal is not reset when the ghost is hidden -> the None line is red; the ghost is never shown (control) -> red.
+	It("Ground: a ray that meets nothing hides the ghost, with no fallback on the zone plane, and the refusal goes back to None", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		TestTrue(TEXT("harness: SelectEntry(Wall)"), R.Placement->SelectEntry(Wall()));
+		R.Placement->PointAt(900.0, 50.0); // out of the zone: a refusal to be cleared
+		R.Tick(2);
+		ABuilding* Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("control: the ghost exists over a floor"), Ghost)) { return; }
+		TestFalse(TEXT("control: the ghost is shown over a floor"), Ghost->IsHidden());
+		ExpectRefusal(*this, TEXT("control: out of the zone"), EBuildRefusal::OutOfZone, R.Placement->GetGhostRefusal());
+
+		R.Base.Ground->SetEnabled(0, false);
+		for (const double X : { 900.0, 50.0 }) // outside the zone, then right above it (where the zone plane is)
+		{
+			R.Placement->PointAt(X, 50.0);
+			R.Tick(2);
+			Ghost = FindGhost(R.World);
+			TestTrue(*FString::Printf(TEXT("no ground under the cursor at X %.0f: the ghost is hidden (or gone)"), X), Ghost == nullptr || Ghost->IsHidden());
+			ExpectRefusal(*this, FString::Printf(TEXT("no ground at X %.0f"), X), EBuildRefusal::None, R.Placement->GetGhostRefusal());
+		}
+		R.Placement->HandleConfirm();
+		TestEqual(TEXT("a click with no ground places nothing"), CountReal(R.World), 0);
+
+		R.Base.Ground->SetEnabled(0, true);
+		R.Placement->PointAt(50.0, 50.0);
+		R.Tick(2);
+		Ghost = FindGhost(R.World);
+		if (!TestNotNull(TEXT("the ground is back: the ghost exists"), Ghost)) { return; }
+		TestFalse(TEXT("the ground is back: the ghost is shown again"), Ghost->IsHidden());
+	});
+
+	// Spec 5 / review: the mode must already be Placing when the refusal is announced (a widget reads GetMode in its callback).
+	// Mutation (critical): the refusal is announced from the first UpdateGhost, before SetMode(Placing) -> the mode read in the callback is
+	//           Browsing, red; the refusal is not announced at selection when the cursor is already on a refusal -> no event, red.
+	It("GhostRefusal: when the cursor is already on a refusal at selection, the event arrives with the mode already Placing", [this]()
+	{
+		if (!R.Open(*this, true)) { return; }
+		TStrongObjectPtr<UTestRefusalModeListener> Heard(NewObject<UTestRefusalModeListener>(GetTransientPackage()));
+		Heard->Placement = R.Placement;
+		R.Placement->OnGhostRefusalChanged.AddDynamic(Heard.Get(), &UTestRefusalModeListener::HandleGhostRefusal);
+		R.Placement->PointAt(900.0, 50.0); // out of the zone, before any selection
+		TestTrue(TEXT("harness: SelectEntry(Wall)"), R.Placement->SelectEntry(Wall()));
+		R.Tick(2);
+		if (!TestTrue(TEXT("one OutOfZone event"), Heard->Refusals.Num() == 1 && Heard->Refusals[0] == EBuildRefusal::OutOfZone)) { return; }
+		ExpectMode(*this, TEXT("mode read inside the callback"), Heard->ModesAtCall[0], EBuildMode::Placing);
 	});
 }
 

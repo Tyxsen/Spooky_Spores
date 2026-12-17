@@ -74,6 +74,13 @@ void ABuilding::SetHealthTint(UMaterialInterface* OverlayOrNull)
 	MeshComponent->SetOverlayMaterial(HealthTintMaterial);
 }
 
+void ABuilding::SetMovingTint(UMaterialInterface* OverlayOrNull)
+{
+	if (bIsPreview) return;
+
+	MeshComponent->SetOverlayMaterial(OverlayOrNull);
+}
+
 UHealthComponent* ABuilding::GetHealthComponent_Implementation() const
 {
 	return bIsPreview ? nullptr : HealthComponent.Get();

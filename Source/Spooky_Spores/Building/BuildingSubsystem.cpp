@@ -12,6 +12,7 @@
 #include "Components/SplineComponent.h"
 #include "Enemies/Destructible.h"
 #include "Enemies/EnemyPathSpline.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -25,6 +26,9 @@ namespace
 {
 	// Absorbs the float noise of Cost x (1 - ratio) before the rounding up (0.1 x 10 must not cost 2).
 	constexpr double BuildingRepairRoundingTolerance = 1e-4;
+
+	// Most buildings or pawns that a ground trace skips before giving up.
+	constexpr int32 BuildingGroundTraceMaxAttempts = 8;
 }
 
 void UBuildingSubsystem::Configure(const UBuildingCatalog* InCatalog, TSubclassOf<AResourceDrop> InRefundDropClass)
@@ -44,6 +48,81 @@ bool UBuildingSubsystem::MakeGrid(FBuildGrid& OutGrid) const
 
 	OutGrid = FBuildGrid(Zone->GetZoneBox()->GetComponentTransform(), Zone->GetZoneExtent(), Catalog->GetCellSize());
 	return true;
+}
+
+bool UBuildingSubsystem::TraceGround(const FVector& From, const FVector& To, FHitResult& OutHit) const
+{
+	const UWorld* World = GetWorld();
+	if (!World) return false;
+
+	FCollisionQueryParams QueryParams;
+	for (int32 Attempt = 0; Attempt < BuildingGroundTraceMaxAttempts; ++Attempt)
+	{
+		if (!World->LineTraceSingleByChannel(OutHit, From, To, ECC_Visibility, QueryParams)) return false;
+
+		const AActor* HitActor = OutHit.GetActor();
+		if (!Cast<ABuilding>(HitActor) && !Cast<APawn>(HitActor)) return true;
+
+		// A building or a pawn is not the ground: trace again without it
+		QueryParams.AddIgnoredActor(HitActor);
+	}
+	return false;
+}
+
+bool UBuildingSubsystem::GetGroundUnderFootprint(FName Id, const FTransform& Pose, double& OutMaxHeight, double& OutHeightSpread) const
+{
+	const FBuildingEntry* Entry = Catalog ? Catalog->FindEntry(Id) : nullptr;
+	const UWorld* World = GetWorld();
+	FBuildGrid Grid;
+	if (!Entry || !World || !MakeGrid(Grid)) return false;
+
+	// MakeGrid succeeded: the zone exists. The footprint is axis aligned with the zone, so its corners follow the zone rotation.
+	const ABaseZone* Zone = World->GetSubsystem<UBaseZoneSubsystem>()->GetBaseZone();
+	const FQuat ZoneRotation = Zone->GetZoneBox()->GetComponentQuat();
+	const FIntPoint Size = FBuildGrid::RotateFootprint(Entry->FootprintCells, Grid.GetQuarterTurns(Pose.GetRotation()));
+	const double HalfX = Size.X * Catalog->GetCellSize() * 0.5;
+	const double HalfY = Size.Y * Catalog->GetCellSize() * 0.5;
+
+	const FVector Center = Pose.GetLocation();
+	const double HalfRange = Catalog->GetGroundTraceHalfRange();
+
+	bool bFoundGround = false;
+	double Highest = 0.0;
+	double Lowest = 0.0;
+	for (const double SignX : { -1.0, 1.0 })
+	{
+		for (const double SignY : { -1.0, 1.0 })
+		{
+			const FVector Corner = Center + ZoneRotation.RotateVector(FVector(SignX * HalfX, SignY * HalfY, 0.0));
+			FHitResult Hit;
+			if (!TraceGround(FVector(Corner.X, Corner.Y, Center.Z + HalfRange), FVector(Corner.X, Corner.Y, Center.Z - HalfRange), Hit)) continue;
+
+			const double Height = Hit.ImpactPoint.Z;
+			Highest = bFoundGround ? FMath::Max(Highest, Height) : Height;
+			Lowest = bFoundGround ? FMath::Min(Lowest, Height) : Height;
+			bFoundGround = true;
+		}
+	}
+
+	if (!bFoundGround) return false;
+
+	OutMaxHeight = Highest;
+	OutHeightSpread = Highest - Lowest;
+	return true;
+}
+
+FTransform UBuildingSubsystem::SeatOnGround(FName Id, const FTransform& Pose) const
+{
+	double MaxHeight = 0.0;
+	double Spread = 0.0;
+	FTransform Seated = Pose;
+	if (GetGroundUnderFootprint(Id, Pose, MaxHeight, Spread))
+	{
+		FVector Location = Pose.GetLocation();
+		Location.Z = MaxHeight;
+		Seated.SetLocation(Location);
+	}
+	return Seated;
 }
 
 void UBuildingSubsystem::GetBuildingCells(const ABuilding* Building, const FBuildGrid& Grid, TArray<FIntPoint>& OutCells) const
@@ -141,6 +220,14 @@ EBuildRefusal UBuildingSubsystem::CanPlace(FName Id, FTransform Pose, ABuilding*
 		return EBuildRefusal::BlockedByActor;
 	}
 
+	// Last: every other refusal is more useful to the player. The spread is measured again from the pose's XY, whatever its Z.
+	double MaxGroundHeight = 0.0;
+	double GroundHeightSpread = 0.0;
+	if (GetGroundUnderFootprint(Id, Pose, MaxGroundHeight, GroundHeightSpread) && GroundHeightSpread > Catalog->GetMaxGroundHeightDelta())
+	{
+		return EBuildRefusal::TooSteep;
+	}
+
 	return EBuildRefusal::None;
 }
 
@@ -155,7 +242,16 @@ ABuilding* UBuildingSubsystem::TryPlace(FName Id, FTransform Pose, EBuildRefusal
 		return nullptr;
 	}
 
-	OutRefusal = CanPlace(Id, Pose);
+	// Snapped and seated on the highest ground under the footprint (the caller's Z only centres the search) BEFORE the check,
+	// so that the place is judged where the building will stand. Without a grid the pose stays as is: CanPlace refuses it.
+	UWorld* World = GetWorld();
+	FBuildGrid Grid;
+	const bool bHasGrid = World && MakeGrid(Grid);
+	const FTransform SnappedPose = bHasGrid
+		? SeatOnGround(Id, Grid.SnapPose(Entry->FootprintCells, Grid.GetQuarterTurns(Pose.GetRotation()), Pose.GetLocation()))
+		: Pose;
+
+	OutRefusal = CanPlace(Id, SnappedPose);
 	if (OutRefusal != EBuildRefusal::None) return nullptr;
 
 	if (!GetMissing(Entry->Cost).IsEmpty())
@@ -164,15 +260,11 @@ ABuilding* UBuildingSubsystem::TryPlace(FName Id, FTransform Pose, EBuildRefusal
 		return nullptr;
 	}
 
-	UWorld* World = GetWorld();
-	FBuildGrid Grid;
-	if (!World || !MakeGrid(Grid) || !Entry->BuildingClass)
+	if (!bHasGrid || !Entry->BuildingClass)
 	{
 		UE_LOG(LogSpooky_Spores, Warning, TEXT("BuildingSubsystem: cannot spawn building '%s' (no zone, or no class in its catalog entry)."), *Id.ToString());
 		return nullptr;
 	}
-
-	const FTransform SnappedPose = Grid.SnapPose(Entry->FootprintCells, Grid.GetQuarterTurns(Pose.GetRotation()), Pose.GetLocation());
 
 	// Deferred spawn: the id is set before BeginPlay, which registers the building. The cost is spent only once the spawn succeeded.
 	ABuilding* Building = World->SpawnActorDeferred<ABuilding>(Entry->BuildingClass, SnappedPose, nullptr, nullptr,
@@ -192,7 +284,8 @@ bool UBuildingSubsystem::TryRelocate(ABuilding* Building, FTransform Pose)
 
 	const FBuildingEntry* Entry = Catalog->FindEntry(Building->GetBuildingId());
 	const FIntPoint Footprint = Entry ? Entry->FootprintCells : FIntPoint(1, 1);
-	const FTransform SnappedPose = Grid.SnapPose(Footprint, Grid.GetQuarterTurns(Pose.GetRotation()), Pose.GetLocation());
+	const FTransform SnappedPose = SeatOnGround(Building->GetBuildingId(),
+		Grid.SnapPose(Footprint, Grid.GetQuarterTurns(Pose.GetRotation()), Pose.GetLocation()));
 
 	if (CanPlace(Building->GetBuildingId(), SnappedPose, Building) != EBuildRefusal::None) return false;
 

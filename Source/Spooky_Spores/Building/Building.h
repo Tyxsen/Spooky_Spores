@@ -43,6 +43,10 @@ public:
 	// (UBuildPlacementComponent::HealthOverlayMaterial): the building owns only its dynamic instance.
 	void SetHealthTint(UMaterialInterface* OverlayOrNull);
 
+	// Relocation: shows OverlayOrNull as an overlay on the building being moved (the caller's material, used as is). Nullptr removes it.
+	// No effect on a preview. Shares the overlay slot with SetHealthTint: the repair and the relocation never run together.
+	void SetMovingTint(UMaterialInterface* OverlayOrNull);
+
 	FName GetBuildingId() const { return BuildingId; }
 	bool IsPreview() const { return bIsPreview; }
 
