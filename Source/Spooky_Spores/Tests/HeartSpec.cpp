@@ -250,7 +250,7 @@ void FHeartSpec::Define()
 		{
 			// Mutation: AHeart does not implement IDestructible or returns a null health component (Implements / non null checks red, the
 			// soldier never targets it), the death does not mark the health dead (the soldier keeps the corpse as target: the last two
-			// assertions red).
+			// assertions red), the soldier no longer logs the no-target Error once the Heart is dead (the declared expected Error is then missing, red).
 			if (!Open()) { return; }
 			ABaseZone* Zone = SpawnLayoutZone();
 			if (!TestNotNull(TEXT("harness: zone"), Zone)) { return; }
@@ -274,6 +274,8 @@ void FHeartSpec::Define()
 			TestTrue(TEXT("the soldier in Engage targets the Heart (the only living destructible of the zone)"), bChose);
 			if (!bChose) { return; }
 
+			// The Heart was the only destructible of the zone: the controller logs this configuration Error once per soldier (exactly once here).
+			AddExpectedErrorPlain(EnemyTest::ErrorNoTarget, EAutomationExpectedErrorFlags::Contains, 1);
 			HeartTest::Damage(Heart, 1000.0f);
 			const bool bDropped = TickUntil([Controller]() { return Controller->GetCurrentTarget() == nullptr; }, MaxApproachTime);
 			TestTrue(TEXT("once dead the Heart is dropped as a target"), bDropped);
