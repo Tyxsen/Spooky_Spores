@@ -17,6 +17,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/SaveUITestHelpers.h"
+#include "Tests/MainMenuTestHelpers.h"
 #include "Enemies/EnemyWaveSpawner.h"
 #include "GameSave/SaveSlotNames.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -967,6 +968,97 @@ void FSaveSlotsPanelSpec::Define()
 		Panel->RequestAction(ESaveSlotAction::Save, SaveSlotNames::Manual1);
 		TestTrue(TEXT("Failed"), LastStatusIs(ESaveStatus::Failed, SaveSlotNames::Manual1));
 		TestFalse(TEXT("nothing was written"), SlotExists(SaveSlotNames::Manual1));
+	});
+
+	// Main menu (docs/specs/main-menu.md, criterion 10): the controller of the main menu says its save slots are unavailable (there is no world to
+	// save, and a load would reload the menu). Save and Load are then refused by the panel, whatever the slot, with no confirmation either. The same
+	// slots and the same panel class are first driven by the default controller (slots available), so that "everything is refused" can not pass.
+	// The refusal runs FIRST (before the control writes the files): bytes are compared with the state written here.
+	// Mutation (critical): CheckAction ignoring AreSaveSlotsAvailable -> the overwrite changes Manual1, the create writes Manual2 and the loads reach
+	//           ExecuteLoad, red; the refusal limited to an occupied slot (the empty-slot create is not covered by the confirmation path) -> Manual2
+	//           appears, red; the refusal limited to Save (or to Load) -> the other half is red; bCanSave still true in the view -> red;
+	//           the refusal applied whatever the controller says (always false) -> the control half is red.
+	It("MM Save and Load are refused when the controller says the save slots are unavailable and work as before otherwise", [this]()
+	{
+		if (!RequireHarness()) { return; }
+		if (!TestTrue(TEXT("harness: Manual1 written"), WriteSlot(SaveSlotNames::Manual1))) { return; }
+		if (!TestTrue(TEXT("harness: Auto written"), WriteSlot(SaveSlotNames::Auto))) { return; }
+
+		// The state a refused Save would overwrite: a different value, so that a write is visible in the bytes.
+		Participant->IntValue = 2;
+		TArray<uint8> Manual1Before;
+		TArray<uint8> AutoBefore;
+		ReadBytes(SaveSlotNames::Manual1, Manual1Before);
+		ReadBytes(SaveSlotNames::Auto, AutoBefore);
+		const int32 WritesBefore = Participant->WriteCalls;
+
+		ATestNoSaveSlotsController* NoSlots = Ctx.World->SpawnActorDeferred<ATestNoSaveSlotsController>(
+			ATestNoSaveSlotsController::StaticClass(), FTransform::Identity, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!TestNotNull(TEXT("harness: controller without save slots"), NoSlots)) { return; }
+		FUIWidgetEntry SettingsEntry;
+		SettingsEntry.Id = SaveUITest::SettingsUIId;
+		SettingsEntry.WidgetClass = UTestPlayerUIWidget::StaticClass();
+		NoSlots->SetEntries({ SettingsEntry });
+		NoSlots->FinishSpawning(FTransform::Identity);
+		TestFalse(TEXT("harness: the controller reports its slots unavailable"), NoSlots->AreSaveSlotsAvailable());
+		TestTrue(TEXT("harness: the default test controller reports them available"), Controller->AreSaveSlotsAvailable());
+
+		TStrongObjectPtr<UTestSaveSlotsPanel> LockedPanel(
+			NewObject<UTestSaveSlotsPanel>(Ctx.Env.GameInstance.Get(), UTestSaveSlotsPanel::StaticClass(), NAME_None, RF_Transient));
+		if (!TestTrue(TEXT("harness: panel for the menu controller"), LockedPanel.IsValid())) { return; }
+		LockedPanel->ProbeController = NoSlots;
+		IPlayerUIWidget::Execute_InitializeForPlayer(LockedPanel.Get(), NoSlots, nullptr);
+		LockedPanel->ClearRecords();
+
+		// Views: nothing can be saved (occupied row and empty row)
+		LockedPanel->Refresh();
+		const FSaveSlotView* OccupiedView = LockedPanel->GetSlotViews().FindByPredicate([](const FSaveSlotView& View) { return View.SlotName == SaveSlotNames::Manual1; });
+		const FSaveSlotView* EmptyView = LockedPanel->GetSlotViews().FindByPredicate([](const FSaveSlotView& View) { return View.SlotName == SaveSlotNames::Manual2; });
+		if (TestTrue(TEXT("harness: the rows exist"), OccupiedView != nullptr && EmptyView != nullptr))
+		{
+			TestFalse(TEXT("bCanSave is false on an occupied slot"), OccupiedView->bCanSave);
+			TestFalse(TEXT("bCanSave is false on an empty slot"), EmptyView->bCanSave);
+		}
+
+		// Actions: overwrite, create, load of a manual slot and load of Auto, each one confirmed if (wrongly) asked
+		LockedPanel->RequestAction(ESaveSlotAction::Save, SaveSlotNames::Manual1);
+		LockedPanel->ConfirmPending();
+		LockedPanel->RequestAction(ESaveSlotAction::Save, SaveSlotNames::Manual2);
+		LockedPanel->ConfirmPending();
+		LockedPanel->RequestAction(ESaveSlotAction::Load, SaveSlotNames::Manual1);
+		LockedPanel->ConfirmPending();
+		LockedPanel->RequestAction(ESaveSlotAction::Load, SaveSlotNames::Auto);
+		LockedPanel->ConfirmPending();
+
+		TArray<uint8> Manual1After;
+		TArray<uint8> AutoAfter;
+		ReadBytes(SaveSlotNames::Manual1, Manual1After);
+		ReadBytes(SaveSlotNames::Auto, AutoAfter);
+		TestTrue(TEXT("refused Save: the file of Manual1 is unchanged"), Manual1After == Manual1Before);
+		TestTrue(TEXT("Auto is unchanged"), AutoAfter == AutoBefore);
+		TestFalse(TEXT("refused create: no file for Manual2"), SlotExists(SaveSlotNames::Manual2));
+		TestEqual(TEXT("the participant was never asked to write (SaveGame not called)"), Participant->WriteCalls, WritesBefore);
+		TestEqual(TEXT("refused Load: ExecuteLoad never called"), LockedPanel->LoadCalls.Num(), 0);
+		TestEqual(TEXT("no confirmation dialog for a refused action"), LockedPanel->Confirmations.Num(), 0);
+		TestFalse(TEXT("nothing is left pending"), LockedPanel->HasPendingConfirmation());
+
+		// Control: same files, same panel class, default controller (slots available): the actions work as before
+		Panel->ClearRecords();
+		Panel->Refresh();
+		TestTrue(TEXT("control: bCanSave is true on an occupied slot"), GetView(SaveSlotNames::Manual1).bCanSave);
+		TestTrue(TEXT("control: bCanSave is true on an empty slot"), GetView(SaveSlotNames::Manual2).bCanSave);
+
+		Panel->RequestAction(ESaveSlotAction::Save, SaveSlotNames::Manual2);
+		TestTrue(TEXT("control: the create runs at once"), SlotExists(SaveSlotNames::Manual2));
+		Panel->RequestAction(ESaveSlotAction::Save, SaveSlotNames::Manual1);
+		Panel->ConfirmPending();
+		TArray<uint8> Manual1Overwritten;
+		ReadBytes(SaveSlotNames::Manual1, Manual1Overwritten);
+		TestTrue(TEXT("control: the confirmed overwrite changes the file"), Manual1Overwritten != Manual1Before);
+		Controller->OpenUI(SaveUITest::SettingsUIId);
+		Panel->RequestAction(ESaveSlotAction::Load, SaveSlotNames::Manual1);
+		Panel->ConfirmPending();
+		TestEqual(TEXT("control: the confirmed Load reaches ExecuteLoad"), Panel->LoadCalls.Num(), 1);
 	});
 }
 

@@ -99,6 +99,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UBuildPlacementComponent* GetBuildPlacement() const;
 
+	// False where the save slots of the settings menu make no sense (main menu: there is no world to save, and loading would reload the menu).
+	UFUNCTION(BlueprintPure, Category = "UI")
+	virtual bool AreSaveSlotsAvailable() const;
+
 protected:
 
 	/** Subscribes to the input context stack */
