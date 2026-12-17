@@ -51,10 +51,8 @@ void ABaseZone::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// The extent is editable per instance: scale the plane to the footprint now (child of the box, so the box scale applies on top).
-	const FVector UnscaledExtent = ZoneBox->GetUnscaledBoxExtent();
-	ZoneMarker->SetRelativeScale3D(FVector(UnscaledExtent.X * 2.0 / ZoneMarkerPlaneSize, UnscaledExtent.Y * 2.0 / ZoneMarkerPlaneSize, 1.0));
-	ZoneMarker->SetRelativeLocation(FVector(0.0, 0.0, MarkerHeightOffset));
+	// The extent is editable per instance: scale the plane to the footprint now.
+	RefreshMarker();
 	ZoneMarker->SetVisibility(false);
 
 	if (UWorld* World = GetWorld())
@@ -169,6 +167,14 @@ FVector ABaseZone::GetZoneExtent() const
 
 	// GetScaledBoxExtent() keeps the sign of a negative scale: take the absolute value ourselves.
 	return ZoneBox->GetUnscaledBoxExtent() * ZoneBox->GetComponentTransform().GetScale3D().GetAbs();
+}
+
+void ABaseZone::RefreshMarker()
+{
+	// Child of the box, so the box scale applies on top of this relative scale.
+	const FVector UnscaledExtent = ZoneBox->GetUnscaledBoxExtent();
+	ZoneMarker->SetRelativeScale3D(FVector(UnscaledExtent.X * 2.0 / ZoneMarkerPlaneSize, UnscaledExtent.Y * 2.0 / ZoneMarkerPlaneSize, 1.0));
+	ZoneMarker->SetRelativeLocation(FVector(0.0, 0.0, MarkerHeightOffset));
 }
 
 void ABaseZone::SetZoneMarkerVisible(bool bVisible)

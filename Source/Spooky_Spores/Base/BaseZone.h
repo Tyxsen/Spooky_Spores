@@ -52,6 +52,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BaseZone")
 	bool IsZoneMarkerVisible() const;
 
+	// Rescales the marker to the CURRENT box extent (BeginPlay does it once). Call it after the box has been resized at runtime.
+	UFUNCTION(BlueprintCallable, Category = "BaseZone")
+	void RefreshMarker();
+
 	// Pure maths, no UObject needed: used by the member functions and callable from Automation Specs.
 	// UnscaledExtent is the UNSCALED local half-extent. BoxTransform is the component's world transform (scale included).
 	static bool IsOrientedBoxValid(const FTransform& BoxTransform, const FVector& UnscaledExtent);
