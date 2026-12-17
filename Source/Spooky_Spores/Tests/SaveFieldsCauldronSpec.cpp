@@ -8,7 +8,7 @@
 // The recipes are written by reflection (private tunable, spec: "Recipes"). The cauldron debug drawing is switched off (bShowDebug).
 // Every test lists its mutation: the change of behaviour that must turn it red.
 //
-// Not covered here: the real Blueprint children (their recipes), a brew started by a player (a cauldron that is Brewing through TryStartBrewing keeps
+// Not covered here: the real Blueprint children (their recipes), a brew started by a player (a cauldron that is Brewing through TryStartRecipe keeps
 // the same fields: the restore is what is tested), several cauldrons, the ingredients lost when the configuration changed (accepted risk of the spec).
 
 #include "CoreMinimal.h"
