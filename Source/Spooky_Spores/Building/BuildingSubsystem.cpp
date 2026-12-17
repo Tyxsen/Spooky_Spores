@@ -69,6 +69,16 @@ EBuildRefusal UBuildingSubsystem::CanPlace(FName Id, FTransform Pose, ABuilding*
 
 	TArray<FIntPoint> Cells;
 	Grid.GetFootprintCells(Entry->FootprintCells, Pose, Cells);
+	// An empty footprint comes from a bad catalog entry (side < 1): nothing can stand there
+	if (Cells.IsEmpty())
+	{
+		if (!WarnedEmptyFootprintIds.Contains(Id))
+		{
+			WarnedEmptyFootprintIds.Add(Id);
+			UE_LOG(LogSpooky_Spores, Warning, TEXT("BuildingSubsystem: building '%s' has an empty footprint (FootprintCells must be at least 1 x 1)."), *Id.ToString());
+		}
+		return EBuildRefusal::OutOfZone;
+	}
 
 	// Cell centres at the height of the pose (the zone test may take the height into account)
 	TArray<FVector> Centers;

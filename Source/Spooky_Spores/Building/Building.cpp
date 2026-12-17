@@ -179,9 +179,10 @@ bool ABuilding::ReadSave(const FSaveSection& Section, int32 SavedVersion)
 		return false;
 	}
 
+	// A building at 0 health is already destroyed and never saved: the ratio is in ]0, 1]
 	float ReadHealth = 0.0f;
 	bool bReadTouched = false;
-	if (!Section.TryGetFloat(TEXT("Health"), ReadHealth, 0.0f, 1.0f) || !Section.TryGetBool(TEXT("Touched"), bReadTouched))
+	if (!Section.TryGetFloat(TEXT("Health"), ReadHealth, UE_SMALL_NUMBER, 1.0f) || !Section.TryGetBool(TEXT("Touched"), bReadTouched))
 	{
 		return false;
 	}

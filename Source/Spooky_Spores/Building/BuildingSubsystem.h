@@ -179,4 +179,7 @@ private:
 
 	// The real buildings of the world (their cells are the occupied ones).
 	TArray<TWeakObjectPtr<ABuilding>> RegisteredBuildings;
+
+	// Ids already warned about for an empty footprint (CanPlace runs every frame of the preview: one Warning per id).
+	mutable TSet<FName> WarnedEmptyFootprintIds;
 };

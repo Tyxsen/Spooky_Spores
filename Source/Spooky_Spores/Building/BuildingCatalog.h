@@ -34,7 +34,7 @@ struct SPOOKY_SPORES_API FBuildingEntry
 	TMap<EResourceType, int32> Cost;
 
 	// Size in grid cells (X by Y) before any rotation. Each side is at least 1.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building", meta = (ClampMin = "1"))
 	FIntPoint FootprintCells = FIntPoint(1, 1);
 };
 
