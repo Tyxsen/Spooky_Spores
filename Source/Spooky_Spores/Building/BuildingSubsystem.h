@@ -148,10 +148,10 @@ public:
 	void RegisterBuilding(ABuilding* Building);
 	void UnregisterBuilding(ABuilding* Building);
 
-private:
-	// Grid of the base zone. False if there is no valid zone or no catalog.
+	// Grid of the base zone (also used by the placement preview to snap to the same cells). False if there is no valid zone or no catalog.
 	bool MakeGrid(FBuildGrid& OutGrid) const;
 
+private:
 	int32 GetOwned(EResourceType Type) const;
 
 	// Cost lines of Cost (amounts > 0 only) with what the player owns.

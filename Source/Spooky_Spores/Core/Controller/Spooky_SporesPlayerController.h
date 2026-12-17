@@ -9,6 +9,7 @@
 #include "Spooky_SporesPlayerController.generated.h"
 
 class AManagementCamera;
+class UBuildPlacementComponent;
 class UBaseInventorySubsystem;
 class UHotbarSubsystem;
 class UInputAction;
@@ -90,6 +91,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI")
 	UInventoryCursorSubsystem* GetInventoryCursor() const;
 
+	// The construction placement component (never null), for the construction bar (it receives it, it does not look it up).
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UBuildPlacementComponent* GetBuildPlacement() const;
+
 protected:
 
 	/** Subscribes to the input context stack */
@@ -123,6 +128,9 @@ protected:
 	// The IMC added is the key-remapped copy of the key bindings subsystem (the same copy is removed later).
 	virtual void ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd);
 
+	// Hides or shows the cursor during a held mouse click (the management view hides it only while the middle button is held). Test seam.
+	virtual void ApplyCursorCaptureHide(bool bHide);
+
 	// Makes Target the view target, without native blend (the management camera does its own). Test seam: no PlayerCameraManager is guaranteed in a test world.
 	virtual void ApplyManagementViewTarget(AActor* Target);
 
@@ -144,6 +152,17 @@ protected:
 
 	// Ctrl + A: throws the whole hovered stack.
 	void HandleDropStackInput();
+
+	// Management view, construction (each one is forwarded to the placement component, which knows what the state allows):
+	// left click (place, or pick up the building under the cursor), right click (cancel), R (quarter turn), Delete (demolish).
+	void HandleBuildConfirmInput();
+	void HandleBuildCancelInput();
+	void HandleBuildRotateInput();
+	void HandleBuildDemolishInput();
+
+	// Middle button held (the chord of the look action): the cursor is hidden while it is held, shown again on release or cancel.
+	void HandleManagementLookHoldStarted();
+	void HandleManagementLookHoldReleased();
 
 private:
 
@@ -300,11 +319,35 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "UI|Management")
 	TObjectPtr<UInputAction> ManagementZoomAction = nullptr;
 
+	// The middle button itself (also the chord of ManagementLookAction), in the management IMC, Trigger When Paused: hides the cursor while held.
+	UPROPERTY(EditAnywhere, Category = "UI|Management")
+	TObjectPtr<UInputAction> ManagementLookHoldAction = nullptr;
+
+	// Construction actions, in the management IMC, Trigger When Paused (each one is a row of DA_KeyBindingCatalog). Left click.
+	UPROPERTY(EditAnywhere, Category = "UI|Management|Construction")
+	TObjectPtr<UInputAction> BuildConfirmAction = nullptr;
+
+	// Right click.
+	UPROPERTY(EditAnywhere, Category = "UI|Management|Construction")
+	TObjectPtr<UInputAction> BuildCancelAction = nullptr;
+
+	// Key R (never the mouse wheel: it is the camera zoom).
+	UPROPERTY(EditAnywhere, Category = "UI|Management|Construction")
+	TObjectPtr<UInputAction> BuildRotateAction = nullptr;
+
+	// Key Delete.
+	UPROPERTY(EditAnywhere, Category = "UI|Management|Construction")
+	TObjectPtr<UInputAction> BuildDemolishAction = nullptr;
+
 private:
 
 	// Created in the constructor, owned by the controller (survives pawn changes)
 	UPROPERTY()
 	TObjectPtr<UInputContextStack> InputContextStack = nullptr;
+
+	// Construction state machine, active while the management view is open. Its catalog and materials are set in the Blueprint.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI|Management|Construction", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UBuildPlacementComponent> BuildPlacement = nullptr;
 
 	// Ids of the open entries whose PushContext succeeded: only those may pop (a refused duplicate push must not pop the owner's context)
 	TSet<FName> PushedContextIds;

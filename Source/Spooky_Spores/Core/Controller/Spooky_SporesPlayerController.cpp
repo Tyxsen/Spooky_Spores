@@ -10,10 +10,12 @@
 #include "Base/BaseZone.h"
 #include "Base/BaseZoneSubsystem.h"
 #include "Base/ManagementCamera.h"
+#include "Building/BuildPlacementComponent.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Enemies/WaveSpawnerSubsystem.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/BaseInventorySubsystem.h"
@@ -39,6 +41,8 @@ ASpooky_SporesPlayerController::ASpooky_SporesPlayerController()
 	PlayerCameraManagerClass = ASpooky_SporesCameraManager::StaticClass();
 
 	InputContextStack = CreateDefaultSubobject<UInputContextStack>(TEXT("InputContextStack"));
+
+	BuildPlacement = CreateDefaultSubobject<UBuildPlacementComponent>(TEXT("BuildPlacement"));
 
 	ManagementCameraClass = AManagementCamera::StaticClass();
 }
@@ -165,6 +169,30 @@ void ASpooky_SporesPlayerController::SetupInputComponent()
 			if (ManagementZoomAction)
 			{
 				EnhancedInputComponent->BindAction(ManagementZoomAction, ETriggerEvent::Triggered, this, &ASpooky_SporesPlayerController::HandleManagementZoomInput);
+			}
+			if (ManagementLookHoldAction)
+			{
+				EnhancedInputComponent->BindAction(ManagementLookHoldAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleManagementLookHoldStarted);
+				EnhancedInputComponent->BindAction(ManagementLookHoldAction, ETriggerEvent::Completed, this, &ASpooky_SporesPlayerController::HandleManagementLookHoldReleased);
+				EnhancedInputComponent->BindAction(ManagementLookHoldAction, ETriggerEvent::Canceled, this, &ASpooky_SporesPlayerController::HandleManagementLookHoldReleased);
+			}
+
+			// Construction: Started = once per press (left and right click, R, Delete)
+			if (BuildConfirmAction)
+			{
+				EnhancedInputComponent->BindAction(BuildConfirmAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleBuildConfirmInput);
+			}
+			if (BuildCancelAction)
+			{
+				EnhancedInputComponent->BindAction(BuildCancelAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleBuildCancelInput);
+			}
+			if (BuildRotateAction)
+			{
+				EnhancedInputComponent->BindAction(BuildRotateAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleBuildRotateInput);
+			}
+			if (BuildDemolishAction)
+			{
+				EnhancedInputComponent->BindAction(BuildDemolishAction, ETriggerEvent::Started, this, &ASpooky_SporesPlayerController::HandleBuildDemolishInput);
 			}
 
 			if (OpenServantsAction)
@@ -317,6 +345,11 @@ UInventoryCursorSubsystem* ASpooky_SporesPlayerController::GetInventoryCursor() 
 	return World ? World->GetSubsystem<UInventoryCursorSubsystem>() : nullptr;
 }
 
+UBuildPlacementComponent* ASpooky_SporesPlayerController::GetBuildPlacement() const
+{
+	return BuildPlacement;
+}
+
 UUserWidget* ASpooky_SporesPlayerController::CreateUIWidget(const FUIWidgetEntry& Entry)
 {
 	UUserWidget* Widget = CreateWidget<UUserWidget>(this, Entry.WidgetClass);
@@ -337,9 +370,9 @@ void ASpooky_SporesPlayerController::ApplyModalState(bool bModal)
 	{
 		// Not UIOnly: it ignores game input, so the toggle key could not close the UI
 		FInputModeGameAndUI InputMode;
-		// The management view only: a held click hides the cursor and gives an endless mouse delta (rotation by middle button).
-		// The state is already open when this runs (SetUIOpen updates OpenUIIds first).
-		InputMode.SetHideCursorDuringCapture(IsUIOpen(ManagementViewId));
+		// Never hidden here (the engine default is true): a left or right click must keep the cursor, the construction reads it.
+		// The management view hides it only while the middle button is held (ApplyCursorCaptureHide).
+		InputMode.SetHideCursorDuringCapture(false);
 		SetInputMode(InputMode);
 	}
 	else
@@ -507,6 +540,16 @@ void ASpooky_SporesPlayerController::HandleToggleInput(FName Id)
 	ToggleUI(Id);
 }
 
+void ASpooky_SporesPlayerController::ApplyCursorCaptureHide(bool bHide)
+{
+	// The viewport setting only (the input mode is not rebuilt): a capture already running is not interrupted
+	const UWorld* World = GetWorld();
+	if (UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr)
+	{
+		Viewport->SetHideCursorDuringCapture(bHide);
+	}
+}
+
 void ASpooky_SporesPlayerController::ApplyManagementViewTarget(AActor* Target)
 {
 	// Default FViewTargetTransitionParams: no blend, the camera glides by itself
@@ -519,6 +562,10 @@ void ASpooky_SporesPlayerController::HandleUIOpenChanged(FName Id, bool bIsOpen)
 
 	if (!bIsOpen)
 	{
+		// Cancels a placement in progress, and gives the cursor back even if the middle button was still held
+		BuildPlacement->Deactivate();
+		ApplyCursorCaptureHide(false);
+
 		// From the start of the exit: the world is unpaused already, the camera ticks by itself
 		bShouldPerformFullTickWhenPaused = false;
 		if (ManagementCamera)
@@ -531,6 +578,8 @@ void ASpooky_SporesPlayerController::HandleUIOpenChanged(FName Id, bool bIsOpen)
 	// A world that is being torn down (level reload) creates nothing
 	UWorld* World = GetWorld();
 	if (!World || World->bIsTearingDown) return;
+
+	BuildPlacement->Activate();
 
 	// Lets PlayerTick run while paused (modelled on ADebugCameraController)
 	bShouldPerformFullTickWhenPaused = true;
@@ -608,6 +657,36 @@ void ASpooky_SporesPlayerController::HandleManagementZoomInput(const FInputActio
 	{
 		ManagementCamera->ZoomInput(Value.Get<float>());
 	}
+}
+
+void ASpooky_SporesPlayerController::HandleManagementLookHoldStarted()
+{
+	ApplyCursorCaptureHide(true);
+}
+
+void ASpooky_SporesPlayerController::HandleManagementLookHoldReleased()
+{
+	ApplyCursorCaptureHide(false);
+}
+
+void ASpooky_SporesPlayerController::HandleBuildConfirmInput()
+{
+	BuildPlacement->HandleConfirm();
+}
+
+void ASpooky_SporesPlayerController::HandleBuildCancelInput()
+{
+	BuildPlacement->HandleCancel();
+}
+
+void ASpooky_SporesPlayerController::HandleBuildRotateInput()
+{
+	BuildPlacement->HandleRotate();
+}
+
+void ASpooky_SporesPlayerController::HandleBuildDemolishInput()
+{
+	BuildPlacement->HandleDemolish();
 }
 
 void ASpooky_SporesPlayerController::HandleEscapeInput()
