@@ -241,6 +241,8 @@ UTestMainMenuWidget* FMainMenuSpec::MakeWidget(TStrongObjectPtr<UTestMainMenuWid
 		AddError(TEXT("Harness problem: the three buttons could not be bound by reflection (StartButton, SettingsButton, QuitButton)."));
 		return nullptr;
 	}
+	// Not run by Initialize in a test (no PlayerContext): this is what wires the three OnClicked.
+	Holder->CallNativeOnInitializedForTest();
 	if (bGiveController)
 	{
 		IPlayerUIWidget::Execute_InitializeForPlayer(Holder.Get(), Menu, nullptr);
