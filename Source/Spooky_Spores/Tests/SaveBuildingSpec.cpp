@@ -226,6 +226,7 @@ void FSaveBuildingSpec::Define()
 			{ TEXT("1.0 untouched"), 1.0f, false },
 			{ TEXT("1.0 touched"), 1.0f, true },
 			{ TEXT("0.7 untouched"), 0.7f, false },
+			{ TEXT("0.01 touched (smallest healthy witness)"), 0.01f, true },
 		};
 		double X = 50.0;
 		for (const FCase& Case : Cases)
@@ -247,7 +248,7 @@ void FSaveBuildingSpec::Define()
 	// assigns field by field before finding the bad one leaves a trace.
 	// Mutation: a ratio out of [0,1] is clamped instead of refused -> ReadSave returns true, red; the validation runs after the assignment
 	//           (id / health / touched written, then refused) -> the id / health / touched lines after BeginPlay are red; an empty id is accepted -> red;
-	//           a Touched that is not a bool reads as false -> accepted, red; a missing Health is read as 1 -> accepted, red.
+	//           a ratio of 0 is accepted (interval is ]0,1]) -> the zero case is red; a Touched that is not a bool reads as false -> accepted, red; a missing Health is read as 1 -> accepted, red.
 	It("S4 ReadSave refuses a ratio outside 0..1 an empty id a non boolean Touched or a missing Health and modifies nothing", [this]()
 	{
 		if (!Open()) { return; }
@@ -256,6 +257,7 @@ void FSaveBuildingSpec::Define()
 		TArray<FCase> Cases;
 		Cases.Add({ TEXT("ratio 1.5"), MakeSection(TEXT("Lumber"), 1.5f, true) });
 		Cases.Add({ TEXT("ratio 1.001"), MakeSection(TEXT("Lumber"), 1.001f, true) });
+		Cases.Add({ TEXT("ratio 0 (a building at 0 HP is never saved and would never die)"), MakeSection(TEXT("Lumber"), 0.0f, true) });
 		Cases.Add({ TEXT("ratio -0.1"), MakeSection(TEXT("Lumber"), -0.1f, true) });
 		Cases.Add({ TEXT("empty id"), MakeSection(TEXT(""), 0.3f, true) });
 		FSaveSection BadTouched = MakeSection(TEXT("Lumber"), 0.3f, true);

@@ -146,15 +146,35 @@ void FBuildingSubsystemSpec::Define()
 		TestTrue(TEXT("a Warning was logged"), Counter.Warnings >= 1);
 	});
 
-	// Mutation: a missing zone is dereferenced (crash) or reads as inside -> red; no Warning -> red.
-	It("C1 without a base zone every place is OutOfZone with a Warning", [this]()
+	// CanPlace runs at every tick of the preview: no Warning is required (nor wanted) without a zone.
+	// Mutation: a missing zone is dereferenced (crash) or reads as inside, or another refusal is returned -> red.
+	It("C1 without a base zone every place is OutOfZone", [this]()
 	{
 		if (!Open(FTransform::Identity, false)) { return; }
 		IgnoreWarnings();
-		FWarningCounter Counter;
 		ExpectPlace(TEXT("no zone in the world"), Wall(), At(50, 50), EBuildRefusal::OutOfZone);
-		Counter.Flush();
-		TestTrue(TEXT("a Warning was logged"), Counter.Warnings >= 1);
+		ExpectPlace(TEXT("a 2x1 without a zone"), Wide(), At(100, 50), EBuildRefusal::OutOfZone);
+	});
+
+	// An entry whose footprint gives no cell (0 x 2, written by code: the editor clamps at 1): OutOfZone, one Warning per id, no crash, no spawn.
+	// Mutation: the guard is removed -> crash or a refusal other than OutOfZone, red; the Warning is emitted at every call -> the count is 3, red;
+	//           the Warning is never emitted -> the count is 0, red; the 1x1 witness warns or is refused -> red.
+	It("C1 an empty footprint is OutOfZone with exactly one Warning per id and nothing is spawned", [this]()
+	{
+		if (!Open()) { return; }
+		const FName Flat(TEXT("Flat"));
+		Rig.Catalog->AddEntry(MakeEntry(Flat, ABuilding::StaticClass(), Cost({ { EResourceType::Wood, 1 } }), FIntPoint(0, 2)));
+		AddExpectedMessagePlain(TEXT("BuildingSubsystem: building 'Flat' has an empty footprint (FootprintCells must be at least 1 x 1)."),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		if (!Rig.Give(*this, EResourceType::Wood, 5)) { return; }
+		ExpectPlace(TEXT("empty footprint, first call"), Flat, At(50, 50), EBuildRefusal::OutOfZone);
+		ExpectPlace(TEXT("empty footprint, second call"), Flat, At(50, 50), EBuildRefusal::OutOfZone);
+		EBuildRefusal Refusal = EBuildRefusal::None;
+		TestNull(TEXT("TryPlace builds nothing"), Rig.Buildings->TryPlace(Flat, At(50, 50), Refusal));
+		TestEqual(TEXT("no building actor"), CountBuildings(World), 0);
+		TestEqual(TEXT("nothing spent"), Rig.Owned(EResourceType::Wood), 5);
+		// Positive witness: a valid 1x1 is not affected.
+		ExpectPlace(TEXT("valid 1x1 witness"), Wall(), At(50, 50), EBuildRefusal::None);
 	});
 
 	// A zone enlarged at runtime: the grid is rebuilt from the CURRENT box (the grid accepts a cell of the new extent).
