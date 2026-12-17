@@ -1518,6 +1518,50 @@ void FManagementViewSpec::Define()
 		TestTrue(TEXT("reopened: a selection is accepted again"), Placement->SelectEntry(BuildingTest::Wall()));
 	});
 
+	// Pass 14c, "le controleur lui transmet les entrees": each of the four build actions reaches ITS OWN method of the placement component, once.
+	// The controller's component is replaced by a counting one (ATestRoutingController, SetDefaultSubobjectClass in its constructor) that overrides
+	// the four virtual Handle* without calling Super. The actions are fired through their real bindings (Started), so the chain
+	// action -> controller handler -> component method is covered, not only the handler body.
+	// Mutation (critical): two handlers are swapped (Confirm calls HandleCancel...), a handler forwards to the wrong method, forwards twice or does
+	//           not forward -> the counts of that row are red (the row checks all four counters, so a cross-wiring is seen on both sides);
+	//           an action is bound to another handler -> red.
+	It("Build routing: each of the four build inputs calls its own method of the placement component exactly once", [this]()
+	{
+		TStrongObjectPtr<UTestBuildingCatalog> Catalog(BuildingTest::MakeCatalog());
+		FBuildActions Actions;
+		FRigOptions Options = Actions.MakeOptions(*this, Catalog.Get());
+		Options.ControllerClass = ATestRoutingController::StaticClass();
+		if (!Setup(Options)) { return; }
+		UBaseInventorySubsystem* Inventory = World->GetSubsystem<UBaseInventorySubsystem>();
+		if (!TestNotNull(TEXT("harness: the inventory subsystem"), Inventory)) { return; }
+		Inventory->Configure(12, 64, TMap<EResourceType, int32>());
+		UTestCountingPlacement* Counter = Cast<UTestCountingPlacement>(Rig.Controller->GetBuildPlacement());
+		if (!TestNotNull(TEXT("harness: the controller's placement component is the counting one (component name BuildPlacement)"), Counter)) { return; }
+		if (!TestTrue(TEXT("TryOpenManagementView"), Rig.Controller->TryOpenManagementView())) { return; }
+
+		struct FRow
+		{
+			const TCHAR* Name;
+			const UInputAction* Action;
+			int32 Expected[4]; // Confirm, Cancel, Rotate, Demolish
+		};
+		const FRow Rows[] = {
+			{ TEXT("left click (confirm)"), Actions.Confirm.Get(), { 1, 0, 0, 0 } },
+			{ TEXT("right click (cancel)"), Actions.Cancel.Get(), { 0, 1, 0, 0 } },
+			{ TEXT("R (rotate)"), Actions.Rotate.Get(), { 0, 0, 1, 0 } },
+			{ TEXT("Delete (demolish)"), Actions.Demolish.Get(), { 0, 0, 0, 1 } },
+		};
+		for (const FRow& Row : Rows)
+		{
+			Counter->ResetCounts();
+			TestEqual(*FString::Printf(TEXT("%s: one binding ran"), Row.Name), Fire(Rig.Input, Row.Action, [](ETriggerEvent Event) { return Event == ETriggerEvent::Started; }), 1);
+			TestEqual(*FString::Printf(TEXT("%s: Confirm calls"), Row.Name), Counter->ConfirmCount, Row.Expected[0]);
+			TestEqual(*FString::Printf(TEXT("%s: Cancel calls"), Row.Name), Counter->CancelCount, Row.Expected[1]);
+			TestEqual(*FString::Printf(TEXT("%s: Rotate calls"), Row.Name), Counter->RotateCount, Row.Expected[2]);
+			TestEqual(*FString::Printf(TEXT("%s: Demolish calls"), Row.Name), Counter->DemolishCount, Row.Expected[3]);
+		}
+	});
+
 	// Not stated by the spec text (added after the code review): the controller must not leave the full tick on when it ends play with the view open.
 	// Mutation: EndPlay does not reset bShouldPerformFullTickWhenPaused (the reset exists only on the close path) -> red.
 	It("Controller EndPlay with the view open: bShouldPerformFullTickWhenPaused is reset", [this]()

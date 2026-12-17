@@ -16,6 +16,12 @@
 // - ATestBuildController: ATestUIPlayerController that records ApplyCursorCaptureHide (the spec's cursor seam) and receives the input actions.
 // - UTestBuildBarWidget: UBuildBarWidget is Abstract; this subclass intercepts the two BlueprintImplementableEvents by name (ProcessEvent).
 //
+// Pass 14c (repair mode; same rule, spec and public headers only):
+// - UTestBuildPlacementComponent::SetHealthOverlay, UTestRepairHoverListener (records OnRepairHoverChanged), UTestBuildBarWidget intercepts
+//   OnRepairHoverChanged too.
+// - UTestCountingPlacement + ATestRoutingController: the controller's BuildPlacement component is swapped (FObjectInitializer constructor) for one
+//   that counts the four forwarded inputs.
+//
 // Names of the BuildingTest namespace are prefixed by the domain on purpose: the unity build shares anonymous namespaces and statics.
 
 #pragma once
@@ -132,6 +138,9 @@ public:
 		GhostInvalidMaterial = InInvalidMaterial;
 	}
 
+	// Pass 14c. Call before RegisterComponent too (the overlay material of the repair mode, a protected setting).
+	void SetHealthOverlay(UMaterialInterface* InHealthOverlay) { HealthOverlayMaterial = InHealthOverlay; }
+
 	// The cursor is over the world point (X, Y): a ray straight down from 1000 uu above it. Whatever height the base plane has, it meets it there.
 	void PointAt(double X, double Y)
 	{
@@ -176,6 +185,57 @@ public:
 	TArray<EBuildMode> Modes;
 };
 
+// Pass 14c: records OnRepairHoverChanged (same reason as UTestBuildModeListener).
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestRepairHoverListener : public UObject
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	UFUNCTION()
+	void HandleRepairHover(const FRepairView& View, bool bShown)
+	{
+		Views.Add(View);
+		Shown.Add(bShown);
+	}
+
+// -----------PROPERTIES-----------
+public:
+	// Parallel arrays: the Nth event is (Views[N], Shown[N]).
+	TArray<FRepairView> Views;
+	TArray<bool> Shown;
+};
+
+// Pass 14c: a placement component that only counts the four forwarded inputs (it never calls Super: nothing is placed, built or spent).
+UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
+class UTestCountingPlacement : public UBuildPlacementComponent
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	virtual void HandleConfirm() override { ++ConfirmCount; }
+	virtual void HandleCancel() override { ++CancelCount; }
+	virtual void HandleRotate() override { ++RotateCount; }
+	virtual void HandleDemolish() override { ++DemolishCount; }
+
+	void ResetCounts()
+	{
+		ConfirmCount = 0;
+		CancelCount = 0;
+		RotateCount = 0;
+		DemolishCount = 0;
+	}
+
+// -----------PROPERTIES-----------
+public:
+	int32 ConfirmCount = 0;
+	int32 CancelCount = 0;
+	int32 RotateCount = 0;
+	int32 DemolishCount = 0;
+};
+
 UCLASS(NotBlueprintable, NotPlaceable, Transient, HideDropdown)
 class ATestBuildController : public ATestUIPlayerController
 {
@@ -203,6 +263,20 @@ public:
 	TArray<bool> CursorHideCalls;
 };
 
+// Pass 14c: the controller whose BuildPlacement component is a UTestCountingPlacement (the constructor takes the FObjectInitializer for this).
+UCLASS(NotBlueprintable, NotPlaceable, Transient, HideDropdown)
+class ATestRoutingController : public ATestBuildController
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	ATestRoutingController(const FObjectInitializer& ObjectInitializer)
+		: Super(ObjectInitializer.SetDefaultSubobjectClass<UTestCountingPlacement>(TEXT("BuildPlacement")))
+	{
+	}
+};
+
 UCLASS(NotBlueprintable, NotBlueprintType, HideDropdown)
 class UTestBuildBarWidget : public UBuildBarWidget
 {
@@ -227,6 +301,19 @@ public:
 				Modes.Add(*static_cast<const EBuildMode*>(Parms));
 				return;
 			}
+			if (Function->GetFName() == FName(TEXT("OnRepairHoverChanged")))
+			{
+				// Pass 14c. Same layout as the UHT parameter block: (const FRepairView& View, bool bShown).
+				struct FHoverParms
+				{
+					FRepairView View;
+					bool bShown;
+				};
+				const FHoverParms* Typed = static_cast<const FHoverParms*>(Parms);
+				HoverViews.Add(Typed->View);
+				HoverShown.Add(Typed->bShown);
+				return;
+			}
 		}
 		Super::ProcessEvent(Function, Parms);
 	}
@@ -241,6 +328,9 @@ public:
 	int32 RefreshCount = 0;
 	TArray<FBuildingSlotView> LastViews;
 	TArray<EBuildMode> Modes;
+	// Pass 14c: the events OnRepairHoverChanged received (parallel arrays).
+	TArray<FRepairView> HoverViews;
+	TArray<bool> HoverShown;
 };
 
 #if WITH_DEV_AUTOMATION_TESTS
