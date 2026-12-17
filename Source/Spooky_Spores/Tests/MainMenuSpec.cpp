@@ -87,13 +87,15 @@ namespace MainMenuSpecPrivate
 		return Env.Save->ReadSlotHeader(Slot, Header) && Header.SavedAtUtc == When;
 	}
 
-	inline int32 CountWarnings(const SaveTest::FSaveLogCapture& Capture)
+	// Warning lines of the controller's own category (LogSpooky_Spores) whose text contains Fragment.
+	inline int32 CountControllerWarnings(const SaveTest::FSaveLogCapture& Capture, const FString& Fragment)
 	{
 		GLog->FlushThreadedLogs();
 		int32 Count = 0;
 		for (const SaveTest::FSaveLogCapture::FLine& Line : Capture.Lines)
 		{
-			Count += ((Line.Verbosity & ELogVerbosity::VerbosityMask) == ELogVerbosity::Warning) ? 1 : 0;
+			const bool bIsWarning = (Line.Verbosity & ELogVerbosity::VerbosityMask) == ELogVerbosity::Warning;
+			Count += (bIsWarning && Line.Category == FName(TEXT("LogSpooky_Spores")) && Line.Text.Contains(Fragment)) ? 1 : 0;
 		}
 		return Count;
 	}
@@ -402,7 +404,7 @@ void FMainMenuSpec::Define()
 	// more recent than Manual1 while coming AFTER it in the list: only "the most recent usable one" gives Manual2Value.
 	// Mutation (critical): a corrupted newest slot aborts the choice and starts a new game -> no pending load, red; the corrupted slot is queued
 	//           anyway (RequestLoad before checking the header) -> the load fails, value stays NotLoadedValue, red; the fallback takes the first
-	//           readable slot of the list instead of the most recent one -> Manual1Value, red; no Warning for the ignored slot -> red; an Error
+	//           readable slot of the list instead of the most recent one -> Manual1Value, red; no LogSpooky_Spores Warning naming the ignored slot (an engine or LogSave warning no longer satisfies it) -> red; an Error
 	//           logged by the controller -> unexpected error, red (only the "refused" error of the save core is declared).
 	It("C4 a corrupted most recent slot is ignored with a warning and the next most recent one is resumed", [this]()
 	{
@@ -416,7 +418,8 @@ void FMainMenuSpec::Define()
 
 		SaveTest::FSaveLogCapture Capture;
 		ExpectResumes(TEXT("corrupted Auto"), TEXT("Manual2"), Manual2Value);
-		TestTrue(TEXT("the controller warned about the ignored slot (a Warning line was logged)"), CountWarnings(Capture) >= 1);
+		TestTrue(TEXT("the controller warned (LogSpooky_Spores Warning) that the Auto slot was ignored"),
+			CountControllerWarnings(Capture, TEXT("save slot 'Auto' ignored")) >= 1);
 	});
 
 	// Mutation: all slots unusable still queues a load -> pending true, red; an unreadable slot treated as "the most recent" and queued -> red;
