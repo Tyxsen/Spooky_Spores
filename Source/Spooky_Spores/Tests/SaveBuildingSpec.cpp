@@ -231,7 +231,7 @@ void FSaveBuildingSpec::Define()
 		double X = 50.0;
 		for (const FCase& Case : Cases)
 		{
-			ABuilding* Building = SpawnUnfinished("Wall", FVector(X, 50.0, 0.0));
+			ABuilding* Building = SpawnUnfinished(TEXT("Wall"), FVector(X, 50.0, 0.0));
 			X += 100.0;
 			if (!TestNotNull(*FString::Printf(TEXT("%s: harness: building spawned"), Case.Label), Building)) { return; }
 			const FSaveSection Section = MakeSection(TEXT("Lumber"), Case.Health, Case.bTouched);
@@ -275,7 +275,7 @@ void FSaveBuildingSpec::Define()
 		double X = 50.0;
 		for (const FCase& Case : Cases)
 		{
-			ABuilding* Building = SpawnUnfinished("Wall", FVector(X, 250.0, 0.0));
+			ABuilding* Building = SpawnUnfinished(TEXT("Wall"), FVector(X, 250.0, 0.0));
 			X += 100.0;
 			if (!TestNotNull(*FString::Printf(TEXT("%s: harness: building spawned"), Case.Label), Building)) { return; }
 			TestFalse(*FString::Printf(TEXT("%s: ReadSave refuses"), Case.Label), Building->ReadSave(Case.Section, 1));
