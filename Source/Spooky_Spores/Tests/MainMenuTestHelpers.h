@@ -147,6 +147,13 @@ public:
 		return Super::Initialize();
 	}
 
+	// UUserWidget::Initialize only runs NativeOnInitialized for a widget with a valid PlayerContext (or a Blueprint class that asks for it): a test
+	// widget has neither, so the OnClicked wiring of the parent is run explicitly, once, after Initialize.
+	void CallNativeOnInitializedForTest()
+	{
+		NativeOnInitialized();
+	}
+
 // -----------PROPERTIES-----------
 public:
 	UPROPERTY()
