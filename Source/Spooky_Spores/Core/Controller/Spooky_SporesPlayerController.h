@@ -139,6 +139,9 @@ protected:
 	// Hides or shows the cursor during a held mouse click (the management view hides it only while the middle button is held). Test seam.
 	virtual void ApplyCursorCaptureHide(bool bHide);
 
+	// Deletes the Auto save slot (the defeat ends the run: the player cannot reload the game from before). True on success. Test seam.
+	virtual bool TryDeleteAutoSlot();
+
 	// Makes Target the view target, without native blend (the management camera does its own). Test seam: no PlayerCameraManager is guaranteed in a test world.
 	virtual void ApplyManagementViewTarget(AActor* Target);
 
@@ -173,6 +176,9 @@ protected:
 	void HandleManagementLookHoldReleased();
 
 private:
+
+	// The Heart was destroyed (once per world): deletes the Auto slot first, then opens the defeat screen.
+	void HandleHeartDestroyed();
 
 	// B in the gameplay IMC: TryOpenManagementView.
 	void HandleOpenManagementViewInput();
@@ -312,6 +318,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input|Inventory")
 	TObjectPtr<UInputAction> DropStackAction = nullptr;
 
+	// Id of the UIEntries entry holding the defeat screen (a UDefeatScreenWidget, bPausesGame, exclusive context), opened when the Heart is destroyed
+	UPROPERTY(EditAnywhere, Category = "UI")
+	FName DefeatScreenId = TEXT("Defeat");
+
 	// Id of the UIEntries entry of the management view (bPausesGame, its own exclusive context)
 	UPROPERTY(EditAnywhere, Category = "UI|Management")
 	FName ManagementViewId = TEXT("ManagementView");
@@ -385,4 +395,10 @@ private:
 	// The camera of the management view, alive from the opening to the end of the exit glide
 	UPROPERTY()
 	TObjectPtr<AManagementCamera> ManagementCamera = nullptr;
+
+	// Binding on UHeartSubsystem::OnHeartDestroyed (made at BeginPlay, removed at EndPlay)
+	FDelegateHandle HeartDestroyedHandle;
+
+	// The defeat screen was refused (another exclusive screen was open): retried when a screen closes. The Auto slot is already deleted.
+	bool bDefeatOpenPending = false;
 };
