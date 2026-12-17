@@ -367,6 +367,11 @@ UUserWidget* ASpooky_SporesPlayerController::CreateUIWidget(const FUIWidgetEntry
 	return Widget;
 }
 
+bool ASpooky_SporesPlayerController::AreSaveSlotsAvailable() const
+{
+	return true;
+}
+
 void ASpooky_SporesPlayerController::ApplyModalState(bool bModal)
 {
 	// While paused, only Input Actions with bTriggerWhenPaused and UMG clicks stay active.
