@@ -1,24 +1,17 @@
 # Guide du joueur — Spooky_Spores
 
-Ce guide explique l'univers du jeu, comment y jouer, et comment la partie se gagne ou se perd. Il s'adresse à quelqu'un qui découvre le projet. Pour la table complète des touches et les valeurs du personnage, voir [`README.md`](../README.md). Pour l'intention de conception, voir [`GDD.md`](../GDD.md).
+Ce guide explique l'univers du jeu, comment y jouer, et comment la partie se gagne ou se perd. Il s'adresse à quelqu'un qui découvre le projet. Pour la table complète des touches et les valeurs du personnage, voir la section « 3C » (« Référence technique : 3C » dans le README refondu) du [`README.md`](../README.md). Pour l'intention de conception, voir [`GDD.md`](../GDD.md).
 
 ## Ce qui est jouable aujourd'hui, ce qui ne l'est pas
 
-Le projet est en développement actif. Ce guide sépare ce qui existe dans le code de ce qui est annoncé.
+Le projet est un prototype en développement actif. Ce guide sépare ce qui existe de ce qui est seulement prévu.
 
 | Statut | Contenu |
 |---|---|
-| **Jouable** | Déplacement, récolte (arbres, pierres, plantes), plantation et récolte de champs, inventaire et barre de raccourcis, bâton et sorts (gel, feu, lumière), vagues de soldats ennemis, os laissés par les soldats, pose de serviteurs, assignation de leurs tâches, récolte de champ et combat par les serviteurs, vue de gestion et construction de murs, sauvegardes, remappage des touches |
-| **Arrive dans le build de rendu** (voir l'encadré ci-dessous) | Menu principal, mort du joueur par la destruction du Heart, interface de sélection des recettes du chaudron |
-| **Prévu, pas encore implémenté** | Zone de fin et victoire (items 16 et 17 de `TODO.md`), tutoriel guidé par quêtes, découverte de l'objet maudit sous la cabane, cinématique de fin, effets des bâtiments autres que le mur, agrandissement de la base, effets de potions autres que le soin |
+| **Jouable** | Menu principal (Start Game, Settings, Quit Game), déplacement, récolte (arbres, pierres, plantes), plantation et récolte de champs, inventaire et barre de raccourcis, chaudron (menu de choix de recette), bâton et sorts (gel, feu, lumière), 3 vagues de soldats ennemis qui démarrent seules, os laissés par les soldats, pose de serviteurs, assignation de leurs tâches, récolte de champ et combat par les serviteurs, vue de gestion et construction de murs, le Heart et sa barre de vie, défaite (Heart détruit), victoire simplifiée (les 3 vagues tuées), sauvegardes, remappage des touches |
+| **Prévu, pas encore implémenté** | Zone de fin et cinématique de fin (items 16 et 17 de `TODO.md`), tutoriel guidé par quêtes, découverte de l'objet maudit sous la cabane, effets des bâtiments autres que le mur, agrandissement de la base, effets de potions autres que le soin, équilibrage |
 
-> **Encadré : fonctionnalités qui arrivent dans le build de rendu.**
-> Ces trois éléments sont en cours de développement au moment de l'écriture. Ils ne sont **pas** décrits comme existants dans le reste du guide.
-> - **Menu principal** : trois boutons, *Start game*, *Settings* (affiche le même menu de paramètres que celui ouvert en jeu avec Échap) et *Quit game*. Version rapide, à améliorer plus tard.
-> - **Mort du joueur** : un objet « Heart », un simple cube destructible placé dans la cabane. Sa destruction fait perdre la partie. Il correspond vraisemblablement au « noyau » du GDD (section 1).
-> - **Interface du chaudron** : un menu pour choisir la recette à préparer, avec les objets nécessaires affichés. Il s'ouvre par un clic droit sur le chaudron, avec rien en main ou un objet sans action, comme pour la télécommande de la cabane.
->
-> *À ajuster par l'orchestrateur selon ce qui est réellement livré dans le build.*
+L'équilibrage est **provisoire** : les valeurs (vagues, dégâts, coûts) sont des valeurs de départ, et les soldats détruisent le Heart très vite (voir la section 4). Beaucoup d'éléments visuels (modèles, icônes, interface) sont des placeholders.
 
 ---
 
@@ -32,21 +25,31 @@ Le **village voisin** est peuplé de gens ordinaires, sans organisation militair
 
 L'ambiance est volontairement sombre : lumière chaude et contrôlée près de la base, teintes froides et peu éclairées dans les zones sauvages.
 
-**État dans le jeu** : la cabane, la colline, le chemin du village, la clôture de la base et un texte de narration à la porte de la cabane existent. Le sous-sol, l'objet maudit et le village lui-même n'existent pas encore (le joueur n'atteint jamais le village : la conquête est une zone de fin suivie d'une cinématique, voir la section 4).
+**État dans le jeu** : la cabane, la colline, le chemin du village, la clôture de la base, un texte de narration à la porte de la cabane et le **Heart** (un cube destructible dans la cabane, voir la section 4) existent. Le sous-sol, l'objet maudit et le village lui-même n'existent pas encore (le joueur n'atteint jamais le village : la conquête est une zone de fin suivie d'une cinématique, prévue mais pas faite, voir la section 4).
 
 ---
 
 ## 2. Comment jouer
+
+### Lancer la partie
+
+Le jeu s'ouvre sur un **menu principal** à trois boutons :
+
+- **Start Game** : s'il n'existe aucune sauvegarde, une nouvelle partie démarre ; sinon, la sauvegarde la plus récente est reprise (l'emplacement automatique compris). Pour repartir de zéro alors qu'une sauvegarde existe, il faut la supprimer dans l'onglet Sauvegardes du menu des paramètres, ou utiliser « Rejouer » après une défaite ou une victoire.
+- **Settings** : le même menu de paramètres que celui ouvert en jeu avec Échap (l'onglet Sauvegardes n'y est pas utilisable).
+- **Quit Game** : quitte le jeu.
+
+**Dès que la partie commence, un compte à rebours de 180 secondes lance la première vague** : c'est le temps pour aménager la base (récolter, planter, construire, préparer des potions).
 
 ### La boucle principale
 
 > récolter → planter → fabriquer une potion → combattre → ramasser les os → ressusciter un serviteur → le serviteur récolte → (recommencer)
 
 - **Récolter** : les ressources sauvages proches de la cabane s'épuisent avec le temps. Planter permet de garantir un accès continu sans s'éloigner.
-- **Combattre** n'est pas optionnel : une vague d'ennemis détruit ce qu'elle atteint si elle n'est pas repoussée.
+- **Combattre** n'est pas optionnel : une vague d'ennemis détruit ce qu'elle atteint si elle n'est pas repoussée, et si elle détruit le Heart, la partie est perdue.
 - **Les serviteurs** prennent en charge une partie du travail, parce qu'un seul joueur ne peut pas à la fois défendre sa base et faire prospérer ses champs.
 
-Une partie est conçue comme une **run bornée d'environ 1 h à 1 h 30**, pas comme un bac à sable infini (`GDD.md`, section 1).
+Le GDD conçoit une partie comme une **run bornée d'environ 1 h à 1 h 30** (`GDD.md`, section 1). Dans la version actuelle, avec seulement 3 vagues, une partie dure quelques minutes de plus que les 180 secondes d'attente.
 
 ### Se déplacer et agir
 
@@ -76,20 +79,24 @@ Le chaudron transforme des ressources en un nouvel objet. Deux recettes existent
 
 Chaque recette demande 30 secondes de préparation. La sortie est déposée dans l'inventaire ; s'il est plein, le chaudron attend qu'une place se libère.
 
-**État dans le jeu** : tant que l'interface de sélection des recettes n'existe pas, le chaudron n'est relié à aucune touche (voir l'encadré en haut de page). Les recettes et la préparation sont codées et testées ; l'accès par le joueur est ce qui arrive dans le build de rendu.
+**Utiliser le chaudron** : faire un **clic droit** sur le chaudron avec **rien en main** ou un objet qui n'a pas d'action (comme pour la télécommande de la cabane). Un menu liste les recettes avec les ingrédients nécessaires (grisées si ce qui manque) ; un clic sur une recette la lance et ferme le menu.
+- Pendant la préparation, le clic droit n'a aucun effet.
+- Quand la préparation est terminée, un clic droit collecte directement le résultat, sans menu.
+
+**Limites actuelles** : le menu affiche les noms bruts des types de ressources (Potion, Necrospore, Wheat...), non traduits ; les chaudrons ne se construisent pas encore (item 15 de `TODO.md`).
 
 La **potion** peut aussi être bue : 10 secondes sans pouvoir se déplacer, puis 30 points de vie rendus, seulement si la santé n'est pas pleine. Changer d'emplacement, ouvrir un écran ou un clic gauche qui agit interrompt la boisson sans rien consommer.
 
 ### Les vagues d'ennemis
 
-Les villageois envoient des **soldats** par le chemin qui monte à la cabane. Ils suivent ce chemin, puis attaquent les éléments de la base : bâtiments construits, serviteurs et autres objets destructibles de la zone de base. **Ils n'attaquent jamais le joueur lui-même.**
+Les villageois envoient des **soldats** par le chemin qui monte à la cabane. Ils suivent ce chemin, puis attaquent les éléments de la base : bâtiments construits, serviteurs, le **Heart** et autres objets destructibles de la zone de base. **Ils n'attaquent jamais le joueur lui-même.**
 
-- Une vague apparaît soldat par soldat (un toutes les 1,5 seconde). Le chrono de la vague suivante (180 secondes aujourd'hui) ne démarre que quand tous les soldats de la vague en cours sont morts : on peut souffler et reconstruire entre deux vagues.
-- La difficulté doit monter d'abord en nombre d'ennemis, puis en puissance. Aujourd'hui, la partie compte **20 vagues** de 3 soldats chacune : ce sont des valeurs provisoires, l'équilibrage est prévu (item 18 de `TODO.md`).
+- **Départ automatique** : la première vague se lance **180 secondes après le début de la partie**, sans rien à faire. Il n'y a plus de touche de test.
+- **3 vagues** : 2, puis 3, puis 4 soldats. Un soldat apparaît toutes les 1,5 seconde.
+- **60 secondes entre deux vagues** : ce délai ne démarre que quand tous les soldats de la vague en cours sont morts. On peut souffler et reconstruire entre deux vagues.
 - Un soldat vaincu laisse des **os**.
 - La sauvegarde automatique s'écrit à la fin de chaque vague.
-
-**État dans le jeu** : dans le code actuel, le déclenchement automatique de la première vague (à la fin du tutoriel) n'est pas branché. Les vagues se lancent aujourd'hui avec une touche de test (**H**), prévue pour être supprimée avant la Release (`docs/DETTE_TECHNIQUE.md`, « Avant toute Release »). *À ajuster par l'orchestrateur selon la configuration du build.*
+- Les valeurs sont **provisoires** (équilibrage : item 18 de `TODO.md`). La difficulté ne monte qu'en nombre de soldats : ce sont les mêmes soldats (`BP_EnemySoldier`) à chaque vague.
 
 ### Les sorts et le bâton
 
@@ -139,7 +146,7 @@ B ou Échap quitte la vue.
 **Échap** ouvre le menu des paramètres (et met le jeu en pause), avec trois onglets :
 
 - **Réglages** : le champ de vision (FOV), de 60° à 120°, 100° par défaut.
-- **Sauvegardes** : trois emplacements manuels et un emplacement automatique (écrit à la fin de chaque vague, chargeable seulement). Créer et écraser sont impossibles pendant une vague.
+- **Sauvegardes** : trois emplacements manuels et un emplacement automatique (écrit à la fin de chaque vague, chargeable seulement, supprimé à la défaite et à la victoire). Créer et écraser sont impossibles pendant une vague. Le bouton *Supprimer* peut rester affiché sur l'emplacement automatique ; le code (`bCanDelete`) refuse de le supprimer à la main.
 - **Contrôles** : remappage de la plupart des touches.
 
 La sauvegarde restitue notamment la position et l'état du joueur, l'inventaire, les serviteurs, l'avancement des vagues, les champs, les bâtiments et les ressources récoltées. Elle ne restitue pas encore les potions en cours, les sorts sélectionnés ni les champignons fracturés. Liste détaillée dans le [`README.md`](../README.md).
@@ -167,21 +174,26 @@ Touches par défaut (clavier AZERTY). La table complète, avec tous les cas part
 
 ### Perdre
 
-- **Aujourd'hui, le joueur ne peut pas perdre** : les ennemis ne l'attaquent pas, et aucun objet dont la destruction mette fin à la partie n'est encore en jeu.
-- **Prévu et en cours de développement** : la défaite arrive avec le **Heart** (voir l'encadré en haut de page). Dans le GDD, la destruction de cet objet est la **seule condition de défaite** : la run s'arrête et le joueur recommence depuis le début. Tout le reste est récupérable : un serviteur tué est perdu, un bâtiment détruit se reconstruit, un champ détruit redonne une graine (cette dernière règle est décidée mais pas encore implémentée, item 15 de `TODO.md`).
+- **Le joueur perd quand le Heart tombe.** Le Heart est un cube destructible placé dans la cabane (c'est le « noyau » du GDD, section 1). Il a **100 points de vie**, que la **barre de vie en haut de l'écran** affiche. Les soldats le ciblent comme n'importe quel élément de la base ; le joueur ne peut pas l'abîmer lui-même.
+- **Tout le reste est récupérable** : un serviteur tué est perdu, un bâtiment détruit se reconstruit, un champ détruit redonnera une graine (règle décidée, pas encore implémentée, item 15 de `TODO.md`).
+- Quand le Heart est détruit, un **écran de défaite** s'affiche avec deux boutons, *Rejouer* (nouvelle partie) et *Menu principal*. Le jeu supprime alors l'emplacement de sauvegarde **automatique** (pour qu'on ne puisse pas recharger juste avant la défaite) ; les trois emplacements **manuels** restent intacts.
+- Le joueur lui-même ne peut pas mourir : les ennemis ne l'attaquent pas.
+- **Équilibrage provisoire et sévère** : un soldat inflige 10 dégâts toutes les 2 secondes, soit environ 20 secondes pour détruire le Heart à lui seul, et environ 5 secondes pour quatre soldats ensemble. Il faut donc les arrêter avant qu'ils l'atteignent : sorts, serviteurs de combat, murs sur leur chemin (sans jamais le bloquer entièrement).
 - La télécommande posée dans la cabane ne peut jamais être détruite par les ennemis.
 
 ### Gagner
 
-**La victoire n'est pas encore implémentée** (items 16 et 17 de `TODO.md`). Ce qui est prévu, d'après le GDD (sections 2 et 4) :
+**Victoire simplifiée (jouable)** : le joueur gagne en **tuant les 3 vagues**. Quand le dernier soldat de la dernière vague meurt, un **écran de victoire** s'affiche (*Rejouer* ou *Menu principal*) et l'emplacement de sauvegarde automatique est supprimé. La zone de fin et la cinématique restent prévues (items 16 et 17 de `TODO.md`) : la victoire actuelle ne les remplace pas.
+
+**Prévu, pas encore implémenté**, d'après le GDD (sections 2 et 4) :
 
 - Le joueur ne rejoint jamais le village à pied. Une **zone de fin** devient accessible le long du chemin, avec un indicateur visuel.
-- Elle se débloque de deux façons : en ayant survécu à un nombre de vagues (valeur à fixer par essais de jeu), **ou** en ayant tué les 20 vagues de la partie. Dans ce second cas, le village est vide : le joueur a gagné par défaut, même sans la puissance nécessaire.
+- Elle se débloque de deux façons : en ayant survécu à un nombre de vagues (valeur à fixer par essais de jeu), **ou** en ayant tué toutes les vagues de la partie. Dans ce second cas, le village est vide : le joueur a gagné par défaut, même sans la puissance nécessaire.
 - En entrant dans la zone, le joueur choisit entre **terminer la partie** et **continuer à jouer**.
 - S'il termine, une cinématique montre le joueur et son armée conquérir le village. Elle existe en un petit nombre de variantes (petite, moyenne ou grande armée) selon le nombre de serviteurs. La victoire reste teintée par le fait que le joueur est l'antagoniste de l'histoire.
 - À la fin d'une run, des récompenses cosmétiques de méta-progression sont prévues, calculées sur le nombre de vagues survécues.
 
-Ce qui existe déjà côté code : le spawner de vagues émet bien un signal `OnAllWavesCleared` après la dernière vague, mais rien ne l'utilise encore.
+Côté technique : le spawner de vagues émet un signal `OnAllWavesCleared` après la dernière vague (C++) ; l'écran de victoire est branché dessus dans le Blueprint du spawner (information donnée par Timéo, non relue dans l'éditeur par l'auteur de ce guide).
 
 ---
 
