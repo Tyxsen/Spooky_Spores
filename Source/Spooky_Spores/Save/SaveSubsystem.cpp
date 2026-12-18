@@ -5,6 +5,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -816,6 +817,11 @@ void USaveSubsystem::RecreateDynamicActors(const FParsedSaveFile& Parsed, UWorld
 			continue;
 		}
 
+		// The saved transform is the actor's own (GetActorLocation). A native root component with an archetype offset (e.g. a wall
+		// whose mesh is raised by a Blueprint override) gets that offset composed with the spawn transform, so spawning at the saved
+		// location would drift by the offset on every load. Set the exact transform on the root; FinishSpawning with the same
+		// transform as the deferred spawn keeps the root's current transform (Actor.cpp, FinishSpawning), and the archetype scale stays.
+		NewActor->SetActorLocationAndRotation(Location, Transform.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 		NewActor->FinishSpawning(Transform);
 		++Report.DynamicRecreated;
 	}

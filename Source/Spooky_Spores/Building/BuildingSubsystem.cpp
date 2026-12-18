@@ -9,6 +9,7 @@
 #include "Building/Building.h"
 #include "Building/BuildingCatalog.h"
 #include "Components/BoxComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/SplineComponent.h"
 #include "Enemies/Destructible.h"
 #include "Enemies/EnemyPathSpline.h"
@@ -289,7 +290,11 @@ bool UBuildingSubsystem::TryRelocate(ABuilding* Building, FTransform Pose)
 
 	if (CanPlace(Building->GetBuildingId(), SnappedPose, Building) != EBuildRefusal::None) return false;
 
-	Building->SetActorLocationAndRotation(SnappedPose.GetLocation(), SnappedPose.GetRotation());
+	// Same composition as the engine applies at spawn (TryPlace): the root component's archetype offset (read on the class default
+	// object, e.g. a wall mesh raised by 100) is composed with the pose. Setting the raw pose would sink the building by that offset.
+	const USceneComponent* DefaultRoot = Building->GetClass()->GetDefaultObject<ABuilding>()->GetRootComponent();
+	const FTransform ActorPose = DefaultRoot ? FTransform(DefaultRoot->GetRelativeRotation(), DefaultRoot->GetRelativeLocation()) * SnappedPose : SnappedPose;
+	Building->SetActorLocationAndRotation(ActorPose.GetLocation(), ActorPose.GetRotation());
 	OnBuildingsChanged.Broadcast();
 	return true;
 }
