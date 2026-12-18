@@ -1,4 +1,4 @@
-// Test-only actors of DynamicActorOffsetSpec.cpp (docs/specs/dynamic-actor-spawn-offset.md, removed at merge).
+// Test-only actors of DynamicActorOffsetSpec.cpp.
 // Written from the spec and the public headers only: no .cpp of Save/ or Building/ was read.
 // UHT does not accept a UCLASS inside #if WITH_DEV_AUTOMATION_TESTS: the classes below are compiled in every configuration, NotBlueprintable,
 // never used by the game (same approach as SaveTestParticipants.h).
@@ -9,6 +9,8 @@
 //   It records whether it had begun play when ReadSave reached it, and what its state was at BeginPlay (deferred spawn).
 // - ADynamicActorOffsetActor: the same, but its root has the relative location (0, 0, 100) and the relative scale (1, 1, 2) of the wall.
 // - ADynamicActorOffsetBuilding: an ABuilding (the real dynamic building) whose root has the same offset, for UBuildingSubsystem.
+// - ADynamicActorOffsetBuildingSide: an ABuilding whose root offset is HORIZONTAL and rotated (30, 0, 100), yaw 90: unlike a vertical offset it
+//   depends on the order of composition with the pose (RelativeTransform * Pose, what the engine does, not Pose * RelativeTransform).
 
 #pragma once
 
@@ -113,6 +115,25 @@ public:
 		{
 			Root->SetRelativeLocation(FVector(0.0, 0.0, 100.0));
 			Root->SetRelativeScale3D(FVector(1.0, 1.0, 2.0));
+		}
+	}
+};
+
+// Offset (30, 0, 100), yaw 90, scale 1. 30 < half a cell (50) of the test grid, so that a pose at a cell centre keeps the building in its cell
+// whatever the yaw (the occupied cells are deduced from the actor transform).
+UCLASS(NotBlueprintable, NotPlaceable, HideDropdown)
+class ADynamicActorOffsetBuildingSide : public ABuilding
+{
+	GENERATED_BODY()
+
+// -----------FUNCTIONS-----------
+public:
+	ADynamicActorOffsetBuildingSide()
+	{
+		if (USceneComponent* Root = GetRootComponent())
+		{
+			Root->SetRelativeLocation(FVector(30.0, 0.0, 100.0));
+			Root->SetRelativeRotation(FRotator(0.0, 90.0, 0.0));
 		}
 	}
 };

@@ -1,4 +1,4 @@
-// Automation Specs of docs/specs/dynamic-actor-spawn-offset.md (removed at merge): a dynamic actor whose NATIVE root carries an archetype offset
+// Automation Specs: a dynamic actor whose NATIVE root carries an archetype offset
 // (the wall of BP_Building_Wall: relative location (0, 0, 100), relative scale (1, 1, 2)) must not drift when it is recreated by a load, and a
 // relocated building must get the transform of a freshly placed one. Criteria C1 to C5 (+ the existing "ReadSave runs before BeginPlay" rule).
 // Written from the spec and the public headers only: no .cpp of Save/ or Building/ was read. Expected values come from the spec.
@@ -39,6 +39,7 @@ namespace DynamicActorOffsetSpecPrivate
 	inline FVector RootScale() { return FVector(1.0, 1.0, 2.0); }
 
 	inline FName OffsetWallId() { return FName(TEXT("DynamicActorOffsetWall")); }
+	inline FName SideWallId() { return FName(TEXT("DynamicActorOffsetSideWall")); }
 
 	inline double AngleBetweenDegrees(const FQuat& A, const FQuat& B)
 	{
@@ -186,8 +187,10 @@ void FDynamicActorOffsetSaveSpec::Define()
 	});
 
 	// C2: same with a yaw of 90 degrees (the rotation must be restored exactly, and must not change the way the offset is handled).
-	// Mutation: the saved rotation is not applied at the recreation (identity used) -> the rotation lines are red; the rotation is applied in
-	//           another order or with the wrong sign -> red; the location fix is dropped -> the drift lines are red.
+	// Mutation: a WRONG rotation is applied at the recreation after the spawn (identity, or the yaw with the wrong sign) -> the rotation lines are
+	//           red (the spawn transform alone carries the right yaw, so merely not re-applying the saved rotation proves nothing here and stays
+	//           green); the location fix is dropped -> the drift lines are red. This test does not discriminate the composition order of a
+	//           horizontal offset with the rotation (the offset is vertical): that is covered on the construction side (BuildingSide test).
 	It("C2 a yaw of 90 degrees and a root offset are restored exactly", [this]()
 	{
 		RunCycles(TEXT("C2"), ADynamicActorOffsetActor::StaticClass(), FVector(-420.0, 910.75, 250.0), FRotator(0.0, 90.0, 0.0), RootOffset(), nullptr);
@@ -259,8 +262,10 @@ BEGIN_DEFINE_SPEC(FDynamicActorOffsetBuildingSpec, "SpookySpores.Building.Dynami
 	void IgnoreWarnings();
 	ABuilding* Place(FName Id, const FTransform& Pose);
 	// Places Id at From, places Id freshly at To (recorded, then demolished), relocates the first building to To and compares it with the fresh
-	// placement. ExpectedFreshOffsetZ is the vertical offset a fresh placement must show (control line).
-	void ExpectRelocationEqualsFreshPlacement(const TCHAR* Label, FName Id, const FTransform& From, const FTransform& To, double ExpectedFreshOffsetZ);
+	// placement. ExpectedFreshOffset is the world-space vector between the pose and the actor of a fresh placement, and ExpectedFreshRotation
+	// (optional) its world rotation: both computed by hand by the caller (control lines: without them a green test could be vacuous).
+	void ExpectRelocationEqualsFreshPlacement(const TCHAR* Label, FName Id, const FTransform& From, const FTransform& To, const FVector& ExpectedFreshOffset,
+		const FQuat* ExpectedFreshRotation = nullptr);
 
 END_DEFINE_SPEC(FDynamicActorOffsetBuildingSpec)
 
@@ -277,6 +282,8 @@ bool FDynamicActorOffsetBuildingSpec::Open()
 	World = Wrapper->GetTestWorld();
 	if (!Rig.Init(*this, World)) { return false; }
 	Rig.Catalog->AddEntry(BuildingTest::MakeEntry(OffsetWallId(), ADynamicActorOffsetBuilding::StaticClass(),
+		BuildingTest::Cost({ { EResourceType::Wood, 2 } })));
+	Rig.Catalog->AddEntry(BuildingTest::MakeEntry(SideWallId(), ADynamicActorOffsetBuildingSide::StaticClass(),
 		BuildingTest::Cost({ { EResourceType::Wood, 2 } })));
 	// Configured again, so that the subsystem certainly sees the entry added after Init.
 	Rig.Buildings->Configure(Rig.Catalog.Get());
@@ -297,7 +304,7 @@ ABuilding* FDynamicActorOffsetBuildingSpec::Place(FName Id, const FTransform& Po
 }
 
 void FDynamicActorOffsetBuildingSpec::ExpectRelocationEqualsFreshPlacement(const TCHAR* Label, FName Id, const FTransform& From, const FTransform& To,
-	double ExpectedFreshOffsetZ)
+	const FVector& ExpectedFreshOffset, const FQuat* ExpectedFreshRotation)
 {
 	using namespace DynamicActorOffsetSpecPrivate;
 
@@ -307,9 +314,15 @@ void FDynamicActorOffsetBuildingSpec::ExpectRelocationEqualsFreshPlacement(const
 	const FVector FreshLocation = Fresh->GetActorLocation();
 	const FQuat FreshRotation = Fresh->GetActorQuat();
 	const FVector FreshScale = Fresh->GetActorScale3D();
-	TestTrue(*FString::Printf(TEXT("%s: control: a fresh placement stands at its pose + a vertical offset of %.0f (got %s for pose %s)"), Label,
-		ExpectedFreshOffsetZ, *FreshLocation.ToString(), *To.GetLocation().ToString()),
-		FreshLocation.Equals(To.GetLocation() + FVector(0.0, 0.0, ExpectedFreshOffsetZ), LocationTolerance));
+	TestTrue(*FString::Printf(TEXT("%s: control: a fresh placement stands at its pose + %s (got %s for pose %s)"), Label,
+		*ExpectedFreshOffset.ToString(), *FreshLocation.ToString(), *To.GetLocation().ToString()),
+		FreshLocation.Equals(To.GetLocation() + ExpectedFreshOffset, LocationTolerance));
+	if (ExpectedFreshRotation != nullptr)
+	{
+		TestTrue(*FString::Printf(TEXT("%s: control: a fresh placement has the rotation %s (got %s)"), Label,
+			*ExpectedFreshRotation->Rotator().ToString(), *FreshRotation.Rotator().ToString()),
+			AngleBetweenDegrees(FreshRotation, *ExpectedFreshRotation) <= RotationToleranceDegrees);
+	}
 	// The cell of the fresh placement must be free for the relocation: the fresh building is demolished (untouched: refunded).
 	if (!TestTrue(TEXT("harness: the fresh building is demolished"), Rig.Buildings->TryDemolish(Fresh))) { return; }
 
@@ -374,7 +387,7 @@ void FDynamicActorOffsetBuildingSpec::Define()
 	{
 		if (!Open()) { return; }
 		IgnoreWarnings();
-		ExpectRelocationEqualsFreshPlacement(TEXT("offset root"), OffsetWallId(), At(150.0, 150.0), At(350.0, 250.0, 90.0), 100.0);
+		ExpectRelocationEqualsFreshPlacement(TEXT("offset root"), OffsetWallId(), At(150.0, 150.0), At(350.0, 250.0, 90.0), FVector(0.0, 0.0, 100.0));
 	});
 
 	// C5 control: a building WITHOUT root offset (the plain ABuilding of the catalog) is relocated exactly as before: no vertical shift appears.
@@ -384,7 +397,25 @@ void FDynamicActorOffsetBuildingSpec::Define()
 	{
 		if (!Open()) { return; }
 		IgnoreWarnings();
-		ExpectRelocationEqualsFreshPlacement(TEXT("plain root"), Wall(), At(150.0, 150.0), At(350.0, 250.0, 90.0), 0.0);
+		ExpectRelocationEqualsFreshPlacement(TEXT("plain root"), Wall(), At(150.0, 150.0), At(350.0, 250.0, 90.0), FVector::ZeroVector);
+	});
+
+	// C5 on a HORIZONTAL, rotated root offset: relative transform Rel = (location (30, 0, 100), yaw 90), spawned at the pose Pose (yaw 90). The engine
+	// composes Rel * Pose (Rel first, then Pose): location = Pose.Location + Rot(Pose.Yaw) * Rel.Location, rotation = Rel.Rot * Pose.Rot.
+	// By hand, for Pose yaw 90: Rot(90) * (30, 0, 100) = (0, 30, 100), so the actor stands at pose + (0, 30, 100) with yaw 90 + 90 = 180. The
+	// opposite order (Pose * Rel) would give another place and the yaw 180 at a different point: the control line fixes the right one. A vertical
+	// offset cannot tell the two orders apart, this one can. The move turns the building from yaw 0 (offset (30, 0, 100)) to yaw 90 (offset
+	// (0, 30, 100)): TryRelocate must give what a fresh TryPlace at the target gives. 30 < half a cell: the building stays in its cell.
+	// Mutation: TryRelocate composes in the wrong order (Pose * Rel instead of Rel * Pose), or applies the offset without turning it by the yaw
+	//           of the pose (the offset stays (30, 0, 100)) -> a gap of 30 in X and Y, red; the rotation of the root is dropped (yaw 90 instead
+	//           of 180) -> the rotation line is red; the raw pose is used -> a gap in Z, red.
+	It("C5 TryRelocate composes a horizontal rotated root offset with the pose like a fresh placement", [this]()
+	{
+		if (!Open()) { return; }
+		IgnoreWarnings();
+		const FQuat ExpectedFreshRotation = FRotator(0.0, 180.0, 0.0).Quaternion();
+		ExpectRelocationEqualsFreshPlacement(TEXT("side root"), SideWallId(), At(150.0, 150.0), At(350.0, 250.0, 90.0), FVector(0.0, 30.0, 100.0),
+			&ExpectedFreshRotation);
 	});
 }
 
