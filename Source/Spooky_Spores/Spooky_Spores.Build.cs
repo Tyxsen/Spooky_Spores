@@ -15,13 +15,18 @@ public class Spooky_Spores : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
+			"NavigationSystem",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
+			"Slate",
+			"SlateCore"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"Json", // Save/ (JSON slot files)
+			"EngineSettings" // Main menu Spec reads GameDefaultMap (UGameMapsSettings)
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Spooky_Spores"

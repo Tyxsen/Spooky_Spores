@@ -5,6 +5,7 @@
 # Visual Studio 2015 user specific files
 .vs/
 .idea/
+*.DotSettings.user
 
 # Compiled Object files
 *.slo
@@ -96,3 +97,10 @@ Plugins/**/Binaries/*
 Plugins/**/Intermediate/*
 
 # End of https://www.toptal.com/developers/gitignore/api/unrealengine
+
+# Editor-only third-party plugins installed in the engine, not in the project (e.g. EngineWire MCP bridge)
+Plugins/Marketplace/
+
+# Blender backup files and Claude Code agent worktrees
+*.blend1
+.claude/worktrees/
