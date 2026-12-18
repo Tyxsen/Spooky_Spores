@@ -45,6 +45,9 @@ protected:
 	// Cursor always visible, never paused, never UIOnly.
 	virtual void ApplyModalState(bool bModal) override;
 
+	// No-op: the menu applies its own state (visible cursor, GameAndUI) right after the parent BeginPlay; the game mode of the base would break it.
+	virtual void ApplyGameInputMode() override;
+
 	// OpenLevel on LevelName. Test seam.
 	virtual void TravelToLevel(FName LevelName);
 

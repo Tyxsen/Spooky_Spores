@@ -111,6 +111,9 @@ void ASpooky_SporesPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController())
 	{
+		// The viewport input mode survives OpenLevel (main menu, defeat screen): reset it before the UI may reopen a modal state
+		ApplyGameInputMode();
+
 		CreateUIWidgets();
 
 		// The defeat is announced once per world by the Heart subsystem (created with the world, so it exists here)
@@ -397,10 +400,11 @@ void ASpooky_SporesPlayerController::ApplyModalState(bool bModal)
 {
 	// While paused, only Input Actions with bTriggerWhenPaused and UMG clicks stay active.
 	SetPause(bModal);
-	SetShowMouseCursor(bModal);
 
 	if (bModal)
 	{
+		SetShowMouseCursor(true);
+
 		// Not UIOnly: it ignores game input, so the toggle key could not close the UI
 		FInputModeGameAndUI InputMode;
 		// Never hidden here (the engine default is true): a left or right click must keep the cursor, the construction reads it.
@@ -410,8 +414,14 @@ void ASpooky_SporesPlayerController::ApplyModalState(bool bModal)
 	}
 	else
 	{
-		SetInputMode(FInputModeGameOnly());
+		ApplyGameInputMode();
 	}
+}
+
+void ASpooky_SporesPlayerController::ApplyGameInputMode()
+{
+	SetShowMouseCursor(false);
+	SetInputMode(FInputModeGameOnly());
 }
 
 void ASpooky_SporesPlayerController::CreateUIWidgets()

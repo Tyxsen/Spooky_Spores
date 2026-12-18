@@ -29,6 +29,11 @@ void AMainMenuPlayerController::ApplyModalState(bool bModal)
 	SetInputMode(InputMode);
 }
 
+void AMainMenuPlayerController::ApplyGameInputMode()
+{
+	// Intentionally empty: see the header
+}
+
 void AMainMenuPlayerController::StartGame()
 {
 	FString Slot;

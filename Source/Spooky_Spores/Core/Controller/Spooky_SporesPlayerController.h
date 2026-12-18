@@ -132,6 +132,9 @@ protected:
 	// Applies the engine side of the modal state (pause, cursor, input mode). Only called when the state changes. Test seam.
 	virtual void ApplyModalState(bool bModal);
 
+	// Hides the cursor and gives the viewport back to the game (FInputModeGameOnly). Test seam (SetInputMode needs a local player).
+	virtual void ApplyGameInputMode();
+
 	// Adds or removes one mapping context in the local player's Enhanced Input subsystem (no-op without a local player). Test seam.
 	// The IMC added is the key-remapped copy of the key bindings subsystem (the same copy is removed later).
 	virtual void ApplyMappingContext(const UInputMappingContext* IMC, int32 Priority, bool bAdd);
