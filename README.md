@@ -1,36 +1,122 @@
 # Spooky_Spores
 
-Un jeu bac à sable en Unreal Engine dans lequel le joueur incarne un nécromancien : explorer, récolter, manipuler l'environnement par la magie, faire prospérer une base autonome, et défendre son territoire contre les habitants du village voisin.
+Jeu en vue à la première personne, sous Unreal Engine 5.8.3, dans lequel le joueur incarne un **nécromancien exilé** : il récolte, plante, prépare des potions, lève des serviteurs morts-vivants et défend sa base contre les soldats du village voisin qui cherche à l'arrêter.
 
 > Projet réalisé dans le cadre du Master *Réalisation de Jeux Vidéo, Rendu Temps Réel 3D et Technologies Immersives* — Gaming Campus (GTech 4).
 
----
+**Pour commencer** : le [guide du joueur](docs/GUIDE_JOUEUR.md) explique l'univers, comment jouer, comment gagner et perdre.
 
-## 📥 Builds
+## Sommaire
 
-Les builds jouables du projet sont disponibles dans la section **[Releases](../../releases)** de ce dépôt GitHub.
-
----
-
-## 🎮 Description
-
-Le joueur est un nécromancien qui apparaît dans une petite cabane abandonnée. Son but est de récolter les ressources aux alentours de sa cabane pour développer sa base en ajoutant par exemple des champs, automatisés grâce à un système de serviteurs. Grâce aux récoltes de ces champs, le joueur peut augmenter la puissance et/ou la rapidité d'exécution de ses troupes.
-
-Une fois sa base bien développé, le joueur finit par se faire remarquer par les PNJ du village voisin, qui envoient des soldats pour le combattre. Lors de ces attaques, le joueur doit défendre sa base pour éviter qu'elle soit détruite mais également de récupérer les ressources laissées par les PNJ (boucliers, piques...) pour solidifier ses constructions.
-
-Avec les squelettes de ses ennemis, le joueur peut, sous certaines conditions, les ressusciter ou les transformer en morts-vivants pour en faire des serviteurs. Des potions, créées à partir de ressources récoltées et préparées dans un chaudron, permettent de transformer des ennemis en serviteurs, d'améliorer la vitesse de pousse des ressources, l'efficacité des serviteurs, ou leur puissance.
-
-Le joueur explore donc les environs pour récolter des plantations, des roches, ou toute autre ressource utile à l'amélioration de sa base, de ses serviteurs, de ses champs, ou à la création de potions.
-
-**Quête optionnelle de fin de jeu :** rassembler les troupes accumulées pour aller conquérir le village qui envoie des soldats tout au long du jeu, et en faire son propre territoire.
+- [Pitch](#pitch)
+- [État du projet](#état-du-projet)
+- [Builds et captures](#builds-et-captures)
+- [Lancer ou compiler le projet](#lancer-ou-compiler-le-projet)
+- [Documentation](#documentation)
+- [Structure du dépôt](#structure-du-dépôt)
+- [Usage de l'IA](#usage-de-lia)
+- [3C : Character, Camera, Controls](#3c--character-camera-controls) (valeurs du personnage, table des contrôles, remappage, sauvegardes, gestion de la base)
 
 ---
 
-## 🧍 3C — Character, Camera, Controls
+## Pitch
+
+Le joueur s'installe dans une cabane abandonnée au sommet d'une colline. Il récolte des ressources, plante des champs, prépare des potions au chaudron et, avec les os laissés par les soldats ennemis, ressuscite des serviteurs : certains récoltent les champs, d'autres défendent la base. Le village voisin envoie des vagues de soldats de plus en plus nombreuses, qui s'en prennent aux bâtiments et aux serviteurs de la base. Depuis une vue de dessus, le joueur construit et répare des murs pour se défendre, et lance des sorts (gel, feu, lumière) avec son bâton.
+
+Le jeu est conçu comme une **run bornée d'environ 1 h à 1 h 30**, qui se termine par la conquête du village (fin de partie) ou par une défaite. L'univers et les règles sont détaillés dans le [guide du joueur](docs/GUIDE_JOUEUR.md).
+
+---
+
+## État du projet
+
+Le projet est un prototype jouable en développement actif. La boucle de jeu est implémentée pour l'essentiel, mais **tout le contenu et toutes les fins de partie ne le sont pas**.
+
+**Implémenté et testé** : déplacement, endurance, récolte, plantation, inventaire partagé et barre de raccourcis, bâton et roue des sorts, sorts de gel, de feu et de lumière avec un système générique d'effets d'état, soldats ennemis et vagues, serviteurs (pose, errance, récolte de champ, combat), vue de gestion et construction de murs sur grille, sauvegarde modulaire (3 emplacements et un automatique), remappage des touches. Le code est couvert par des Automation Specs (`Source/Spooky_Spores/Tests/`).
+
+**Non implémenté à ce jour** : zone de fin et victoire, tutoriel guidé, découverte de l'objet maudit sous la cabane, effets des bâtiments autres que le mur, effets de potions autres que le soin, équilibrage (la plupart des valeurs de jeu sont des valeurs de départ provisoires). Le chaudron existe en code mais n'est pas encore accessible au joueur (son interface de choix de recette est en cours de développement).
+
+**En cours pour le build de rendu** : menu principal, mort du joueur (objet « Heart »), interface de sélection des recettes du chaudron. Voir l'encadré du [guide du joueur](docs/GUIDE_JOUEUR.md#ce-qui-est-jouable-aujourdhui-ce-qui-ne-lest-pas).
+
+La file d'attente exacte des tâches est dans [`TODO.md`](TODO.md), la dette technique et les limites connues dans [`docs/DETTE_TECHNIQUE.md`](docs/DETTE_TECHNIQUE.md). Beaucoup d'éléments visuels (modèles, icônes, interface) sont des placeholders.
+
+---
+
+## Builds et captures
+
+Les builds jouables sont publiés dans la section **[Releases](../../releases)** de ce dépôt GitHub.
+
+Aucune capture d'écran de gameplay n'est versionnée dans le dépôt pour l'instant. Des images et GIFs techniques (organisation du Content Browser, détection, fracture) sont dans [`Documentation_Documents/`](Documentation_Documents/) et référencés par la [documentation technique](documentation-technique.md).
+
+---
+
+## Lancer ou compiler le projet
+
+**Prérequis**
+- **Unreal Engine 5.8.3** (le `.uproject` référence `"5.8"` ; le même hotfix est recommandé sur toutes les machines).
+- **Git LFS** installé *avant* le clone (`git lfs install`) : les assets (`.uasset`, `.umap`, images, modèles) sont suivis par LFS (`.gitattributes`).
+- Un IDE C++ : le projet est développé avec **JetBrains Rider**.
+
+**Étapes**
+1. Cloner : `git lfs install`, puis `git clone https://github.com/Tyxsen/Spooky_Spores.git`.
+2. Clic droit sur `Spooky_Spores.uproject` > *Generate project files* (génère les fichiers de projet).
+3. Compiler la configuration **Development Editor**, par exemple dans Rider.
+4. Ouvrir `Spooky_Spores.uproject` : la carte par défaut est `Lvl_Principal` (`Lvl_FirstPerson` reste un niveau de test). Lancer avec *Play*.
+
+**Tests automatisés** : éditeur et Rider fermés, après compilation, `powershell -File scripts/run-tests.ps1` (headless, environ une minute, résumé des échecs ; filtre optionnel, par exemple `-Filter SpookySpores.Save`). Le script **ne compile pas** : il lance le dernier binaire construit.
+
+---
+
+## Documentation
+
+| Document | Contenu |
+|---|---|
+| [`docs/GUIDE_JOUEUR.md`](docs/GUIDE_JOUEUR.md) | Univers, comment jouer, comment gagner et perdre |
+| [`GDD.md`](GDD.md) | Intention de conception : boucle de jeu, monde et factions, level design, mécaniques, direction artistique |
+| [`documentation-technique.md`](documentation-technique.md) | Architecture du code par système et choix techniques |
+| [`TODO.md`](TODO.md) | File d'attente des tâches restantes |
+| [`docs/DETTE_TECHNIQUE.md`](docs/DETTE_TECHNIQUE.md) | Dette technique, limites connues, tests non automatisés, idées |
+| [`docs/WORKFLOW_AGENTS.md`](docs/WORKFLOW_AGENTS.md) | Workflow d'agents IA utilisé pour développer le projet |
+| [`CLAUDE.md`](CLAUDE.md) | Règles, conventions de code et pièges déjà rencontrés (chargé par l'assistant IA à chaque session) |
+
+---
+
+## Structure du dépôt
+
+```
+Source/Spooky_Spores/   Code C++ du module, un dossier par domaine (Core, Interaction, Resources,
+                        Inventory, Items, Spells, StatusEffects, Enemies, Servants, Base, Building,
+                        Save, GameSave, Settings, KeyBindings, Input, UI...)
+  Tests/                Automation Specs, un fichier par système
+Content/Spooky_Spores/  Assets Unreal : Core/, Placeables/, UI/Widgets/, Characters/, Materials/, Maps/
+Config/                 Réglages du projet et des entrées (Default*.ini)
+Documentation_Documents/ Images et GIFs utilisés par la documentation technique
+docs/                   Guide du joueur, dette technique, workflow d'agents, notes de conception
+scripts/                run-tests.ps1 (lancement des tests automatisés)
+GDD.md, documentation-technique.md, TODO.md, CLAUDE.md
+```
+
+La logique et les systèmes sont en C++ ; les Blueprints servent à configurer et à polir (interface, valeurs, placement). Le détail de l'architecture est dans la [documentation technique](documentation-technique.md), section 2.
+
+---
+
+## Usage de l'IA
+
+Le cahier des charges du projet autorise l'IA comme assistance. Elle est utilisée ici de façon encadrée, avec Claude Code et des agents spécialisés :
+
+- Une tâche du `TODO.md` devient une **spécification** relue et validée par l'auteur avant tout code.
+- Le code C++ est écrit par un agent à partir de cette spécification ; les tests sont écrits par un autre agent **à partir de la spécification seule**, sans lire l'implémentation, et doivent pouvoir échouer ; le diff est relu par un troisième.
+- L'auteur reste dans la boucle à des arrêts obligatoires : validation de la spécification, compilation et lancement des tests, test en jeu des mécaniques concernées, fusion des branches. Les agents ne fusionnent jamais.
+- Les règles d'architecture, de style et les pièges rencontrés sont consignés dans [`CLAUDE.md`](CLAUDE.md) ; le détail du pipeline (rôles, branches, garde-fous) est dans [`docs/WORKFLOW_AGENTS.md`](docs/WORKFLOW_AGENTS.md).
+
+Les décisions de conception (GDD, règles de gameplay) sont prises par l'auteur.
+
+---
+
+## 3C : Character, Camera, Controls
 
 ### Character
 
-Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir pour aller plus vite, interagir avec plusieurs types d'objets ou d'environnements (champs, établis d'alchimie, ressources de l'environnement, ennemis morts pour récupérer leurs armes ou leurs os), et lancer des sorts pour attaquer les soldats ennemis venant assaillir la base.
+Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir pour aller plus vite, interagir avec plusieurs types d'objets ou d'environnements (champs, chaudron, ressources de l'environnement, os laissés par les ennemis morts), et lancer des sorts pour attaquer les soldats ennemis venant assaillir la base.
 
 **Déplacement**
 - Vitesse de marche : **400 unités**
@@ -38,7 +124,7 @@ Le personnage est de taille moyenne (environ 1m80). Il peut se déplacer, courir
 - Endurance : suffisante pour courir une dizaine de secondes, se recharge après 4 secondes sans courir
 
 **Interaction**
-- Portée d'interaction avec l'environnement : **2 à 3 mètres**, depuis la tête du personnage
+- Portée d'interaction et d'attaque : **2 mètres** (200 unités), depuis la caméra ; portée de pose d'un serviteur : **3 mètres** (300 unités)
 - Objet grab : peut être lancé avec une impulsion définie (1000) ; **débranché des touches** pour l'instant (il reviendra comme sort du bâton)
 
 **Combat**
@@ -106,9 +192,3 @@ L'onglet Réglages ne règle aujourd'hui que le FOV ; le réglage du son y sera 
 ### Gestion de la base
 
 Une touche dédiée (**B**, remappable) permet de basculer de la vue première personne par défaut vers une vue de dessus (top-down), pensée pour la gestion des serviteurs, de la base, des champs, et de tout ce qui s'y rattache. Le jeu se met en pause (seulement hors vague), la caméra glisse vers le dessus de la base, se déplace librement (ZQSD, rotation au clic molette, zoom à la molette) et la zone de la base apparaît teintée au sol. Le personnage reste visible, figé, comme si la caméra quittait sa tête. Depuis cette vue, le joueur **construit** : il choisit un bâtiment dans une barre dédiée (aujourd'hui le mur, 2 bois et 2 pierre, valeurs provisoires), le pose sur une grille à l'intérieur de la zone de base, le tourne, le déplace gratuitement, le démolit (coût rendu si le bâtiment n'a jamais été abîmé) ou le répare (coût proportionnel à la santé manquante). Les cases du chemin des ennemis sont verrouillées. Les ennemis attaquent les bâtiments pendant les vagues. Le curseur de la souris ne se masque que pendant le clic molette (rotation de la caméra).
-
----
-
-## 🛠️ Moteur
-
-Unreal Engine **5.8.3**
