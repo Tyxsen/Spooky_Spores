@@ -33,6 +33,6 @@
 ## Test PIE de Timéo
 1. Ouvrir `Lvl_MainMenu`, Play : curseur visible, 3 boutons, aucun pawn ni HUD.
 2. Sans sauvegarde : Start Game charge un `Lvl_Principal` neuf. Avec : créer un slot en jeu (Échap > Sauvegardes), quitter, relancer depuis le menu : l'état est restauré (le plus récent, Auto compris).
-3. Settings : s'ouvre, Réglages et Contrôles utilisables, Sauvegardes inerte, Échap ferme, curseur conservé, `MainMenu` toujours visible dessous. Cliquer un bouton ne bloque pas Échap.
+3. Settings : s'ouvre, Réglages et Contrôles utilisables, Sauvegardes inerte, Échap ferme, curseur conservé, `MainMenu` MASQUÉ pendant Settings (`HideWhileOpen`) et réaffiché à la fermeture. Cliquer un bouton ne bloque pas Échap.
 4. Quit Game ferme la session.
 5. Impacts : en jeu (`Lvl_Principal`), Échap > Sauvegardes : Save et Load fonctionnent toujours (`AreSaveSlotsAvailable`) ; build packagé démarre sur le menu.
