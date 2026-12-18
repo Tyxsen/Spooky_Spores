@@ -1154,7 +1154,7 @@ void FBaseInventorySpec::Define()
 	// ------------------------------------------------------------------------------------------------------------------------------
 	Describe("Cauldron on the shared inventory (criterion 10)", [this]()
 	{
-		// Mutation: the cauldron still reads a counter on the interacting actor (a plain actor has none) -> nothing is spent / brewed: red;
+		// Mutation: the cauldron reads a counter somewhere other than the shared inventory -> nothing is spent / brewed: red;
 		//           the ingredients are spent without the stock check, or partly (Wheat 2 -> 0 while Idle) -> the Idle / Wheat lines red;
 		//           the output is delivered at the end of the brew instead of on collection -> the "Potion still 0" line red.
 		It("Criterion 10: the cauldron spends its ingredients from the shared inventory only when it can afford them", [this]()
@@ -1171,13 +1171,14 @@ void FBaseInventorySpec::Define()
 			TestTrue(TEXT("harness: Wheat 2 (recipe needs 3)"), Inventory->TryAddResource(EResourceType::Wheat, 2));
 			ClearHeard();
 
-			IInteractable::Execute_OnInteract(Cauldron, Player);
+			// The brew is started by TryStartRecipe (the recipe menu's choice); OnInteract only collects a Ready cauldron.
+			TestFalse(TEXT("cannot afford: refused"), Cauldron->TryStartRecipe(0));
 			TestTrue(TEXT("cannot afford: the cauldron stays Idle"), IsCauldronIn(Cauldron, ECauldronState::Idle));
 			TestEqual(TEXT("nothing was spent"), Inventory->GetResourceCount(EResourceType::Wheat), 2);
 			ExpectNoSignal(TEXT("unaffordable recipe"));
 
 			TestTrue(TEXT("harness: Wheat 3"), Inventory->TryAddResource(EResourceType::Wheat, 1));
-			IInteractable::Execute_OnInteract(Cauldron, Player);
+			TestTrue(TEXT("affordable: accepted"), Cauldron->TryStartRecipe(0));
 			TestTrue(TEXT("affordable: Brewing"), IsCauldronIn(Cauldron, ECauldronState::Brewing));
 			TestEqual(TEXT("the ingredients left the shared inventory"), Inventory->GetResourceCount(EResourceType::Wheat), 0);
 
@@ -1205,7 +1206,7 @@ void FBaseInventorySpec::Define()
 			if (Cauldron == nullptr || !TestNotNull(TEXT("harness: interactor"), Player)) { return; }
 			TestTrue(TEXT("harness: Wheat 3 in the only slot"), Inventory->TryAddResource(EResourceType::Wheat, 3));
 
-			IInteractable::Execute_OnInteract(Cauldron, Player);
+			TestTrue(TEXT("harness: the brew is accepted"), Cauldron->TryStartRecipe(0));
 			TestTrue(TEXT("harness: Brewing (the slot is free again)"), IsCauldronIn(Cauldron, ECauldronState::Brewing));
 			TestTrue(TEXT("Stone takes the only slot while it brews"), Inventory->TryAddResource(EResourceType::Stone, 1));
 			SFT::TickFor(*Wrapper, 0.5 + SFT::TimerSlack);

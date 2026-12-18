@@ -200,10 +200,13 @@ FSaveSlotView USaveSlotsPanelWidget::BuildView(FName SlotName) const
 	}
 
 	// Create (empty slot) and Overwrite share bCanSave; both are locked during a wave. Auto is never written nor deleted by hand.
-	View.bCanSave = Subsystem && !View.bIsAuto && !IsWriteLocked();
+	const ASpooky_SporesPlayerController* SlotsOwner = OwnerController.Get();
+	// Without a world to save (main menu) the controller refuses every Save and Load
+	const bool bSlotsAvailable = !SlotsOwner || SlotsOwner->AreSaveSlotsAvailable();
+	View.bCanSave = Subsystem && bSlotsAvailable && !View.bIsAuto && !IsWriteLocked();
 	View.bCanDelete = View.bExists && !View.bIsAuto;
 	// An unreadable file can not be loaded (but can be overwritten or deleted to repair the slot)
-	View.bCanLoad = View.bHeaderReadable;
+	View.bCanLoad = View.bHeaderReadable && bSlotsAvailable;
 	return View;
 }
 

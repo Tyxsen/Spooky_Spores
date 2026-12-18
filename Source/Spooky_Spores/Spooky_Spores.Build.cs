@@ -24,7 +24,8 @@ public class Spooky_Spores : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"Json" // Save/ (JSON slot files)
+			"Json", // Save/ (JSON slot files)
+			"EngineSettings" // Main menu Spec reads GameDefaultMap (UGameMapsSettings)
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

@@ -17,7 +17,9 @@
 #include "Enemies/WaveSpawnerSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "GameSave/SaveSlotNames.h"
 #include "GameFramework/Pawn.h"
+#include "Heart/HeartSubsystem.h"
 #include "Inventory/BaseInventorySubsystem.h"
 #include "Inventory/HotbarSubsystem.h"
 #include "Inventory/InventoryCursorSubsystem.h"
@@ -29,6 +31,7 @@
 #include "Spells/SpellWheelComponent.h"
 #include "KeyBindings/KeyBindingCatalog.h"
 #include "KeyBindings/KeyBindingsSubsystem.h"
+#include "Save/SaveSubsystem.h"
 #include "UI/InventoryScreenWidget.h"
 #include "InputAction.h"
 #include "UI/PlayerUIWidget.h"
@@ -67,6 +70,18 @@ void ASpooky_SporesPlayerController::EndPlay(const EEndPlayReason::Type EndPlayR
 	// Every way out of the view (level reload included) gives the pause tick setting back
 	bShouldPerformFullTickWhenPaused = false;
 
+	if (HeartDestroyedHandle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UHeartSubsystem* HeartSubsystem = World->GetSubsystem<UHeartSubsystem>())
+			{
+				HeartSubsystem->OnHeartDestroyed.Remove(HeartDestroyedHandle);
+			}
+		}
+		HeartDestroyedHandle.Reset();
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -96,7 +111,16 @@ void ASpooky_SporesPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController())
 	{
+		// The viewport input mode survives OpenLevel (main menu, defeat screen): reset it before the UI may reopen a modal state
+		ApplyGameInputMode();
+
 		CreateUIWidgets();
+
+		// The defeat is announced once per world by the Heart subsystem (created with the world, so it exists here)
+		if (UHeartSubsystem* HeartSubsystem = GetWorld()->GetSubsystem<UHeartSubsystem>())
+		{
+			HeartDestroyedHandle = HeartSubsystem->OnHeartDestroyed.AddUObject(this, &ASpooky_SporesPlayerController::HandleHeartDestroyed);
+		}
 	}
 }
 
@@ -367,14 +391,20 @@ UUserWidget* ASpooky_SporesPlayerController::CreateUIWidget(const FUIWidgetEntry
 	return Widget;
 }
 
+bool ASpooky_SporesPlayerController::AreSaveSlotsAvailable() const
+{
+	return true;
+}
+
 void ASpooky_SporesPlayerController::ApplyModalState(bool bModal)
 {
 	// While paused, only Input Actions with bTriggerWhenPaused and UMG clicks stay active.
 	SetPause(bModal);
-	SetShowMouseCursor(bModal);
 
 	if (bModal)
 	{
+		SetShowMouseCursor(true);
+
 		// Not UIOnly: it ignores game input, so the toggle key could not close the UI
 		FInputModeGameAndUI InputMode;
 		// Never hidden here (the engine default is true): a left or right click must keep the cursor, the construction reads it.
@@ -384,8 +414,14 @@ void ASpooky_SporesPlayerController::ApplyModalState(bool bModal)
 	}
 	else
 	{
-		SetInputMode(FInputModeGameOnly());
+		ApplyGameInputMode();
 	}
+}
+
+void ASpooky_SporesPlayerController::ApplyGameInputMode()
+{
+	SetShowMouseCursor(false);
+	SetInputMode(FInputModeGameOnly());
 }
 
 void ASpooky_SporesPlayerController::CreateUIWidgets()
@@ -609,6 +645,12 @@ void ASpooky_SporesPlayerController::ApplyManagementViewTarget(AActor* Target)
 
 void ASpooky_SporesPlayerController::HandleUIOpenChanged(FName Id, bool bIsOpen)
 {
+	// A refused defeat screen opens as soon as a screen closes (it does not go through HandleHeartDestroyed again: Auto is already deleted)
+	if (!bIsOpen && bDefeatOpenPending)
+	{
+		bDefeatOpenPending = !OpenUI(DefeatScreenId);
+	}
+
 	if (Id != ManagementViewId) return;
 
 	if (!bIsOpen)
@@ -740,11 +782,44 @@ void ASpooky_SporesPlayerController::HandleBuildDemolishInput()
 	BuildPlacement->HandleDemolish();
 }
 
+bool ASpooky_SporesPlayerController::TryDeleteAutoSlot()
+{
+	USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this);
+	return SaveSubsystem && SaveSubsystem->DeleteSlot(SaveSlotNames::Auto.ToString());
+}
+
+void ASpooky_SporesPlayerController::HandleHeartDestroyed()
+{
+	// First, before any button: the player must not be able to reload the game from before the defeat. Only Auto, never the manual slots.
+	const USaveSubsystem* SaveSubsystem = USaveSubsystem::Get(this);
+	if (!SaveSubsystem)
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s': defeat without save subsystem, the Auto slot was not deleted"), *GetNameSafe(this));
+	}
+	else if (SaveSubsystem->DoesSlotExist(SaveSlotNames::Auto.ToString()) && !TryDeleteAutoSlot())
+	{
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s': the Auto slot could not be deleted after the defeat"), *GetNameSafe(this));
+	}
+
+	// Refused (another exclusive screen is open): retried when a screen closes
+	if (!OpenUI(DefeatScreenId))
+	{
+		bDefeatOpenPending = true;
+		UE_LOG(LogSpooky_Spores, Warning, TEXT("'%s': the defeat screen '%s' was refused, it will open when a screen closes"), *GetNameSafe(this), *DefeatScreenId.ToString());
+	}
+}
+
 void ASpooky_SporesPlayerController::HandleEscapeInput()
 {
 	// A capture of the Controls tab ends on Escape: Slate and Enhanced Input may handle that same press in either order
 	const UKeyBindingsSubsystem* KeyBindings = GetKeyBindings();
 	if (KeyBindings && KeyBindings->IsEscapeGuardActive())
+	{
+		return;
+	}
+
+	// The defeat screen is exclusive but final: closing it would unpause a world without a Heart
+	if (IsUIOpen(DefeatScreenId))
 	{
 		return;
 	}
